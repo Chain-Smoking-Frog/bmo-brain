@@ -154,6 +154,8 @@ impl Gateway {
     EmbeddingConfig {
       address: self.base.clone(),
       key_file: self.key_file.clone(),
+      keyed: Some(false),
+      unit_key: None,
       model: model.to_owned(),
       dims: DIMS,
       batch: 2,

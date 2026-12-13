@@ -1,0 +1,200 @@
+# The relations the brain's design allows, declared on the account service as the service starts (docs/boundary-api.md,
+# 「Who may call」). A unit that calls under a key is judged on the kind of route it calls: reads ask `viewer`, every
+# other method `editor`, which also views. Editor stands for `brain/brain:*` (every brain, subject, layer and memory),
+# `brain/removal:*` (an account's or a unit's brains let go), `brain/room:*` (a room moved), `brain/declaration:*`
+# (a holder's standing set) and `brain/console:bundle` (the console bundle's files).
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "brain/brain:*"
+why = "The supervisors' host reads and writes the brains of its agents and recalls for their turns."
+
+[[relation]]
+subject = "service:gate"
+relation = "editor"
+object = "brain/brain:*"
+why = "The gate reads brains for its references and records the hits a reading makes."
+
+[[relation]]
+subject = "service:receiver"
+relation = "editor"
+object = "brain/brain:*"
+why = "The receiver recalls memories for a room's turn and reads the brains that turn names."
+
+[[relation]]
+subject = "service:calendar"
+relation = "editor"
+object = "brain/brain:*"
+why = "The calendar reads and writes the memories it keeps in an agent's brain."
+
+[[relation]]
+subject = "service:calendar"
+relation = "viewer"
+object = "brain/stream:events"
+why = "The calendar follows the events of the brains it keeps a realm's events in."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "brain/brain:*"
+why = "The console shows a brain's screen and writes the organisations' memory."
+
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "brain/removal:*"
+why = "The console lets go of the brains of an account or a unit it deletes for good."
+
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "brain/console:bundle"
+why = "The console loads the brain's manifest, words and screen files."
+
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "brain/stream:events"
+why = "The console reads the brain's events for its notices."
+
+[[relation]]
+subject = "service:receiver"
+relation = "editor"
+object = "brain/room:*"
+why = "The receiver moves a room's subjects and memories when the room's number changes."
+
+[[relation]]
+subject = "service:brain"
+relation = "viewer"
+object = "brain/health:root"
+why = "`bmo-brain health`, the deployment's check of a release it has started, asks under the brain's key."
+
+[[relation]]
+subject = "service:testbed"
+relation = "viewer"
+object = "brain/health:root"
+why = "The testbed waits on the brain's health after a deployment."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The agency unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:approval"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The approval unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The arbiter unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:artifact"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The artifact unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:attendance"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The attendance unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:brain"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The brain unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:cache-siren"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The cache-siren unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:cache-warmer"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The cache-warmer unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:calendar"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The calendar unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:gate"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The gate unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:job"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The job unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:node"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The node unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:pocket"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The pocket unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:receiver"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The receiver unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:testbed"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The testbed unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:attendance"
+relation = "editor"
+object = "brain/brain:*"
+why = "The attendance writes and reads the organisation brains."
+
+[[relation]]
+subject = "service:gate"
+relation = "viewer"
+object = "brain/stream:events"
+why = "The gate watches the events of the brains it reads."
+
+# no relation: the console's reader reads and writes a brain, and an agent reads the base and its organisation's
+# memory, as the delegation chain's kinds `brain.global` and `brain.organisation` say; the brain judges no person,
+# and its callers resolve the kinds (docs/design.md, 「The layers a reading takes」).
+# no relation: the platform administrator writes the base; the account service answers `admin` on `platform:root` itself.
+# no relation: an organisation unit's members read its org brain; a unit stands by number, which a declaration never names.
+# no relation: the brain tool and the memory tool run inside a session of the tool host, a process of the agency
+# unit, and call under the agency key (`env/identity/agency.token` of the record's data root), which the
+# `service:agency` line on `brain/brain:*` above covers; a brain that refuses the key with 401 or 403 is called once more
+# under the token the environment or `env/brain.env` gives, which is also what they present where the data root holds no
+# key file.
+# no relation: the harness plugin (`bmo-brain mcp`) runs inside an agent's process on the token its registration
+# names, a file the tool environment writes with the owner's file mode.
+# no relation: a holder without a key of its own presents the token the data root's `env/brain.env` holds when it
+# declares its set; that token stands until the tokens are removed.
+# no relation: the chain's kinds are declared on the account service under the service token with the brain's key
+# beside it, an outgoing call the account service's own relations admit.
+# no relation: the brain calls the model gateway for embeddings and the classifier under its own key, and under the
+# gateway key file where the key is refused, an outgoing call the agency unit's relations admit.
+# no relation: no call asks as `system:root` for `brain/stream:events`: the console reads the stream under its key, on the
+#   `service:web` line, or under the console's token until the item that removes it.

@@ -84,8 +84,8 @@ const SCREEN_ROUTES: [(&str, &str); 27] = [
   ("get", "/brains/{brainId}/export"),
 ];
 
-/// Whether the route at this method and path is the console bundle's own, which the console's token alone
-/// reaches: the manifest, the words, the module and the stylesheet.
+/// Whether the route at this method and path is the console bundle's own, which the service's token does not
+/// reach: the manifest, the words, the module and the stylesheet.
 pub fn console_only(method: &str, path: &str) -> bool {
   method.eq_ignore_ascii_case("get")
     && matches!(path, "/console-manifest" | "/console-bundle/words" | "/console-bundle/{file}")

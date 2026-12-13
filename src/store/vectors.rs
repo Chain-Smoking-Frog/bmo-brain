@@ -42,6 +42,13 @@ pub struct EmbeddingConfig {
   pub address: String,
   /// The file holding the gateway's bearer key, read at each ask.
   pub key_file: PathBuf,
+  /// Whether the gateway takes a unit's key: the brain's own is asked under first, the file's key where refused.
+  /// Unsaid, it is so where `key_file` is the platform gateway's own under the data root.
+  #[serde(default)]
+  pub keyed: Option<bool>,
+  /// The brain's key, read as the configuration is, where the gateway takes one.
+  #[serde(skip)]
+  pub unit_key: Option<String>,
   /// The model name; `embedding` where none is given.
   #[serde(default = "default_model")]
   pub model: String,
@@ -260,14 +267,12 @@ impl Vectors {
     let key = std::fs::read_to_string(&config.key_file)
       .map_err(|why| GatewayFault::Down(format!("{}: {why}", config.key_file.display())))?;
     let address = format!("{}/v1/embeddings", config.address.trim_end_matches('/'));
-    let answer = http
-      .post(&address)
-      .bearer_auth(key.trim())
-      .json(&EmbeddingAsk {
-        model: &config.model,
-        input: texts,
-      })
-      .send()
+    let ask = EmbeddingAsk {
+      model: &config.model,
+      input: texts,
+    };
+    let asking = |bearer: &str| http.post(&address).bearer_auth(bearer).json(&ask).send();
+    let answer = crate::config::under_keys(config.unit_key.as_deref(), key.trim(), asking)
       .await
       .map_err(|why| GatewayFault::Down(format!("{address}: {why}")))?;
     let status = answer.status();

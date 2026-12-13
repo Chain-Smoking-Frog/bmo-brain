@@ -1,6 +1,7 @@
 //! The routes of the brains and their three tables (docs/boundary-api.md, 「Brains」), each one call of the
 //! store.
 
+use axum::Extension;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
@@ -17,9 +18,9 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
-use bmo_brain_client::{RoomMove, RoomMoved};
+use bmo_brain_client::{ErrorCode, RoomMove, RoomMoved};
 
-use super::{Answer, Body, Brain, Key, Query};
+use super::{Answer, ApiError, Body, Brain, Caller, Key, Query};
 
 type Created<T> = (StatusCode, Json<T>);
 
@@ -104,7 +105,23 @@ async fn room_move(State(brain): State<Brain>, Body(body): Body<RoomMove>) -> An
 
 /// A holder's whole set stood in every agent's brain: 201 where the act wrote or closed anything, 200 where
 /// every declared row already stood as declared.
-async fn declare(State(brain): State<Brain>, Body(body): Body<Declaration>) -> Answer<Response> {
+// A unit that calls under a key stands for its own set alone: the holder it declares or withdraws is its own name.
+fn holds_own(caller: &Caller, holder: &str) -> Answer<()> {
+  match caller {
+    Caller::Key(unit) if unit != holder => Err(ApiError::new(
+      ErrorCode::Forbidden,
+      "A key declares and withdraws the holder of its own unit alone.",
+    )),
+    _ => Ok(()),
+  }
+}
+
+async fn declare(
+  State(brain): State<Brain>,
+  Extension(caller): Extension<Caller>,
+  Body(body): Body<Declaration>,
+) -> Answer<Response> {
+  holds_own(&caller, &body.held_by)?;
   let declared = brain.store.declare(&body).await?;
   let changed = declared.written > 0 || declared.closed > 0;
   let status = if changed { StatusCode::CREATED } else { StatusCode::OK };
@@ -127,7 +144,12 @@ async fn holder_removal(
   }))
 }
 
-async fn holder_withdraw(State(brain): State<Brain>, Key(holder): Key<String>) -> Answer<Json<Withdrawn>> {
+async fn holder_withdraw(
+  State(brain): State<Brain>,
+  Extension(caller): Extension<Caller>,
+  Key(holder): Key<String>,
+) -> Answer<Json<Withdrawn>> {
+  holds_own(&caller, &holder)?;
   Ok(Json(Withdrawn {
     closed: brain.store.holder_withdraw(&holder).await?,
   }))

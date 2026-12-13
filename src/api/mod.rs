@@ -2,6 +2,7 @@
 //! failure answered in the common error shape.
 
 mod brains;
+pub mod callers;
 pub mod console;
 mod events;
 
@@ -16,17 +17,20 @@ use bmo_brain_client::{ErrorCode, Health, Role, WireError};
 use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
+use crate::chain::Keys;
 use crate::store::{Fault, Store};
 
 use self::console::{Console, Reach, SCREEN_ROLE};
 
 /// What the routes stand on: the store, the service's token, the console the brain serves a bundle to, where it
-/// serves one, and the service's stop as its open streams hear it.
+/// serves one, the account service that judges the callers presenting a key, where one is named, and the
+/// service's stop as its open streams hear it.
 #[derive(Debug, Clone)]
 pub struct Brain {
   pub store: Store,
   pub token: String,
   pub console: Option<Console>,
+  pub keys: Option<Keys>,
   pub stopping: Stopping,
 }
 
@@ -50,13 +54,15 @@ impl Stopping {
   }
 }
 
-/// Whose token a call carries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Caller {
+/// Whose token or key a call carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Caller {
   /// The service's: every route but the console bundle's own.
   Service,
   /// The console's, relaying for a reader: what the screen uses (docs/boundary-api.md, 「The console bundle」).
   Console,
+  /// A unit's key, which the account service says holds what the route asks: the unit's namespace.
+  Key(String),
 }
 
 /// The header the console names the reader's role in.
@@ -166,8 +172,8 @@ fn path_refused(rejection: &PathRejection) -> ApiError {
   ApiError::new(ErrorCode::BadRequest, format!("The path does not read: {}", rejection.body_text()))
 }
 
-// Every route needs a token as a bearer: the service's, or the console's where the brain serves one. An empty
-// token lets nobody in.
+// Every route needs a bearer: the service's token, the console's where the brain serves one, or the key of a unit
+// the account service says holds the relation the route asks. An empty bearer lets nobody in.
 async fn authorised(State(brain): State<Brain>, mut request: Request, next: Next) -> Response {
   let presented = request
     .headers()
@@ -179,6 +185,12 @@ async fn authorised(State(brain): State<Brain>, mut request: Request, next: Next
   let caller = match presented {
     Some(token) if token == brain.token => Caller::Service,
     Some(token) if Some(token) == console => Caller::Console,
+    Some(key) if brain.keys.is_some() => {
+      match keyed(&brain, key, callers::asked(request.method(), request.uri().path())).await {
+        Ok(caller) => caller,
+        Err(refusal) => return refusal.into_response(),
+      }
+    }
     _ => {
       return ApiError::new(ErrorCode::Unauthorized, "The bearer token is missing or wrong.")
         .into_response();
@@ -188,16 +200,34 @@ async fn authorised(State(brain): State<Brain>, mut request: Request, next: Next
   next.run(request).await
 }
 
-// The console bundle's own routes are the console's token's alone. The console's token reaches the manifest and
-// the words with no role, the routes the screen uses with an `Owner-Role` allowing the screen's, and nothing
-// else.
+// The unit a key belongs to, where the account service says it holds what the route asks of it: a key it does not
+// know or that holds nothing is refused 403, and a service that does not answer refuses the call too.
+async fn keyed(brain: &Brain, key: &str, asked: callers::Asked) -> Result<Caller, ApiError> {
+  let Some(keys) = &brain.keys else {
+    return Err(ApiError::new(ErrorCode::Unauthorized, "The bearer token is missing or wrong."));
+  };
+  let verdict = keys.judge(key, asked.relation, &asked.object).await.map_err(|why| {
+    ApiError::new(ErrorCode::Failed, format!("The account service could not judge the key: {why}"))
+  })?;
+  match verdict.caller {
+    Some(unit) if verdict.holds => Ok(Caller::Key(unit)),
+    _ => Err(ApiError::new(ErrorCode::Forbidden, "The key does not hold what this route asks.")),
+  }
+}
+
+// The console bundle's own routes refuse the service's token: the console's token reaches them, and a key that
+// holds what they ask. The console's token reaches the manifest and the words with no role, the routes the screen
+// uses with an `Owner-Role` allowing the screen's, and nothing else.
 async fn guarded(request: Request, next: Next) -> Response {
   let path = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str).unwrap_or_default();
   if request.extensions().get::<Caller>() == Some(&Caller::Service)
     && console::console_only(request.method().as_str(), path)
   {
-    return ApiError::new(ErrorCode::Unauthorized, "The console's token alone reaches the console bundle.")
-      .into_response();
+    return ApiError::new(
+      ErrorCode::Unauthorized,
+      "The service's token does not reach the console bundle.",
+    )
+    .into_response();
   }
   if request.extensions().get::<Caller>() == Some(&Caller::Console) {
     match console::reach(request.method().as_str(), path) {

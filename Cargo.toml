@@ -14,6 +14,8 @@ axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 bmo-brain-client = { path = "crates/client" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The account service's relations and caller checks, as the base's chain client asks them.
+bmo-chain = { path = "../../base/chat/chain" }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 clap = { version = "4.5.40", features = ["derive", "env"] }
 futures-util = "0.3.34"
@@ -58,6 +60,8 @@ axum.workspace = true
 bmo-brain-client.workspace = true
 # The road the calls take within one machine, and the socket this service answers beside its port.
 bmo-app-transport = { workspace = true, features = ["serve"] }
+# What the account service says of the unit that called, and the relations the brain declares there.
+bmo-chain.workspace = true
 # The dates a sheet split reads, and the days a sheet and a recall line print.
 chrono.workspace = true
 # The binary's command line.
@@ -68,6 +72,8 @@ futures-util.workspace = true
 rusqlite.workspace = true
 # The MCP server.
 rmcp.workspace = true
+# The model gateway's answers, asked under the brain's key.
+reqwest.workspace = true
 # The Snowball stems recall reads a turn's words and a memory's words by.
 rust-stemmers.workspace = true
 # The OpenAPI document and the tools' schemas.
@@ -83,8 +89,6 @@ tokio.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-# Routes asked by hand, the event stream among them.
-reqwest.workspace = true
 # The personal-data forms the repository's check reads.
 regex.workspace = true
 # The service's unit file, read in its INI shape by the repository's checks.

@@ -985,7 +985,7 @@ pub fn openapi() -> Value {
         "bearer": {
           "type": "http",
           "scheme": "bearer",
-          "description": "The brain's token, or the console's, from the caller's own configuration.",
+          "description": "The brain's token or the console's, from the caller's own configuration, or a unit's key.",
         },
       },
     },

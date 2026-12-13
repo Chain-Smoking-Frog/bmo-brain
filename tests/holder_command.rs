@@ -106,3 +106,21 @@ fn a_data_root_named_by_neither_variable_is_refused_naming_both() {
   assert_eq!(out.status.code(), Some(1), "{line}");
   assert!(line.contains("neither BMO_DATA_DIR nor HOME is set"), "{line}");
 }
+
+#[test]
+fn a_holder_presents_the_key_of_its_own_unit_where_the_data_root_holds_one_else_the_token() {
+  let root = folder("bearer");
+  let reached = bmo_brain::holder::Reach {
+    address: "http://127.0.0.1:9".to_owned(),
+    token: "the-token".to_owned(),
+  };
+
+  assert_eq!(bmo_brain::holder::bearer(&root, "unit-a", &reached), "the-token");
+
+  std::fs::create_dir_all(root.join("env/identity")).unwrap();
+  std::fs::write(root.join("env/identity/unit-a.token"), "key-a\n").unwrap();
+
+  assert_eq!(bmo_brain::holder::bearer(&root, "unit-a", &reached), "key-a");
+  assert_eq!(bmo_brain::holder::bearer(&root, "unit-b", &reached), "the-token");
+  assert_eq!(bmo_brain::holder::bearer(&root, "../unit-a", &reached), "the-token");
+}

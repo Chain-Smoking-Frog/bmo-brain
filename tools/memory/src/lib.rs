@@ -25,6 +25,10 @@ pub const ENV_FILE: &str = "env/brain.env";
 pub const ADDRESS_VARIABLE: &str = "BRAIN_ADDRESS";
 pub const TOKEN_VARIABLE: &str = "BRAIN_TOKEN";
 
+/// The key file under the data root the tool presents to the brain. The tool runs inside a session of the tool
+/// host, a process of the agency unit, so it calls under that unit's key (`env/identity/agency.token`).
+pub const KEY_FILE: &str = "env/identity/agency.token";
+
 /// Who the tool writes as.
 pub const ACTOR: &str = "agent-session";
 
@@ -126,6 +130,15 @@ fn env_lines(path: &Path) -> Vec<(String, String)> {
     .unwrap_or_default()
 }
 
+/// The key the unit stands under, read from the data root's key file; none where there is no such file or it is
+/// empty.
+fn unit_key(root: &Path) -> Option<String> {
+  std::fs::read_to_string(root.join(KEY_FILE))
+    .ok()
+    .map(|key| key.trim().to_owned())
+    .filter(|key| !key.is_empty())
+}
+
 /// The brain the call reaches, from the tool's environment or the data root's env file.
 pub fn brain_at(session: &Session) -> Result<BrainClient, String> {
   let root = data_root(session);
@@ -137,8 +150,14 @@ pub fn brain_at(session: &Session) -> Result<BrainClient, String> {
     ),
   };
   let address = variable(ADDRESS_VARIABLE, &file).ok_or_else(|| missing(ADDRESS_VARIABLE))?;
-  let token = variable(TOKEN_VARIABLE, &file).ok_or_else(|| missing(TOKEN_VARIABLE))?;
-  BrainClient::new(&address, token)
+  // The unit's key where the data root holds one, with the token the env file or the environment gives behind it for
+  // a brain still on a release that knows no key; else that token alone.
+  let old = variable(TOKEN_VARIABLE, &file);
+  let (token, fallback) = match root.as_deref().and_then(unit_key) {
+    Some(key) => (key, old),
+    None => (old.ok_or_else(|| missing(TOKEN_VARIABLE))?, None),
+  };
+  BrainClient::new(&address, token).map(|client| client.with_fallback(fallback))
 }
 
 /// The data root: the record's `BMO_DATA_DIR`, else this process's, else the deployment's conventional one under

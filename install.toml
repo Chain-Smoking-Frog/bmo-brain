@@ -73,11 +73,13 @@ calls = ["gate"]
 [embedding]
 address = "http://127.0.0.1:{{port.agency.gateway}}"
 key_file = "{{data_root}}/env/llm-gateway.key"
+keyed = true
 model = "{{input.brain.embedding-model}}"
 
 [classifier]
 address = "http://127.0.0.1:{{port.agency.gateway}}"
 key_file = "{{data_root}}/env/llm-gateway.key"
+keyed = true
 model = "{{input.brain.classifier-model}}"
 '''
 

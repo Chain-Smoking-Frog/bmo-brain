@@ -3261,7 +3261,7 @@
     },
     "securitySchemes": {
       "bearer": {
-        "description": "The brain's token, or the console's, from the caller's own configuration.",
+        "description": "The brain's token or the console's, from the caller's own configuration, or a unit's key.",
         "scheme": "bearer",
         "type": "http"
       }

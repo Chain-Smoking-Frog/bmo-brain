@@ -281,6 +281,7 @@ impl Served {
       store,
       token: TOKEN.to_owned(),
       console: None,
+      keys: None,
       stopping: Stopping::new().1,
     };
     let serving = tokio::spawn(async move {

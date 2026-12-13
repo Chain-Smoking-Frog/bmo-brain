@@ -13,8 +13,8 @@ rules it keeps.
 
 - **A document is optional.** Where one is written, it states concise structural facts and goals only, as
   "feature A works through B"; an existing one that says far more may be cut down to that.
-- **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chat`, `bmo-chat-client`
-  and `bmo-ui`, and this repository's own crates. Another unit is reached over HTTP on the road the
+- **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chain`, `bmo-chat`,
+  `bmo-chat-client` and `bmo-ui`, and this repository's own crates. Another unit is reached over HTTP on the road the
   transport gives it. `tests/repository.rs` fails on any other.
 - **English only** in code, comments, strings, tests and documents, and in commit messages. What a machine
   reads is a status code and a kebab-case code; the sentence beside it is English. The README alone also comes

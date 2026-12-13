@@ -1,6 +1,9 @@
 //! The client: one method for each route, behind the brain's token.
 
-use reqwest::{Client, Method, RequestBuilder, Url};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use reqwest::header::{AUTHORIZATION, HeaderValue};
+use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -16,6 +19,9 @@ use crate::brains::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCount
 use crate::brains::{OrgUnitQuery, RemovalCounts, Removed};
 use crate::brains::{RoomMove, RoomMoved};
 use crate::wire::{Event, EventsQuery, Health, Page, WireError};
+
+/// Whether the retry under the old token has been said once in this process.
+static RETRY_SAID: AtomicBool = AtomicBool::new(false);
 
 /// What a call came to short of the route's answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +65,7 @@ pub struct BrainClient {
   http: Client,
   base: Url,
   token: String,
+  fallback: Option<String>,
 }
 
 impl BrainClient {
@@ -77,7 +84,15 @@ impl BrainClient {
       http,
       base,
       token: token.into(),
+      fallback: None,
     })
+  }
+
+  /// The same brain called once more under `token` where it refuses the first with 401 or 403: the old token a
+  /// release that takes no key knows. Nothing is retried a second time, and where none is named a refusal stands.
+  pub fn with_fallback(mut self, token: Option<String>) -> Self {
+    self.fallback = token.filter(|token| !token.is_empty());
+    self
   }
 
   /// The same brain called through another HTTP client, such as one with a timeout of its own.
@@ -100,14 +115,34 @@ impl BrainClient {
     self.http.request(method, self.url(segments)).bearer_auth(&self.token)
   }
 
-  async fn answered<T: DeserializeOwned>(request: RequestBuilder) -> Answer<T> {
-    let answer = Self::sent(request).await?;
+  async fn answered<T: DeserializeOwned>(&self, request: RequestBuilder) -> Answer<T> {
+    let answer = self.sent(request).await?;
     let bytes = answer.bytes().await.map_err(|why| ClientFailure::Unreadable(why.to_string()))?;
     serde_json::from_slice(&bytes).map_err(|why| ClientFailure::Unreadable(why.to_string()))
   }
 
-  async fn sent(request: RequestBuilder) -> Answer<reqwest::Response> {
-    let answer = request.send().await.map_err(|why| ClientFailure::Unreachable(why.to_string()))?;
+  /// The request sent under the token; where the brain refuses it with 401 or 403 and an old token is named, the
+  /// same request once more under that one, whose answer then stands.
+  async fn sent(&self, request: RequestBuilder) -> Answer<reqwest::Response> {
+    let unreached = |why: reqwest::Error| ClientFailure::Unreachable(why.to_string());
+    let first = request.build().map_err(unreached)?;
+    // A body that cannot be replayed is sent once, as a stream is.
+    let again = self.fallback.as_ref().and_then(|old| {
+      let mut again = first.try_clone()?;
+      let mut bearer = HeaderValue::try_from(format!("Bearer {old}")).ok()?;
+      bearer.set_sensitive(true);
+      again.headers_mut().insert(AUTHORIZATION, bearer);
+      Some(again)
+    });
+    let mut answer = self.http.execute(first).await.map_err(unreached)?;
+    if let Some(again) = again
+      && matches!(answer.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+    {
+      if !RETRY_SAID.swap(true, Ordering::Relaxed) {
+        eprintln!("the brain refused the key; the call is made once more under the old token");
+      }
+      answer = self.http.execute(again).await.map_err(unreached)?;
+    }
     let status = answer.status();
     if status.is_success() {
       return Ok(answer);
@@ -129,61 +164,61 @@ impl BrainClient {
 
   /// `GET /health`
   pub async fn health(&self) -> Answer<Health> {
-    Self::answered(self.request(Method::GET, &["health"])).await
+    self.answered(self.request(Method::GET, &["health"])).await
   }
 
   /// `GET /events`, as a page.
   pub async fn events(&self, query: &EventsQuery) -> Answer<Page<Event>> {
     let request = self.get(&["events"], query).header(reqwest::header::ACCEPT, "application/json");
-    Self::answered(request).await
+    self.answered(request).await
   }
 }
 
 impl BrainClient {
-  async fn bytes(request: RequestBuilder) -> Answer<Vec<u8>> {
-    let answer = Self::sent(request).await?;
+  async fn bytes(&self, request: RequestBuilder) -> Answer<Vec<u8>> {
+    let answer = self.sent(request).await?;
     let bytes = answer.bytes().await.map_err(|why| ClientFailure::Unreadable(why.to_string()))?;
     Ok(bytes.to_vec())
   }
 
-  async fn words(request: RequestBuilder) -> Answer<String> {
-    let answer = Self::sent(request).await?;
+  async fn words(&self, request: RequestBuilder) -> Answer<String> {
+    let answer = self.sent(request).await?;
     answer.text().await.map_err(|why| ClientFailure::Unreadable(why.to_string()))
   }
 
   /// `GET /brains`
   pub async fn brains(&self, query: &BrainsQuery) -> Answer<Page<Brain>> {
-    Self::answered(self.get(&["brains"], query)).await
+    self.answered(self.get(&["brains"], query)).await
   }
 
   /// `POST /brains`
   pub async fn brain_add(&self, body: &NewBrain) -> Answer<Brain> {
-    Self::answered(self.send(Method::POST, &["brains"], body)).await
+    self.answered(self.send(Method::POST, &["brains"], body)).await
   }
 
   /// `GET /org-topics`
   pub async fn org_topics(&self, query: &OrgTopicsQuery) -> Answer<Vec<OrgTopic>> {
-    Self::answered(self.get(&["org-topics"], query)).await
+    self.answered(self.get(&["org-topics"], query)).await
   }
 
   /// `GET /brains/{brainId}`
   pub async fn brain(&self, brain_id: i64) -> Answer<Brain> {
-    Self::answered(self.request(Method::GET, &["brains", &brain_id.to_string()])).await
+    self.answered(self.request(Method::GET, &["brains", &brain_id.to_string()])).await
   }
 
   /// `DELETE /brains/{brainId}`
   pub async fn brain_let_go(&self, brain_id: i64) -> Answer<Brain> {
-    Self::answered(self.request(Method::DELETE, &["brains", &brain_id.to_string()])).await
+    self.answered(self.request(Method::DELETE, &["brains", &brain_id.to_string()])).await
   }
 
   /// `GET /accounts/{accountKey}/removal`
   pub async fn account_removal(&self, account_key: &str) -> Answer<RemovalCounts> {
-    Self::answered(self.request(Method::GET, &["accounts", account_key, "removal"])).await
+    self.answered(self.request(Method::GET, &["accounts", account_key, "removal"])).await
   }
 
   /// `DELETE /accounts/{accountKey}`
   pub async fn account_remove(&self, account_key: &str) -> Answer<Removed> {
-    Self::answered(self.request(Method::DELETE, &["accounts", account_key])).await
+    self.answered(self.request(Method::DELETE, &["accounts", account_key])).await
   }
 
   /// `GET /org-units/{unitKey}/removal`
@@ -191,7 +226,7 @@ impl BrainClient {
     let query = OrgUnitQuery {
       company: company_key.to_owned(),
     };
-    Self::answered(self.get(&["org-units", unit_key, "removal"], &query)).await
+    self.answered(self.get(&["org-units", unit_key, "removal"], &query)).await
   }
 
   /// `DELETE /org-units/{unitKey}`
@@ -199,48 +234,52 @@ impl BrainClient {
     let query = OrgUnitQuery {
       company: company_key.to_owned(),
     };
-    Self::answered(self.request(Method::DELETE, &["org-units", unit_key]).query(&query)).await
+    self
+      .answered(self.request(Method::DELETE, &["org-units", unit_key]).query(&query))
+      .await
   }
 
   /// `POST /room-moves`
   pub async fn room_move(&self, body: &RoomMove) -> Answer<RoomMoved> {
-    Self::answered(self.send(Method::POST, &["room-moves"], body)).await
+    self.answered(self.send(Method::POST, &["room-moves"], body)).await
   }
 
   /// `POST /declarations`
   pub async fn declare(&self, body: &Declaration) -> Answer<Declared> {
-    Self::answered(self.send(Method::POST, &["declarations"], body)).await
+    self.answered(self.send(Method::POST, &["declarations"], body)).await
   }
 
   /// `GET /declarations`
   pub async fn holders(&self, query: &HoldersQuery) -> Answer<Page<Holder>> {
-    Self::answered(self.get(&["declarations"], query)).await
+    self.answered(self.get(&["declarations"], query)).await
   }
 
   /// `GET /holders/{holderKey}/removal`
   pub async fn holder_removal(&self, holder_key: &str) -> Answer<WithdrawalCounts> {
-    Self::answered(self.request(Method::GET, &["holders", holder_key, "removal"])).await
+    self.answered(self.request(Method::GET, &["holders", holder_key, "removal"])).await
   }
 
   /// `DELETE /holders/{holderKey}`
   pub async fn holder_withdraw(&self, holder_key: &str) -> Answer<Withdrawn> {
-    Self::answered(self.request(Method::DELETE, &["holders", holder_key])).await
+    self.answered(self.request(Method::DELETE, &["holders", holder_key])).await
   }
 
   /// `GET /brains/{brainId}/subjects`
   pub async fn subjects(&self, brain_id: i64, query: &SubjectsQuery) -> Answer<Page<Subject>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "subjects"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "subjects"], query)).await
   }
 
   /// `POST /brains/{brainId}/subjects`
   pub async fn subject_add(&self, brain_id: i64, body: &NewSubject) -> Answer<Subject> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "subjects"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "subjects"], body))
+      .await
   }
 
   /// `GET /brains/{brainId}/subjects/{subjectId}`
   pub async fn subject(&self, brain_id: i64, subject_id: i64) -> Answer<Subject> {
     let path = ["brains", &brain_id.to_string(), "subjects", &subject_id.to_string()];
-    Self::answered(self.request(Method::GET, &path)).await
+    self.answered(self.request(Method::GET, &path)).await
   }
 
   /// `PATCH /brains/{brainId}/subjects/{subjectId}`
@@ -251,51 +290,55 @@ impl BrainClient {
     body: &SubjectChange,
   ) -> Answer<Subject> {
     let path = ["brains", &brain_id.to_string(), "subjects", &subject_id.to_string()];
-    Self::answered(self.send(Method::PATCH, &path, body)).await
+    self.answered(self.send(Method::PATCH, &path, body)).await
   }
 
   /// `GET /brains/{brainId}/subjects/{subjectId}/sheet`
   pub async fn sheet(&self, brain_id: i64, subject_id: i64, query: &SheetQuery) -> Answer<String> {
     let path = ["brains", &brain_id.to_string(), "subjects", &subject_id.to_string(), "sheet"];
-    Self::words(self.get(&path, query)).await
+    self.words(self.get(&path, query)).await
   }
 
   /// `GET /brains/{brainId}/layers`
   pub async fn layers(&self, brain_id: i64, query: &LayersQuery) -> Answer<Page<Layer>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "layers"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "layers"], query)).await
   }
 
   /// `POST /brains/{brainId}/layers`
   pub async fn layer_add(&self, brain_id: i64, body: &NewLayer) -> Answer<Layer> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "layers"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "layers"], body))
+      .await
   }
 
   /// `GET /brains/{brainId}/layers/{layerId}`
   pub async fn layer(&self, brain_id: i64, layer_id: i64) -> Answer<Layer> {
     let path = ["brains", &brain_id.to_string(), "layers", &layer_id.to_string()];
-    Self::answered(self.request(Method::GET, &path)).await
+    self.answered(self.request(Method::GET, &path)).await
   }
 
   /// `PATCH /brains/{brainId}/layers/{layerId}`
   pub async fn layer_change(&self, brain_id: i64, layer_id: i64, body: &LayerChange) -> Answer<Layer> {
     let path = ["brains", &brain_id.to_string(), "layers", &layer_id.to_string()];
-    Self::answered(self.send(Method::PATCH, &path, body)).await
+    self.answered(self.send(Method::PATCH, &path, body)).await
   }
 
   /// `GET /brains/{brainId}/memories`
   pub async fn memories(&self, brain_id: i64, query: &MemoriesQuery) -> Answer<Page<Memory>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "memories"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "memories"], query)).await
   }
 
   /// `POST /brains/{brainId}/memories`
   pub async fn memory_add(&self, brain_id: i64, body: &NewMemory) -> Answer<Memory> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "memories"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "memories"], body))
+      .await
   }
 
   /// `GET /brains/{brainId}/memories/{memoryId}`
   pub async fn memory(&self, brain_id: i64, memory_id: i64) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string()];
-    Self::answered(self.request(Method::GET, &path)).await
+    self.answered(self.request(Method::GET, &path)).await
   }
 
   /// `POST /brains/{brainId}/memories/{memoryId}/versions`
@@ -306,71 +349,79 @@ impl BrainClient {
     body: &MemoryVersion,
   ) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "versions"];
-    Self::answered(self.send(Method::POST, &path, body)).await
+    self.answered(self.send(Method::POST, &path, body)).await
   }
 
   /// `POST /brains/{brainId}/merges`
   pub async fn memory_merge(&self, brain_id: i64, body: &MemoryMerge) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "merges"];
-    Self::answered(self.send(Method::POST, &path, body)).await
+    self.answered(self.send(Method::POST, &path, body)).await
   }
 
   /// `PATCH /brains/{brainId}/memories/{memoryId}`
   pub async fn memory_move(&self, brain_id: i64, memory_id: i64, body: &MemoryMove) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string()];
-    Self::answered(self.send(Method::PATCH, &path, body)).await
+    self.answered(self.send(Method::PATCH, &path, body)).await
   }
 
   /// `POST /brains/{brainId}/memories/{memoryId}/restorations`
   pub async fn memory_restore(&self, brain_id: i64, memory_id: i64, body: &Restoration) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "restorations"];
-    Self::answered(self.send(Method::POST, &path, body)).await
+    self.answered(self.send(Method::POST, &path, body)).await
   }
 
   /// `GET /brains/{brainId}/lineages/{lineageId}`
   pub async fn lineage(&self, brain_id: i64, lineage_id: i64) -> Answer<Vec<Memory>> {
     let path = ["brains", &brain_id.to_string(), "lineages", &lineage_id.to_string()];
-    Self::answered(self.request(Method::GET, &path)).await
+    self.answered(self.request(Method::GET, &path)).await
   }
 
   /// `POST /brains/{brainId}/hits`
   pub async fn hits_record(&self, brain_id: i64, body: &Hits) -> Answer<Recorded> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "hits"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "hits"], body))
+      .await
   }
 
   /// `POST /brains/{brainId}/confirmations`
   pub async fn confirmations_record(&self, brain_id: i64, body: &Confirmations) -> Answer<Recorded> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "confirmations"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "confirmations"], body))
+      .await
   }
 
   /// `GET /brains/{brainId}/types`
   pub async fn types(&self, brain_id: i64, query: &TypesQuery) -> Answer<Page<TypeCount>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "types"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "types"], query)).await
   }
 
   /// `GET /brains/{brainId}/tallies`
   pub async fn tallies(&self, brain_id: i64, query: &TalliesQuery) -> Answer<Vec<Tally>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "tallies"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "tallies"], query)).await
   }
 
   /// `POST /brains/{brainId}/recall`
   pub async fn recall(&self, brain_id: i64, body: &RecallAsk) -> Answer<Recall> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "recall"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "recall"], body))
+      .await
   }
 
   /// `POST /brains/{brainId}/folds`
   pub async fn fold(&self, brain_id: i64, body: &Fold) -> Answer<Folded> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "folds"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "folds"], body))
+      .await
   }
 
   /// `GET /brains/{brainId}/persona`
   pub async fn persona(&self, brain_id: i64, query: &PersonaQuery) -> Answer<String> {
-    Self::words(self.get(&["brains", &brain_id.to_string(), "persona"], query)).await
+    self.words(self.get(&["brains", &brain_id.to_string(), "persona"], query)).await
   }
 
   /// `GET /brains/{brainId}/export`
   pub async fn export(&self, brain_id: i64, query: &ExportQuery) -> Answer<Vec<u8>> {
-    Self::bytes(self.get(&["brains", &brain_id.to_string(), "export"], query)).await
+    self.bytes(self.get(&["brains", &brain_id.to_string(), "export"], query)).await
   }
 
   /// `POST /brains/{brainId}/injections`
@@ -379,17 +430,21 @@ impl BrainClient {
       .request(Method::POST, &["brains", &brain_id.to_string(), "injections"])
       .header(reqwest::header::CONTENT_TYPE, "application/vnd.sqlite3")
       .body(file);
-    Self::answered(request).await
+    self.answered(request).await
   }
 
   /// `POST /brains/{brainId}/learnings`
   pub async fn learn(&self, brain_id: i64, body: &Learning) -> Answer<Learned> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "learnings"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "learnings"], body))
+      .await
   }
 
   /// `POST /brains/{brainId}/similar`
   pub async fn similar(&self, brain_id: i64, body: &SimilarAsk) -> Answer<Vec<Memory>> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "similar"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "similar"], body))
+      .await
   }
 
   /// `GET /brains/{brainId}/unconsolidated`
@@ -398,12 +453,16 @@ impl BrainClient {
     brain_id: i64,
     query: &UnconsolidatedQuery,
   ) -> Answer<Vec<UnconsolidatedEpisode>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "unconsolidated"], query)).await
+    self
+      .answered(self.get(&["brains", &brain_id.to_string(), "unconsolidated"], query))
+      .await
   }
 
   /// `GET /brains/{brainId}/consolidation`
   pub async fn consolidation(&self, brain_id: i64) -> Answer<ConsolidationState> {
-    Self::answered(self.request(Method::GET, &["brains", &brain_id.to_string(), "consolidation"])).await
+    self
+      .answered(self.request(Method::GET, &["brains", &brain_id.to_string(), "consolidation"]))
+      .await
   }
 
   /// `GET /brains/{brainId}/consolidation`, asked with the moment the rows written after it are counted from.
@@ -412,7 +471,9 @@ impl BrainClient {
     brain_id: i64,
     query: &ConsolidationQuery,
   ) -> Answer<ConsolidationState> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "consolidation"], query)).await
+    self
+      .answered(self.get(&["brains", &brain_id.to_string(), "consolidation"], query))
+      .await
   }
 
   /// `GET /brains/{brainId}/duplicates`
@@ -421,21 +482,23 @@ impl BrainClient {
     brain_id: i64,
     query: &DuplicatesQuery,
   ) -> Answer<Vec<DuplicateCandidate>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "duplicates"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "duplicates"], query)).await
   }
 
   /// `GET /brains/{brainId}/misses`
   pub async fn misses(&self, brain_id: i64, query: &MissesQuery) -> Answer<Page<SearchMiss>> {
-    Self::answered(self.get(&["brains", &brain_id.to_string(), "misses"], query)).await
+    self.answered(self.get(&["brains", &brain_id.to_string(), "misses"], query)).await
   }
 
   /// `POST /brains/{brainId}/consolidated`
   pub async fn consolidated(&self, brain_id: i64, body: &Consolidated) -> Answer<Recorded> {
-    Self::answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "consolidated"], body)).await
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "consolidated"], body))
+      .await
   }
 
   /// `GET /discipline`
   pub async fn discipline(&self) -> Answer<String> {
-    Self::words(self.request(Method::GET, &["discipline"])).await
+    self.words(self.request(Method::GET, &["discipline"])).await
   }
 }

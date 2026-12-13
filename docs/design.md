@@ -773,8 +773,8 @@ administrator reviews each candidate and decides it.
   subjects, labelled with its source's brain, memory and lineage and the model that judged it with its reason,
   written as the administrator's word. A pending row is never handed out.
 - **The administrator decides each** on the console's organisation screen with its 플랫폼 전체 node chosen
-  (bmo-web's `docs/web.md`, 「조직 기억」), whose server writes the decision with the brain's service token; the
-  brain's own screen shows the base read-only (「The screen」). Each is one of three: raised, the candidate moved to
+  (bmo-web's `docs/web.md`, 「조직 기억」), whose server writes the decision under the console's key, or the
+  brain's service token where the key is refused; the brain's own screen shows the base read-only (「The screen」). Each is one of three: raised, the candidate moved to
   `active`, a memory of the base from then on; kept in its source, the candidate moved to `invalidated` with the
   reason `kept-in-source`, the source untouched; or dropped, the source moved to `invalidated` in its own brain
   with the reason `dropped` first, then the candidate moved to `invalidated` with the same reason, so it is read
@@ -831,7 +831,7 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   `ja` and `zh-CN`), one pack each under `client/i18n/locales`, every pack holding the same keys with the same
   placeholders; the bundle answers all four and the screen speaks the console's own locale.
 - **Who opens it.** An administrator, and no member. The brain does not know who sits at the screen: the
-  console relays it with its own token and the reader's role, and the screen shows every brain the brain
+  console relays it under its own key, or its own token where the key is refused, with the reader's role, and the screen shows every brain the brain
   keeps. A write from the screen carries the screen's own `actorName`.
 - **An org brain is read here and written on the organisation screen.** Every brain of kind `org`, the base
   among them, is chosen as any brain is and shown read-only: its memories, layers, subjects, versions and figures
@@ -841,7 +841,8 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   and no piece is dropped on a layer; the layer view's pieces are neither carried nor moved up and down. One
   muted line under the heading of every view says that an org brain is read here and written on the console's
   organisation screen, 조직 → 조직 기억 in the Korean pack (bmo-web's `docs/web.md`, 「조직 기억」), whose server
-  writes it with the brain's service token and the writer's standing. The rule is the screen's: the routes
+  writes it under the console's key, or the brain's service token where the key is refused, with the writer's
+  standing. The rule is the screen's: the routes
   answer an org brain's writes as 「Org brains」 states. An agent's brain is written here as stated below.
 - **One title bar, holding only the name.** The screen's route asks for the console's one title bar (bmo-ui's
   `docs/console-bundles.md`, 「The title bar」). Under a console that offers it, the screen draws no bar of its

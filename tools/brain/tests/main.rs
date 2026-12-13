@@ -7,4 +7,5 @@
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
 
+mod key;
 mod tool;

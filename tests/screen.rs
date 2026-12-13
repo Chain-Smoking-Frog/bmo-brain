@@ -865,7 +865,7 @@ async fn the_manifest_names_the_built_module_stylesheet_and_words_and_each_is_an
   assert_eq!(read["apiPrefix"], "/");
   assert_eq!(read["calls"], serde_json::json!([]));
   assert_eq!(read["layer"], "0.1.0-rev.1");
-  // The console bundle's routes are the console's token's alone: the service's own is refused there.
+  // The console bundle's routes refuse the service's token.
   for path in [
     "/console-manifest",
     manifest.words.as_str(),

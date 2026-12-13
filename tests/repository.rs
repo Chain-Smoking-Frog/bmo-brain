@@ -15,7 +15,8 @@ use serde_json::Value;
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The only `bmo-*` packages a package here may depend on: the base libraries.
-const BASE_LIBRARIES: [&str; 4] = ["bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-ui"];
+const BASE_LIBRARIES: [&str; 5] =
+  ["bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui"];
 
 /// Shared crates of the single repository this one was separated from; their parts live in-tree here.
 const OLD_SHARED_CRATES: [&str; 11] = [

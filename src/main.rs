@@ -166,10 +166,27 @@ async fn serve(config: &Config) -> Result<(), String> {
     Console::over(console.token.clone(), &folder, console.calls.clone())
   });
   let (raise, stopping) = Stopping::new();
+  // The account service, where one is named: it judges the units that call under a key, and takes the relations the
+  // brain's design allows, declared in the background so a service that does not answer holds nothing up.
+  let account = bmo_brain::chain::account_service(config.data_root.as_deref()).unwrap_or_else(|why| {
+    eprintln!("bmo-brain: the account service is not used: {why}");
+    None
+  });
+  let keys = account.as_ref().map(bmo_brain::chain::Keys::over);
+  let declaring = account.map(|service| {
+    let data_root = config.data_root.clone();
+    tokio::spawn(async move {
+      println!(
+        "bmo-brain: {}",
+        bmo_brain::chain::declare_relations(&service, data_root.as_deref()).await
+      );
+    })
+  });
   let brain = Brain {
     store,
     token: config.token.clone(),
     console,
+    keys,
     stopping,
   };
   // Both roads answer this router: the address configured, and the machine's socket beside its port.
@@ -182,6 +199,9 @@ async fn serve(config: &Config) -> Result<(), String> {
     .map_err(|why| why.to_string());
   clock.abort();
   embedder.abort();
+  if let Some(declaring) = declaring {
+    declaring.abort();
+  }
   served
 }
 
@@ -197,28 +217,6 @@ async fn embed(config: &Config) -> Result<(), String> {
   let embedded = store.embed_backlog().await.map_err(|why| why.to_string())?;
   println!("embedded {embedded}");
   Ok(())
-}
-
-async fn health(config: &Config) -> Result<(), String> {
-  let base = config.base_address();
-  let http = reqwest_client()?;
-  let client = BrainClient::new(&base, config.token.clone())?.with_http(http);
-  let health = client.health().await.map_err(|why| format!("{base}: {why}"))?;
-  if health.ready {
-    Ok(())
-  } else {
-    Err(format!(
-      "the service is not ready: {}",
-      health.reason.as_deref().unwrap_or("it gave no reason")
-    ))
-  }
-}
-
-fn reqwest_client() -> Result<bmo_brain_client::HttpClient, String> {
-  bmo_brain_client::HttpClient::builder()
-    .no_proxy()
-    .build()
-    .map_err(|why| format!("no HTTP client: {why}"))
 }
 
 async fn mcp(brain: &str, token: String) -> Result<(), String> {
@@ -329,7 +327,7 @@ async fn main() -> ExitCode {
       Err(why) => Err(why),
     },
     Verb::Health => match configured(config.as_ref()) {
-      Ok(config) => health(&config).await,
+      Ok(config) => bmo_brain::health::ask(&config).await,
       Err(why) => Err(why),
     },
     Verb::Embed => match configured(config.as_ref()) {
