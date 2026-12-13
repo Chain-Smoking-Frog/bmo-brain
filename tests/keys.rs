@@ -94,6 +94,52 @@ async fn a_key_stands_for_its_own_units_set_alone() {
 }
 
 #[tokio::test]
+async fn the_channel_media_and_tool_units_declare_their_sets_and_paint_alone_reads_brains() {
+  let account = Account::new().await;
+  let lines = bmo_brain::chain::designed().unwrap();
+  let units = ["telegram", "eye", "song", "explorer", "paint", "news", "stock-index"];
+
+  for unit in units {
+    let held: Vec<String> = lines
+      .iter()
+      .filter(|line| line.subject == format!("service:{unit}"))
+      .flat_map(|line| {
+        // The stand-in answers by exact pair, so an editor is written as the viewer it also is.
+        [line.relation.as_str(), "viewer"].map(|relation| format!("{relation} {}", line.object))
+      })
+      .collect();
+    let held: Vec<&str> = held.iter().map(String::as_str).collect();
+
+    account.knows(&format!("key-{unit}"), unit, &held);
+  }
+
+  let served = Served::keyed(&account.address).await;
+  served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: Some(BrainKind::Agent),
+    })
+    .await
+    .unwrap();
+
+  for unit in units {
+    let key = format!("key-{unit}");
+    let mut set = declaration(unit);
+    set["memories"][0]["key"] = json!(format!("when-{unit}"));
+    let said = call(&served, reqwest::Method::POST, "/declarations", &key, Some(set)).await;
+
+    assert!(said < 300, "{unit}: {said}");
+
+    let read = call(&served, reqwest::Method::GET, "/brains", &key, None).await;
+
+    assert_eq!(read, if unit == "paint" { 200 } else { 403 }, "{unit}");
+  }
+}
+
+#[tokio::test]
 async fn a_caller_is_asked_about_under_the_brains_own_key_where_it_holds_one() {
   let account = Account::new().await;
 
