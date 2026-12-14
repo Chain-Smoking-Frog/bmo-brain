@@ -424,6 +424,8 @@ async fn recall_core_carries_the_cap_of_a_speakers_facts_newest_first_and_keeps_
     room: Some(room.clone()),
     speakers: vec![speaker.clone()],
     words: "how are the tomatoes".to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: Some("session-a".to_owned()),
     session_opened_at: None,
     budget_tokens: budget,

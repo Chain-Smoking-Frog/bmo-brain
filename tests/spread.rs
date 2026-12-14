@@ -1,13 +1,12 @@
-//! Recall beyond one hop (docs/design.md, 「Recall」): a row the turn's words never name is reached across the
-//! subjects of the rows they do, up to the rules' number of steps and never across a subject nearly every row
-//! is about; the cap on candidates cuts by the cues and never by disuse; and a search that finds nothing is
+//! Recall's walk (docs/design.md, 「Recall」): a row the turn's words never name is reached across the
+//! subjects of the rows they do, and never across a subject so many rows share that it stays under the walk's
+//! bar; the cap on candidates cuts by the cues and never by disuse; and a search that finds nothing is
 //! widened once before it is kept as a miss.
 
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, MissesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, Rules, SimilarAsk,
-  SubjectKey,
+  BrainClient, MissesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, SimilarAsk, SubjectKey,
 };
 use support::{Served, labels};
 
@@ -64,6 +63,8 @@ fn ask(words: &str, record: bool) -> RecallAsk {
     room: None,
     speakers: vec![],
     words: words.to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: None,
     session_opened_at: None,
     budget_tokens: None,
@@ -80,49 +81,50 @@ fn searched(recall: &Recall) -> Vec<i64> {
     .collect()
 }
 
-fn score(recall: &Recall, id: i64) -> f64 {
-  recall.chosen.iter().find(|c| c.memory_id == id).unwrap().score
+/// Rows of the brain that say nothing the turn does, written now, each about the subject where one is given.
+async fn filler(served: &Served, brain: i64, count: i64, about: Option<i64>) {
+  sqlx::query(
+    "WITH made AS (INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, \
+     actor_name, labels, created_at) SELECT $1, 'note', 'Filler row.', 'active', 0, 1, 5, 'writer-a', '{}', \
+     (extract(epoch FROM now()) * 1000)::bigint FROM generate_series(1, $2) RETURNING id) \
+     INSERT INTO memory_subjects (memory_id, subject_id) SELECT id, $3 FROM made WHERE $3::bigint IS NOT NULL",
+  )
+  .bind(brain)
+  .bind(count)
+  .bind(about)
+  .execute(&served.store.pool)
+  .await
+  .unwrap();
 }
 
 #[tokio::test]
-async fn a_row_two_subject_links_from_the_turns_words_is_recalled_and_one_three_links_away_is_not() {
+async fn a_row_two_concept_links_from_the_turns_words_is_reached() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
-  let (project, person, place) = (
-    subject("project", "project:a"),
-    subject("person", "person:b"),
-    subject("place", "place:c"),
-  );
+  let (first, second) = (subject("concept", "gate-paint"), subject("concept", "barn-key"));
   let named = client
-    .memory_add(brain, &memory("The launch review moves to Friday.", std::slice::from_ref(&project)))
+    .memory_add(brain, &memory("The launch review moves to Friday.", std::slice::from_ref(&first)))
     .await
     .unwrap();
   let one = client
-    .memory_add(brain, &memory("Writer-b owns it.", &[project.clone(), person.clone()]))
+    .memory_add(brain, &memory("Writer-b owns it.", &[first.clone(), second.clone()]))
     .await
     .unwrap();
   let two = client
-    .memory_add(brain, &memory("Writer-b keeps the keys.", &[person.clone(), place.clone()]))
+    .memory_add(brain, &memory("The cellar opens at nine.", std::slice::from_ref(&second)))
     .await
     .unwrap();
-  let three = client
-    .memory_add(brain, &memory("The cellar opens at nine.", std::slice::from_ref(&place)))
-    .await
-    .unwrap();
+  filler(&served, brain, 600, None).await;
   let recall = client.recall(brain, &ask("launch review", false)).await.unwrap();
   assert_eq!(searched(&recall), [named.id, one.id, two.id], "{:?}", recall.chosen);
-  assert!(!searched(&recall).contains(&three.id));
-  // Each link a subject two of the four rows are about: it carries the decay times ln(4 / 2) / ln 4, a half.
-  let rules = Rules::default();
-  let step = rules.hop_decay * 0.5;
-  let first = score(&recall, named.id);
-  assert!((score(&recall, one.id) - first * step).abs() < 1e-9, "{:?}", recall.chosen);
-  assert!((score(&recall, two.id) - first * step * step).abs() < 1e-9, "{:?}", recall.chosen);
+  let active: Vec<f64> = recall.chosen.iter().map(|c| c.activation.unwrap()).collect();
+  assert!(active[0] > active[1] && active[1] > active[2], "{active:?}");
+  assert_eq!(recall.chosen[2].score, 0.0);
 }
 
 #[tokio::test]
-async fn a_subject_more_rows_are_about_than_the_rules_let_cross_is_not_crossed() {
+async fn a_row_reached_only_through_a_hub_room_is_not() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
@@ -131,12 +133,8 @@ async fn a_subject_more_rows_are_about_than_the_rules_let_cross_is_not_crossed()
     .memory_add(brain, &memory("The launch review moves to Friday.", std::slice::from_ref(&room)))
     .await
     .unwrap();
-  for n in 0..Rules::default().hop_fan_most {
-    client
-      .memory_add(brain, &memory(&format!("Filler line {n}."), std::slice::from_ref(&room)))
-      .await
-      .unwrap();
-  }
+  // Past one over epsilon rows, the room's degree keeps it under the bar whatever reaches it.
+  filler(&served, brain, 10_001, Some(named.subjects[0].id)).await;
   let recall = client.recall(brain, &ask("launch review", false)).await.unwrap();
   assert_eq!(searched(&recall), [named.id], "{:?}", recall.chosen);
 }
@@ -198,4 +196,19 @@ async fn a_search_that_finds_nothing_is_widened_once_and_kept_as_a_miss_only_whe
     .map(|count| (count.asks, count.misses))
     .collect();
   assert_eq!(counted, [(3, 1)]);
+}
+
+#[test]
+fn a_walk_that_could_not_end_is_refused_as_the_configuration_is_read() {
+  let file = std::env::temp_dir().join(format!("bmo-brain-walk-{}.toml", std::process::id()));
+  let read = |rules: &str| {
+    let written = format!("listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndatabase = \"d\"\n[rules]\n{rules}\n");
+    std::fs::write(&file, written).unwrap();
+    bmo_brain::config::Config::read(&file)
+  };
+  assert!(read("ppr_restart = 1.0").is_ok());
+  for bad in ["ppr_restart = 0.0", "ppr_restart = 1.5", "ppr_epsilon = 0.0"] {
+    assert!(read(bad).is_err(), "{bad}");
+  }
+  std::fs::remove_file(&file).unwrap();
 }

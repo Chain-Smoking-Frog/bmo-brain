@@ -668,6 +668,8 @@ async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps
     room: Some(room.clone()),
     speakers: vec![speaker.clone()],
     words: "how are the tomatoes".to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: Some("session-a".to_owned()),
     session_opened_at: None,
     budget_tokens: None,
@@ -730,6 +732,8 @@ async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps
       brain,
       &RecallAsk {
         budget_tokens: Some(12),
+        subjects: vec![],
+        concepts: vec![],
         session_key: None,
         ..ask.clone()
       },
@@ -746,6 +750,8 @@ async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps
       brain,
       &RecallAsk {
         session_opened_at: Some(later.created_at - 1),
+        subjects: vec![],
+        concepts: vec![],
         session_key: None,
         ..ask.clone()
       },
@@ -1218,6 +1224,8 @@ async fn recall_core_carries_no_rule_and_a_rule_is_found_by_search_when_its_word
     room: Some(room.clone()),
     speakers: vec![speaker.clone()],
     words: words.to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: None,
     session_opened_at: None,
     budget_tokens: budget,
@@ -1412,6 +1420,8 @@ async fn recall_brings_a_memory_out_by_its_situation_and_ends_the_one_a_turn_rel
     room: Some(room.clone()),
     speakers: vec![],
     words: words.to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: None,
     session_opened_at: None,
     budget_tokens: None,

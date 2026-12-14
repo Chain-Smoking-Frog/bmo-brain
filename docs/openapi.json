@@ -2174,6 +2174,14 @@
               "null"
             ]
           },
+          "concepts": {
+            "default": [],
+            "description": "Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "record": {
             "description": "Whether the hand-out is recorded as uses and marks; true where none is given.",
             "type": [
@@ -2214,6 +2222,14 @@
             },
             "type": "array"
           },
+          "subjects": {
+            "default": [],
+            "description": "What the situation is about beside the room and the speakers, such as its item and its repository.",
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          },
           "words": {
             "default": "",
             "description": "The words of the turn.",
@@ -2222,16 +2238,18 @@
         },
         "required": [
           "speakers",
-          "words"
+          "words",
+          "subjects",
+          "concepts"
         ],
         "type": "object"
       },
       "RecallChoice": {
         "description": "One memory recall chose.",
         "properties": {
-          "fusedScore": {
+          "activation": {
             "default": null,
-            "description": "Its Reciprocal Rank Fusion score over the word and the vector lists; null for a core row.",
+            "description": "Its ACT-R activation, by which the searched part is ordered and thresholded; null for a core row and\nfor a row the walk from the turn's cues does not reach.",
             "format": "double",
             "type": [
               "number",
@@ -2246,8 +2264,22 @@
             "format": "int64",
             "type": "integer"
           },
+          "must": {
+            "default": false,
+            "description": "Owed to a named item, so handed out whatever its activation and the budget say.",
+            "type": "boolean"
+          },
           "part": {
             "$ref": "#/components/schemas/RecallPart"
+          },
+          "rerankScore": {
+            "default": null,
+            "description": "The score the reranker gave it; null where it was not reranked.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "score": {
             "description": "Its relevance to the turn's words.",
@@ -2277,7 +2309,9 @@
           "part",
           "score",
           "vectorSimilarity",
-          "fusedScore",
+          "activation",
+          "rerankScore",
+          "must",
           "marked",
           "tokenCount"
         ],
@@ -2464,6 +2498,18 @@
         "additionalProperties": false,
         "description": "The rules, key by key as the configuration writes them.",
         "properties": {
+          "actr_decay": {
+            "default": 0.5,
+            "description": "ACT-R's decay `d`: how fast a use's part in a row's activation falls with its age in days.",
+            "format": "double",
+            "type": "number"
+          },
+          "actr_threshold": {
+            "default": 0.0,
+            "description": "The activation a row of the searched part has at least.",
+            "format": "double",
+            "type": "number"
+          },
           "bm25_b": {
             "default": 0.75,
             "description": "BM25's `b`: how much a row's length relative to the brain's mean weighs on a matched stem.",
@@ -2524,36 +2570,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "hop_candidates": {
-            "default": 40,
-            "description": "The most rows one step of recall's spreading adds to the candidates.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "hop_decay": {
-            "default": 0.5,
-            "description": "What a row reached across one subject link takes of the activation it was reached from.",
-            "format": "double",
-            "type": "number"
-          },
-          "hop_fan_most": {
-            "default": 64,
-            "description": "The most live rows a subject is about for recall's spreading to cross it.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "hop_seeds": {
-            "default": 8,
-            "description": "How many of the strongest rows of one step the next step spreads from.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "hop_steps": {
-            "default": 2,
-            "description": "How many subject links recall's spreading crosses beyond the rows the turn's cues reach.",
-            "format": "int64",
-            "type": "integer"
-          },
           "misses_kept": {
             "default": 5000,
             "description": "The most misses of its searches by words a brain keeps, the newest.",
@@ -2563,6 +2579,18 @@
           "mmr_lambda": {
             "default": 0.7,
             "description": "The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.",
+            "format": "double",
+            "type": "number"
+          },
+          "ppr_epsilon": {
+            "default": 0.0001,
+            "description": "The residual per link below which recall's walk leaves a node unexpanded, above 0.",
+            "format": "double",
+            "type": "number"
+          },
+          "ppr_restart": {
+            "default": 0.5,
+            "description": "The share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1.",
             "format": "double",
             "type": "number"
           },
@@ -2586,19 +2614,13 @@
           },
           "rumor_fade_weight": {
             "default": 0.5,
-            "description": "What a faded rumor's fused score in recall is multiplied by.",
+            "description": "The weight whose natural log is added to a faded rumor's activation.",
             "format": "double",
             "type": "number"
           },
           "same_session_ms": {
             "default": 3600000,
             "description": "The span of one session, in milliseconds: the window around a tag in the consolidation order.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "subject_cap": {
-            "default": 4,
-            "description": "The most rows one subject fills in the searched part of a block.",
             "format": "int64",
             "type": "integer"
           },
@@ -2621,13 +2643,11 @@
           "bm25_b",
           "vector_candidates",
           "rrf_k",
-          "hop_steps",
-          "hop_seeds",
-          "hop_decay",
-          "hop_fan_most",
-          "hop_candidates",
+          "ppr_restart",
+          "ppr_epsilon",
+          "actr_decay",
+          "actr_threshold",
           "mmr_lambda",
-          "subject_cap",
           "core_fact_cap",
           "hit_times_kept",
           "same_session_ms",
@@ -8371,6 +8391,14 @@
               "null"
             ]
           },
+          "concepts": {
+            "default": [],
+            "description": "Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "record": {
             "description": "Whether the hand-out is recorded as uses and marks; true where none is given.",
             "type": [
@@ -8411,6 +8439,14 @@
             },
             "type": "array"
           },
+          "subjects": {
+            "default": [],
+            "description": "What the situation is about beside the room and the speakers, such as its item and its repository.",
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          },
           "words": {
             "default": "",
             "description": "The words of the turn.",
@@ -8420,7 +8456,9 @@
         "required": [
           "brainId",
           "speakers",
-          "words"
+          "words",
+          "subjects",
+          "concepts"
         ],
         "type": "object"
       },

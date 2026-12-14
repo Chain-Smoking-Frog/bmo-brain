@@ -1634,6 +1634,11 @@ export interface components {
              * @description The brain's own budget where none is given.
              */
             budgetTokens?: number | null;
+            /**
+             * @description Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.
+             * @default []
+             */
+            concepts: string[];
             /** @description Whether the hand-out is recorded as uses and marks; true where none is given. */
             record?: boolean | null;
             /** @description The room the turn is in. */
@@ -1648,6 +1653,11 @@ export interface components {
              */
             speakers: components["schemas"]["SubjectKey"][];
             /**
+             * @description What the situation is about beside the room and the speakers, such as its item and its repository.
+             * @default []
+             */
+            subjects: components["schemas"]["SubjectKey"][];
+            /**
              * @description The words of the turn.
              * @default
              */
@@ -1657,15 +1667,27 @@ export interface components {
         RecallChoice: {
             /**
              * Format: double
-             * @description Its Reciprocal Rank Fusion score over the word and the vector lists; null for a core row.
+             * @description Its ACT-R activation, by which the searched part is ordered and thresholded; null for a core row and
+             *     for a row the walk from the turn's cues does not reach.
              * @default null
              */
-            fusedScore: number | null;
+            activation: number | null;
             /** @description Handed to this session before in this version, so the block carries its mark and not its text. */
             marked: boolean;
             /** Format: int64 */
             memoryId: number;
+            /**
+             * @description Owed to a named item, so handed out whatever its activation and the budget say.
+             * @default false
+             */
+            must: boolean;
             part: components["schemas"]["RecallPart"];
+            /**
+             * Format: double
+             * @description The score the reranker gave it; null where it was not reranked.
+             * @default null
+             */
+            rerankScore: number | null;
             /**
              * Format: double
              * @description Its relevance to the turn's words.
@@ -1753,6 +1775,18 @@ export interface components {
         Rules: {
             /**
              * Format: double
+             * @description ACT-R's decay `d`: how fast a use's part in a row's activation falls with its age in days.
+             * @default 0.5
+             */
+            actr_decay: number;
+            /**
+             * Format: double
+             * @description The activation a row of the searched part has at least.
+             * @default 0
+             */
+            actr_threshold: number;
+            /**
+             * Format: double
              * @description BM25's `b`: how much a row's length relative to the brain's mean weighs on a matched stem.
              * @default 0.75
              */
@@ -1814,36 +1848,6 @@ export interface components {
             hit_times_kept: number;
             /**
              * Format: int64
-             * @description The most rows one step of recall's spreading adds to the candidates.
-             * @default 40
-             */
-            hop_candidates: number;
-            /**
-             * Format: double
-             * @description What a row reached across one subject link takes of the activation it was reached from.
-             * @default 0.5
-             */
-            hop_decay: number;
-            /**
-             * Format: int64
-             * @description The most live rows a subject is about for recall's spreading to cross it.
-             * @default 64
-             */
-            hop_fan_most: number;
-            /**
-             * Format: int64
-             * @description How many of the strongest rows of one step the next step spreads from.
-             * @default 8
-             */
-            hop_seeds: number;
-            /**
-             * Format: int64
-             * @description How many subject links recall's spreading crosses beyond the rows the turn's cues reach.
-             * @default 2
-             */
-            hop_steps: number;
-            /**
-             * Format: int64
              * @description The most misses of its searches by words a brain keeps, the newest.
              * @default 5000
              */
@@ -1854,6 +1858,18 @@ export interface components {
              * @default 0.7
              */
             mmr_lambda: number;
+            /**
+             * Format: double
+             * @description The residual per link below which recall's walk leaves a node unexpanded, above 0.
+             * @default 0.0001
+             */
+            ppr_epsilon: number;
+            /**
+             * Format: double
+             * @description The share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1.
+             * @default 0.5
+             */
+            ppr_restart: number;
             /**
              * Format: int64
              * @description For how long after a version was superseded a reading says what the previous value was.
@@ -1874,7 +1890,7 @@ export interface components {
             rumor_fade_days: number;
             /**
              * Format: double
-             * @description What a faded rumor's fused score in recall is multiplied by.
+             * @description The weight whose natural log is added to a faded rumor's activation.
              * @default 0.5
              */
             rumor_fade_weight: number;
@@ -1884,12 +1900,6 @@ export interface components {
              * @default 3600000
              */
             same_session_ms: number;
-            /**
-             * Format: int64
-             * @description The most rows one subject fills in the searched part of a block.
-             * @default 4
-             */
-            subject_cap: number;
             /**
              * Format: int64
              * @description The importance at which an unconsolidated episode tags its room's episodes written around it.

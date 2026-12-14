@@ -973,6 +973,12 @@ pub struct RecallAsk {
   /// The words of the turn.
   #[serde(default)]
   pub words: String,
+  /// What the situation is about beside the room and the speakers, such as its item and its repository.
+  #[serde(default)]
+  pub subjects: Vec<SubjectKey>,
+  /// Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.
+  #[serde(default)]
+  pub concepts: Vec<String>,
   /// The session the block goes to, whose marks and opening moment narrow it.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub session_key: Option<String>,
@@ -1009,9 +1015,16 @@ pub struct RecallChoice {
   /// Its cosine with the turn's words embedded, where it was among the rows nearest them; null elsewhere.
   #[serde(default)]
   pub vector_similarity: Option<f64>,
-  /// Its Reciprocal Rank Fusion score over the word and the vector lists; null for a core row.
+  /// Its ACT-R activation, by which the searched part is ordered and thresholded; null for a core row and
+  /// for a row the walk from the turn's cues does not reach.
   #[serde(default)]
-  pub fused_score: Option<f64>,
+  pub activation: Option<f64>,
+  /// The score the reranker gave it; null where it was not reranked.
+  #[serde(default)]
+  pub rerank_score: Option<f64>,
+  /// Owed to a named item, so handed out whatever its activation and the budget say.
+  #[serde(default)]
+  pub must: bool,
   /// Handed to this session before in this version, so the block carries its mark and not its text.
   pub marked: bool,
   pub token_count: i64,
@@ -1104,20 +1117,16 @@ pub struct Rules {
   pub vector_candidates: i64,
   /// The rank offset `k` of Reciprocal Rank Fusion.
   pub rrf_k: f64,
-  /// How many subject links recall's spreading crosses beyond the rows the turn's cues reach.
-  pub hop_steps: i64,
-  /// How many of the strongest rows of one step the next step spreads from.
-  pub hop_seeds: i64,
-  /// What a row reached across one subject link takes of the activation it was reached from.
-  pub hop_decay: f64,
-  /// The most live rows a subject is about for recall's spreading to cross it.
-  pub hop_fan_most: i64,
-  /// The most rows one step of recall's spreading adds to the candidates.
-  pub hop_candidates: i64,
+  /// The share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1.
+  pub ppr_restart: f64,
+  /// The residual per link below which recall's walk leaves a node unexpanded, above 0.
+  pub ppr_epsilon: f64,
+  /// ACT-R's decay `d`: how fast a use's part in a row's activation falls with its age in days.
+  pub actr_decay: f64,
+  /// The activation a row of the searched part has at least.
+  pub actr_threshold: f64,
   /// The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.
   pub mmr_lambda: f64,
-  /// The most rows one subject fills in the searched part of a block.
-  pub subject_cap: i64,
   /// The most facts of one speaker's sheet the core of a block carries; the rest reach a turn only through
   /// the searched part.
   pub core_fact_cap: i64,
@@ -1137,7 +1146,7 @@ pub struct Rules {
   pub consolidation_threshold: i64,
   /// How many days a live rumor stands neither used nor written before its rank in recall fades.
   pub rumor_fade_days: i64,
-  /// What a faded rumor's fused score in recall is multiplied by.
+  /// The weight whose natural log is added to a faded rumor's activation.
   pub rumor_fade_weight: f64,
   /// The cosine at which two live rows about one subject are a duplicate candidate.
   pub duplicate_similarity: f64,
@@ -1155,13 +1164,11 @@ impl Default for Rules {
       bm25_b: 0.75,
       vector_candidates: 40,
       rrf_k: 60.0,
-      hop_steps: 2,
-      hop_seeds: 8,
-      hop_decay: 0.5,
-      hop_fan_most: 64,
-      hop_candidates: 40,
+      ppr_restart: 0.5,
+      ppr_epsilon: 1e-4,
+      actr_decay: 0.5,
+      actr_threshold: 0.0,
       mmr_lambda: 0.7,
-      subject_cap: 4,
       core_fact_cap: 8,
       hit_times_kept: 64,
       same_session_ms: 60 * 60 * 1_000,

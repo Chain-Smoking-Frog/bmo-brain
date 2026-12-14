@@ -73,6 +73,15 @@ impl Config {
       classifier.unit_key = key.filter(|_| takes_key(classifier.keyed, &classifier.key_file));
     }
 
+    // Recall's walk ends only where each push keeps some of its mass and no residual is too small to stop at.
+    let rules = &config.rules;
+    if !(rules.ppr_restart > 0.0 && rules.ppr_restart <= 1.0 && rules.ppr_epsilon > 0.0) {
+      return Err(format!(
+        "{}: rules.ppr_restart is above 0 and at most 1, and rules.ppr_epsilon above 0.",
+        path.display()
+      ));
+    }
+
     Ok(config)
   }
 

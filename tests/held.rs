@@ -143,6 +143,8 @@ fn ask(words: &str) -> RecallAsk {
     room: None,
     speakers: vec![],
     words: words.to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: None,
     session_opened_at: None,
     budget_tokens: None,

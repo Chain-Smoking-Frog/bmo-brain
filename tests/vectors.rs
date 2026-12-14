@@ -363,7 +363,7 @@ async fn a_paraphrase_with_no_word_in_common_is_found_by_its_meaning() {
   let choice = turn.chosen.iter().find(|c| c.memory_id == parked.id).expect("found by meaning");
   assert_eq!((choice.part, choice.score), (RecallPart::Searched, 0.0));
   assert!(choice.vector_similarity.is_some_and(|cosine| cosine > 0.5), "{choice:?}");
-  assert!(choice.fused_score.is_some_and(|fused| fused > 0.0), "{choice:?}");
+  assert!(choice.activation.is_some_and(|activation| activation >= 0.0), "{choice:?}");
 
   let likes = client
     .similar(
@@ -412,11 +412,10 @@ async fn a_row_high_in_both_lists_stands_above_one_high_in_one() {
     .map(|c| c.memory_id)
     .collect();
   assert_eq!(searched.first(), Some(&both.id), "{:?}", turn.chosen);
-  let fused = |id: i64| turn.chosen.iter().find(|c| c.memory_id == id).and_then(|c| c.fused_score).unwrap();
-  // First in the word list and first in the vector list: 1 / (60 + 1) twice.
-  assert!((fused(both.id) - 2.0 / 61.0).abs() < 1e-12, "{}", fused(both.id));
+  let active = |id: i64| turn.chosen.iter().find(|c| c.memory_id == id).and_then(|c| c.activation).unwrap();
+  // Seeded by its words and by its meaning both, it is walked to more than a row seeded by one of them.
   assert!(
-    fused(both.id) > fused(meaning.id) && fused(both.id) > fused(words.id),
+    active(both.id) > active(meaning.id) && active(both.id) > active(words.id),
     "{:?}",
     turn.chosen
   );

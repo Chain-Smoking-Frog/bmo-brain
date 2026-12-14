@@ -1,13 +1,15 @@
-//! Recall by relevance (docs/design.md, 「Recall」): a turn's words reach a row by their stems and never by a
-//! stop word, a cue few rows share spreads more than one many share, the order goes by relevance, then
-//! importance, then the latest use, and Maximal Marginal Relevance puts a near-double behind a row unlike the
-//! ones in.
+//! Recall (docs/design.md, 「Recall」): a turn's words reach a row by their stems and never by a stop word, a
+//! cue few rows share gives more than one many share, the situation's subjects and concepts reach rows the
+//! words never name, a row under the activation threshold is left out unless it is owed to a named item, the
+//! order goes by activation, then importance, then the latest use, and Maximal Marginal Relevance puts a
+//! near-double behind a row unlike the ones in.
 
 use crate::support;
 
 use bmo_brain::store::words::{overlap, stems};
 use bmo_brain_client::{
-  BrainClient, Hits, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, Rules, SimilarAsk, SubjectKey,
+  BrainClient, Hits, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, Rules, SimilarAsk,
+  SubjectKey,
 };
 use support::{Served, labels};
 
@@ -59,6 +61,8 @@ fn ask(speakers: &[SubjectKey], words: &str, budget: Option<i64>) -> RecallAsk {
     room: None,
     speakers: speakers.to_vec(),
     words: words.to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: None,
     session_opened_at: None,
     budget_tokens: budget,
@@ -119,7 +123,7 @@ async fn a_subject_few_rows_share_outranks_one_many_share() {
   let brain = brain_of(client).await;
   let common = subject("person", "person:common");
   let rare = subject("person", "person:rare");
-  for n in 0..10 {
+  for n in 0..4 {
     client
       .memory_add(brain, &memory(&format!("Common note {n}."), 5, std::slice::from_ref(&common)))
       .await
@@ -132,15 +136,14 @@ async fn a_subject_few_rows_share_outranks_one_many_share() {
   let recall = client.recall(brain, &ask(&[common.clone(), rare.clone()], "", None)).await.unwrap();
   let chosen = searched(&recall);
   assert_eq!(chosen.first(), Some(&alone.id), "{:?}", recall.chosen);
-  let rules = Rules::default();
-  // Two cues among eleven live rows: the rare subject's fan is one, the common one's ten.
+  // Two cues among five live rows: the rare subject's fan is one, the common one's four.
   let alone_score = recall.chosen.iter().find(|c| c.memory_id == alone.id).unwrap().score;
-  assert!((alone_score - 11_f64.ln() / 2.0).abs() < 1e-9, "{alone_score}");
+  assert!((alone_score - 5_f64.ln() / 2.0).abs() < 1e-9, "{alone_score}");
   let common_score = recall.chosen.iter().find(|c| c.memory_id != alone.id).unwrap().score;
-  let expected = (11.0_f64 / 10.0).ln() / 2.0;
+  let expected = (5.0_f64 / 4.0).ln() / 2.0;
   assert!((common_score - expected).abs() < 1e-9, "{common_score} against {expected}");
-  // The common subject's rows stand too, no more than the cap of them.
-  assert_eq!(chosen.len() - 1, rules.subject_cap as usize, "{:?}", recall.chosen);
+  // The common subject's rows stand too, no cap a subject cutting them.
+  assert_eq!(chosen.len(), 5, "{:?}", recall.chosen);
 }
 
 #[tokio::test]
@@ -153,8 +156,8 @@ async fn a_row_matching_two_cues_outranks_one_matching_one_of_them_at_hundreds_o
   for (stem, count) in [("Home", 300), ("Desktop", 200), ("Spare", 100)] {
     sqlx::query(
       "INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, \
-       labels, created_at) SELECT $1, 'note', $2 || ' note filler words.', 'active', 0, 1, 5, 'writer-a', '{}', 1 \
-       FROM generate_series(1, $3) AS n",
+       labels, created_at) SELECT $1, 'note', $2 || ' note filler words.', 'active', 0, 1, 5, 'writer-a', '{}', \
+       (extract(epoch FROM now()) * 1000)::bigint FROM generate_series(1, $3) AS n",
     )
     .bind(brain)
     .bind(stem)
@@ -227,7 +230,7 @@ async fn a_short_row_matching_two_cues_outranks_a_long_one_matching_three_common
 }
 
 #[tokio::test]
-async fn equal_relevance_goes_by_importance_and_then_by_the_latest_use() {
+async fn activation_orders_the_used_rows_first_and_then_importance_and_the_latest_use() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
@@ -237,7 +240,9 @@ async fn equal_relevance_goes_by_importance_and_then_by_the_latest_use() {
     .await
     .unwrap();
   let also = client.memory_add(brain, &memory("Tomatoes sold on market.", 3, &[])).await.unwrap();
-  // The less important rows used, the later of them last: importance still goes first, then the latest use.
+  let idle = client.memory_add(brain, &memory("Tomatoes need stakes.", 3, &[])).await.unwrap();
+  // Two less important rows used, the later of them last: a use outweighs importance, the latest use orders
+  // the two equally active, and importance orders the two never used.
   for (n, row) in [low.id, also.id].into_iter().enumerate() {
     client
       .hits_record(
@@ -253,7 +258,7 @@ async fn equal_relevance_goes_by_importance_and_then_by_the_latest_use() {
       .unwrap();
   }
   let recall = client.recall(brain, &ask(&[], "tomatoes", None)).await.unwrap();
-  assert_eq!(searched(&recall), [high.id, also.id, low.id], "{:?}", recall.chosen);
+  assert_eq!(searched(&recall), [also.id, low.id, high.id, idle.id], "{:?}", recall.chosen);
 }
 
 #[tokio::test]
@@ -300,4 +305,102 @@ async fn a_word_of_a_recall_condition_reaches_its_row_below_the_condition_share(
     .unwrap();
   let recall = client.recall(brain, &ask(&[], "the orchard", None)).await.unwrap();
   assert_eq!(searched(&recall), [row.id], "{:?}", recall.chosen);
+}
+
+/// A row's writing moved back by this many days.
+async fn age(served: &Served, id: i64, days: i64) {
+  sqlx::query(
+    "UPDATE memories SET created_at = created_at - $2, valid_from = valid_from - $2 WHERE id = $1",
+  )
+  .bind(id)
+  .bind(days * 24 * 60 * 60 * 1_000)
+  .execute(&served.store.pool)
+  .await
+  .unwrap();
+}
+
+#[tokio::test]
+async fn the_situations_subjects_and_concepts_reach_rows_the_words_never_name() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let repository = subject("repository", "orchard");
+  let keeper = client
+    .memory_add(brain, &memory("Ring the night keeper first.", 5, std::slice::from_ref(&repository)))
+    .await
+    .unwrap();
+  let shed = client
+    .memory_add(brain, &memory("Writer-b holds the spare key.", 5, &[subject("concept", "check-live")]))
+    .await
+    .unwrap();
+  let by_subject = RecallAsk {
+    subjects: vec![repository],
+    ..ask(&[], "", None)
+  };
+  assert_eq!(searched(&client.recall(brain, &by_subject).await.unwrap()), [keeper.id]);
+  let by_concept = RecallAsk {
+    concepts: vec!["Live checks".to_owned()],
+    ..ask(&[], "", None)
+  };
+  assert_eq!(searched(&client.recall(brain, &by_concept).await.unwrap()), [shed.id]);
+  // Words holding every stem of a concept name it; one of its stems alone does not.
+  let said = client.recall(brain, &ask(&[], "checking it live", None)).await.unwrap();
+  assert_eq!(searched(&said), [shed.id], "{:?}", said.chosen);
+  let half = client.recall(brain, &ask(&[], "checking it", None)).await.unwrap();
+  assert!(searched(&half).is_empty(), "{:?}", half.chosen);
+}
+
+#[tokio::test]
+async fn an_old_unused_row_reached_weakly_falls_under_the_threshold_and_stays_live() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let old = client.memory_add(brain, &memory("Orchard gate sticks.", 9, &[])).await.unwrap();
+  let fresh = client.memory_add(brain, &memory("Orchard well is dry.", 1, &[])).await.unwrap();
+  age(&served, old.id, 200).await;
+  let recall = client.recall(brain, &ask(&[], "orchard", None)).await.unwrap();
+  assert_eq!(searched(&recall), [fresh.id], "{:?}", recall.chosen);
+  assert!(recall.chosen[0].activation.is_some_and(|a| a >= Rules::default().actr_threshold));
+  assert_eq!(client.memory(brain, old.id).await.unwrap().status, MemoryStatus::Active);
+}
+
+#[tokio::test]
+async fn what_is_owed_to_a_named_item_is_handed_out_past_the_threshold_and_the_budget() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let item = subject("item", "7");
+  let mut owed = Vec::new();
+  for kind in ["followup", "promise", "check", "state"] {
+    let row = client
+      .memory_add(
+        brain,
+        &NewMemory {
+          kind: kind.to_owned(),
+          ..memory(&format!("Owed as a {kind}."), 5, std::slice::from_ref(&item))
+        },
+      )
+      .await
+      .unwrap();
+    age(&served, row.id, 400).await;
+    owed.push(row.id);
+  }
+  let note = client
+    .memory_add(brain, &memory("A plain note.", 5, std::slice::from_ref(&item)))
+    .await
+    .unwrap();
+  age(&served, note.id, 400).await;
+  let named = RecallAsk {
+    subjects: vec![item],
+    ..ask(&[], "", Some(1))
+  };
+  let recall = client.recall(brain, &named).await.unwrap();
+  let mut handed = searched(&recall);
+  handed.sort_unstable();
+  assert_eq!(handed, owed, "{:?}", recall.chosen);
+  assert!(recall.chosen.iter().all(|c| c.must), "{:?}", recall.chosen);
+  assert!(recall.token_count > recall.budget_tokens);
+  // Without the item named, its rows are candidates like any other.
+  let unnamed = client.recall(brain, &ask(&[], "owed", None)).await.unwrap();
+  assert!(searched(&unnamed).is_empty(), "{:?}", unnamed.chosen);
 }

@@ -1,153 +1,127 @@
-//! Recall's spreading across subject links (docs/design.md, 「Recall」): from the rows a turn's cues reach,
-//! across the subjects those rows are about, to rows the turn's words and subjects never name.
+//! Recall's personalized PageRank (docs/design.md, 「Recall」) over the bipartite graph of the live memories
+//! and their subjects, by local push (Andersen, Chung and Lang 2006): from the turn's seeds, across the
+//! subjects rows share, to rows the turn's words and subjects never name.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use bmo_brain_client::Memory;
 use sqlx::PgConnection;
 
-use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Held, Store};
 
-/// Where a spreading starts and what it may not reach again.
-pub(crate) struct Spreading {
-  /// The rows spread from, each with its activation, strongest first.
-  pub seeds: Vec<(i64, f64)>,
-  /// The subjects never crossed: the ones the turn names, whose rows its cues reach already.
-  pub crossed: BTreeSet<i64>,
-  /// The rows never added: the candidates and the core already standing.
-  pub visited: BTreeSet<i64>,
-  /// The number of the brain's live memories at the recall.
-  pub live: i64,
-  /// The types never offered.
+/// A node of the graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Node {
+  Memory(i64),
+  Subject(i64),
+}
+
+/// Where a walk restarts and which memories it may stand on.
+pub(crate) struct Walk {
+  /// The seeds and their weights, of any scale.
+  pub seeds: BTreeMap<Node, f64>,
+  /// The types never walked to.
   pub unsearched: Vec<String>,
-  /// The moment the asking session opened, where it names one: no row written later is reached.
+  /// The moment the asking session opened, where it names one: no row written later is walked to.
   pub opened_at: Option<i64>,
 }
 
 impl Store {
-  /// The rows a spreading reaches, each with its activation, step by step up to the rules' number of steps.
+  /// The PageRank of each memory the walk reaches, personalized to the seeds.
   ///
-  /// A step crosses each subject a seed is about, one its rules let it cross, and reaches the live rows about
-  /// that subject. The subject carries the strongest activation of the seeds about it, times the rules' decay
-  /// and the share of the brain its inverse document frequency gives, ln(N / fan) / ln N, so a subject nearly
-  /// every row is about carries next to nothing. A row reached takes the sum of what the subjects it is about
-  /// carry, the step keeps the rules' number of its strongest, and the next step spreads from those.
-  pub(crate) async fn spread(
+  /// The seed weights, scaled to sum to one, are the first residuals. Each round pushes every node whose
+  /// residual is at least the rules' epsilon times its degree: the node keeps the restart share of it and its
+  /// neighbours divide the rest. A node under that bar is not expanded, so the rows of a subject very many
+  /// rows share are never read for what each would take of it. What is left unpushed gives its node the
+  /// restart share too, the least the walk gives it.
+  pub(crate) async fn pagerank(
     &self,
     conn: &mut PgConnection,
     brain_id: i64,
-    mut spreading: Spreading,
-  ) -> Held<Vec<(Memory, f64)>> {
-    let rules = &self.rules;
-    let seeds_most = usize::try_from(rules.hop_seeds.max(0)).unwrap_or(0);
-    let kept = usize::try_from(rules.hop_candidates.max(0)).unwrap_or(0);
-    let live = spreading.live.max(1);
-    let most = (live as f64).ln();
-    let mut reached: Vec<(Memory, f64)> = Vec::new();
-    let mut seeds = spreading.seeds;
-    seeds.truncate(seeds_most);
-    for _ in 0..rules.hop_steps.max(0) {
-      if seeds.is_empty() || most <= 0.0 || kept == 0 {
-        break;
-      }
-      let seed_ids: Vec<i64> = seeds.iter().map(|(id, _)| *id).collect();
-      let crossed: Vec<i64> = spreading.crossed.iter().copied().collect();
-      let links: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT memory_id, subject_id FROM memory_subjects WHERE memory_id = ANY($1) \
-         AND NOT (subject_id = ANY($2))",
-      )
-      .bind(&seed_ids)
-      .bind(&crossed)
-      .fetch_all(&mut *conn)
-      .await?;
-      let activation: BTreeMap<i64, f64> = seeds.iter().copied().collect();
-      let mut carried: BTreeMap<i64, f64> = BTreeMap::new();
-      for (memory_id, subject_id) in &links {
-        let from = activation.get(memory_id).copied().unwrap_or(0.0);
-        let held = carried.entry(*subject_id).or_default();
-        *held = held.max(from);
-      }
-      let bridges: Vec<i64> = carried.keys().copied().collect();
-      spreading.crossed.extend(bridges.iter().copied());
-      let fans: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT ms.subject_id, COUNT(*) FROM memory_subjects ms JOIN memories m ON m.id = ms.memory_id \
-         WHERE ms.subject_id = ANY($1) AND m.brain_id = $2 AND m.status IN ('active', 'pending') \
-         GROUP BY ms.subject_id",
-      )
-      .bind(&bridges)
-      .bind(brain_id)
-      .fetch_all(&mut *conn)
-      .await?;
-      let mut crossing: BTreeMap<i64, f64> = BTreeMap::new();
-      for (subject_id, fan) in fans {
-        if fan > rules.hop_fan_most {
-          continue;
-        }
-        let share = (live as f64 / fan.clamp(1, live) as f64).ln() / most;
-        let carries = carried.get(&subject_id).copied().unwrap_or(0.0) * rules.hop_decay * share;
-        if carries > 0.0 {
-          crossing.insert(subject_id, carries);
-        }
-      }
-      if crossing.is_empty() {
-        break;
-      }
-      let across: Vec<i64> = crossing.keys().copied().collect();
-      let visited: Vec<i64> = spreading.visited.iter().copied().collect();
-      let found: Vec<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT ms.memory_id, ms.subject_id, m.importance::bigint FROM memory_subjects ms \
-         JOIN memories m ON m.id = ms.memory_id WHERE ms.subject_id = ANY($1) AND m.brain_id = $2 \
-         AND m.status = 'active' AND NOT (m.type = ANY($3)) AND ($4::bigint IS NULL OR m.created_at <= $4) \
-         AND NOT (m.id = ANY($5))",
-      )
-      .bind(&across)
-      .bind(brain_id)
-      .bind(&spreading.unsearched)
-      .bind(spreading.opened_at)
-      .bind(&visited)
-      .fetch_all(&mut *conn)
-      .await?;
-      let mut summed: BTreeMap<i64, (f64, i64)> = BTreeMap::new();
-      for (memory_id, subject_id, importance) in found {
-        let entry = summed.entry(memory_id).or_insert((0.0, importance));
-        entry.0 += crossing.get(&subject_id).copied().unwrap_or(0.0);
-      }
-      // The strongest of the step, by activation, then importance, then the id: never by the latest use.
-      let mut step: Vec<(i64, f64, i64)> = summed
-        .into_iter()
-        .map(|(id, (activation, importance))| (id, activation, importance))
-        .collect();
-      step.sort_by(|a, b| {
-        b.1
-          .partial_cmp(&a.1)
-          .unwrap_or(std::cmp::Ordering::Equal)
-          .then(b.2.cmp(&a.2))
-          .then(a.0.cmp(&b.0))
-      });
-      step.truncate(kept);
-      if step.is_empty() {
-        break;
-      }
-      let ids: Vec<i64> = step.iter().map(|(id, _, _)| *id).collect();
-      let rows: Vec<MemoryRow> =
-        sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1)"))
-          .bind(&ids)
-          .fetch_all(&mut *conn)
-          .await?;
-      let mut members: BTreeMap<i64, Memory> =
-        self.members(conn, rows).await?.into_iter().map(|memory| (memory.id, memory)).collect();
-      seeds = Vec::new();
-      for (id, activation, _) in step {
-        spreading.visited.insert(id);
-        if let Some(memory) = members.remove(&id) {
-          reached.push((memory, activation));
-          if seeds.len() < seeds_most {
-            seeds.push((id, activation));
+    walk: Walk,
+  ) -> Held<BTreeMap<i64, f64>> {
+    let (restart, epsilon) = (self.rules.ppr_restart, self.rules.ppr_epsilon);
+    let total: f64 = walk.seeds.values().filter(|weight| **weight > 0.0).sum();
+    let mut residual: BTreeMap<Node, f64> = walk
+      .seeds
+      .into_iter()
+      .filter(|(_, weight)| *weight > 0.0)
+      .map(|(node, weight)| (node, weight / total))
+      .collect();
+    let mut rank: BTreeMap<Node, f64> = BTreeMap::new();
+    loop {
+      // Each node asked with the most links it may have and still be pushed.
+      let (mut memories, mut memory_most) = (Vec::new(), Vec::new());
+      let (mut subjects, mut subject_most) = (Vec::new(), Vec::new());
+      for (node, left) in residual.iter().filter(|(_, left)| **left >= epsilon) {
+        let most = (left / epsilon) as i64;
+        match node {
+          Node::Memory(id) => {
+            memories.push(*id);
+            memory_most.push(most);
+          }
+          Node::Subject(id) => {
+            subjects.push(*id);
+            subject_most.push(most);
           }
         }
       }
+      if memories.is_empty() && subjects.is_empty() {
+        break;
+      }
+      let links: Vec<(bool, i64, Vec<i64>)> = sqlx::query_as(
+        "SELECT FALSE, ms.memory_id, array_agg(ms.subject_id ORDER BY ms.subject_id) \
+         FROM UNNEST($1::bigint[], $2::bigint[]) AS asked (id, most) \
+         JOIN memory_subjects ms ON ms.memory_id = asked.id \
+         GROUP BY ms.memory_id, asked.most HAVING COUNT(*) <= asked.most \
+         UNION ALL \
+         SELECT TRUE, ms.subject_id, array_agg(ms.memory_id ORDER BY ms.memory_id) \
+         FROM UNNEST($3::bigint[], $4::bigint[]) AS asked (id, most) \
+         JOIN memory_subjects ms ON ms.subject_id = asked.id JOIN memories m ON m.id = ms.memory_id \
+         WHERE m.brain_id = $5 AND m.status = 'active' AND NOT (m.type = ANY($6)) \
+         AND ($7::bigint IS NULL OR m.created_at <= $7) \
+         GROUP BY ms.subject_id, asked.most HAVING COUNT(*) <= asked.most",
+      )
+      .bind(&memories)
+      .bind(&memory_most)
+      .bind(&subjects)
+      .bind(&subject_most)
+      .bind(brain_id)
+      .bind(&walk.unsearched)
+      .bind(walk.opened_at)
+      .fetch_all(&mut *conn)
+      .await?;
+      if links.is_empty() {
+        break;
+      }
+      // A round's residuals are all taken before any is handed on.
+      let pushed: Vec<(bool, f64, Vec<i64>)> = links
+        .into_iter()
+        .map(|(subject, id, neighbours)| {
+          let node = if subject { Node::Subject(id) } else { Node::Memory(id) };
+          let left = residual.remove(&node).unwrap_or(0.0);
+          *rank.entry(node).or_default() += restart * left;
+          (subject, left, neighbours)
+        })
+        .collect();
+      for (subject, left, neighbours) in pushed {
+        let share = (1.0 - restart) * left / neighbours.len() as f64;
+        for id in neighbours {
+          let node = if subject { Node::Memory(id) } else { Node::Subject(id) };
+          *residual.entry(node).or_default() += share;
+        }
+      }
     }
-    Ok(reached)
+    for (node, left) in residual {
+      *rank.entry(node).or_default() += restart * left;
+    }
+    Ok(
+      rank
+        .into_iter()
+        .filter_map(|(node, rank)| match node {
+          Node::Memory(id) if rank > 0.0 => Some((id, rank)),
+          _ => None,
+        })
+        .collect(),
+    )
   }
 }

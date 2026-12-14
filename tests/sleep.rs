@@ -5,8 +5,8 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, ConsolidationQuery, DuplicatesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
-  SubjectKey,
+  BrainClient, ConsolidationQuery, DuplicatesQuery, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk,
+  RecallPart, SubjectKey,
 };
 use support::{Served, labels};
 
@@ -147,7 +147,7 @@ async fn a_closed_row_is_never_a_candidate_and_words_alone_leave_a_short_name_ap
       brain,
       closed.id,
       &bmo_brain_client::MemoryMove {
-        status: bmo_brain_client::MemoryStatus::Invalidated,
+        status: MemoryStatus::Invalidated,
         at: None,
         actor_name: "writer-a".to_owned(),
         reason: Some("dropped".to_owned()),
@@ -250,6 +250,8 @@ fn ask(words: &str) -> RecallAsk {
     room: None,
     speakers: vec![],
     words: words.to_owned(),
+    subjects: vec![],
+    concepts: vec![],
     session_key: None,
     session_opened_at: None,
     budget_tokens: None,
@@ -284,7 +286,7 @@ async fn an_old_rumor_nobody_uses_loses_rank_and_stays_a_candidate_while_a_use_l
   // Fresh, the more important rumor goes first.
   assert_eq!(searched(&client.recall(brain, &ask("kites north")).await.unwrap()), [old.id, fresh.id]);
 
-  // Written forty days ago and never used: it fades behind the fresher one, and is still handed out.
+  // Written forty days ago and never used: its age and its fade put it under the threshold, and it stays live.
   sqlx::query(
     "UPDATE memories SET created_at = created_at - $2, valid_from = valid_from - $2 WHERE id = $1",
   )
@@ -293,7 +295,8 @@ async fn an_old_rumor_nobody_uses_loses_rank_and_stays_a_candidate_while_a_use_l
   .execute(&served.store.pool)
   .await
   .unwrap();
-  assert_eq!(searched(&client.recall(brain, &ask("kites north")).await.unwrap()), [fresh.id, old.id]);
+  assert_eq!(searched(&client.recall(brain, &ask("kites north")).await.unwrap()), [fresh.id]);
+  assert_eq!(client.memory(brain, old.id).await.unwrap().status, MemoryStatus::Active);
 
   // A use within the span lifts the fade at once.
   client
@@ -316,21 +319,35 @@ async fn no_type_but_a_rumor_fades() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
-  let old = client
-    .memory_add(brain, &memory("fact", "Kites fly over the north field.", 8, &[]))
+  let fact = client
+    .memory_add(brain, &memory("fact", "Kites fly over the north field.", 5, &[]))
     .await
     .unwrap();
-  let fresh = client
-    .memory_add(brain, &memory("fact", "Kites sold at the north market.", 3, &[]))
+  let rumor = client
+    .memory_add(brain, &memory("rumor", "Kites sold at the north market.", 5, &[]))
     .await
     .unwrap();
   sqlx::query(
-    "UPDATE memories SET created_at = created_at - $2, valid_from = valid_from - $2 WHERE id = $1",
+    "UPDATE memories SET created_at = created_at - $2, valid_from = valid_from - $2 WHERE id = ANY($1)",
   )
-  .bind(old.id)
-  .bind(400 * 24 * 60 * 60 * 1_000_i64)
+  .bind(vec![fact.id, rumor.id])
+  .bind(31 * 24 * 60 * 60 * 1_000_i64)
   .execute(&served.store.pool)
   .await
   .unwrap();
-  assert_eq!(searched(&client.recall(brain, &ask("kites north")).await.unwrap()), [old.id, fresh.id]);
+  // Rows that say nothing of kites, so the two that do stand far above a row's average share of the walk.
+  sqlx::query(
+    "INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
+     created_at) SELECT $1, 'note', 'Filler row.', 'active', 0, 1, 5, 'writer-a', '{}', 1 \
+     FROM generate_series(1, 300)",
+  )
+  .bind(brain)
+  .execute(&served.store.pool)
+  .await
+  .unwrap();
+  let recall = client.recall(brain, &ask("kites north")).await.unwrap();
+  assert_eq!(searched(&recall), [fact.id, rumor.id], "{:?}", recall.chosen);
+  let active: Vec<f64> = recall.chosen.iter().map(|c| c.activation.unwrap()).collect();
+  let weight = bmo_brain_client::Rules::default().rumor_fade_weight;
+  assert!((active[0] - active[1] + weight.ln()).abs() < 1e-3, "{active:?}");
 }

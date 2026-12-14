@@ -330,41 +330,41 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
 
 ## Use
 
-The brain records how a memory is used. Nothing ends by itself, and one thing fades by itself: the rank of an
-old rumor nobody uses.
+The brain records how a memory is used. Nothing ends by itself. Disuse lowers a row's activation in recall, and
+an old rumor nobody uses loses more of it.
 
 - **Every use is recorded on the row:** a recall's hand-out, the agent's report of the rows it used, a
   confirmation, and an explicit read by key, subject, type or words, each a use at its moment. The row keeps
   how often it was used (`useCount`), when last (`lastUsedAt`), and the moments of its newest uses, at most
   `hit_times_kept` of them. A version carries the use of the version it follows.
-- **Nothing ends a memory but an event.** No strength, decay or threshold stands on a memory, and neither age
-  nor disuse drops it from a reading or from recall: a memory ends only when a correction supersedes it, a merge
-  folds it into another, or it is moved to `done`, `invalidated` or `retracted`. A release condition come true is
-  such a move, made by the agent, in a turn or in its sleep (「Sleep」); the brain never judges one itself.
-- **An old rumor nobody uses loses rank, and only rank.** A live `rumor` neither used nor written within the last
-  `rumor_fade_days` stands in recall's searched part with its fused score multiplied by `rumor_fade_weight`, so a
-  fresher row of equal relevance goes before it. It stays a candidate, is handed out where it still wins its
-  place, and keeps its status; a use lifts the fade at once. No other type fades.
-- **Use orders, it never excludes.** Recall puts the row used last first among equally relevant and equally
-  important rows (「Recall」); a reading of the screen orders by it where asked.
+- **Nothing ends a memory but an event.** Neither age nor disuse ends a memory or drops it from a reading: it
+  ends only when a correction supersedes it, a merge folds it into another, or it is moved to `done`,
+  `invalidated` or `retracted`. A release condition come true is such a move, made by the agent, in a turn or in
+  its sleep (「Sleep」); the brain never judges one itself.
+- **Disuse can leave a row out of recall,** where its activation falls under the threshold (「Recall」). It stays
+  a candidate of the next turn, which may point at it more strongly, and a use raises it at once.
+- **An old rumor nobody uses fades further.** A live `rumor` neither used nor written within the last
+  `rumor_fade_days` takes ln `rumor_fade_weight` onto its activation; a use lifts the fade at once. No other
+  type fades.
 - **The numbers are settings,** with placeholders until the owner's own conversation logs have fitted them:
-  the importance threshold of consolidation, recall's length weighting (BM25's standard k1 and b) and its
-  selection's balance, the per-subject cap, the core's cap of facts per speaker, the share of a condition's
-  words a turn holds before the condition matches, the token budget, the most use moments a row keeps,
-  consolidation's tag importance and its window, the span of one session, a rumor's fade and its weight, and the
-  closeness of a duplicate candidate in meaning and in words with the most rows of one subject compared. The
-  brain reads them from its configuration and names each in its health answer.
+  the importance threshold of consolidation, recall's length weighting (BM25's standard k1 and b), its walk's
+  restart and bar, its activation's decay and threshold and its selection's balance, the core's cap of facts
+  per speaker, the share of a condition's words a turn holds before the condition matches, the token budget, the
+  most use moments a row keeps, consolidation's tag importance and its window, the span of one session, a
+  rumor's fade and its weight, and the closeness of a duplicate candidate in meaning and in words with the most
+  rows of one subject compared. The brain reads them from its configuration and names each in its health answer.
 
 ## Recall
 
 Recall is what a turn is handed. The caller sends the brain the turn: the room's subject, the subjects who
-spoke, the words of the turn, the session's key and the moment it opened, and the budget. The brain answers
-a block and a list of what it chose.
+spoke, the words of the turn, what else the situation is about (`subjects`, such as its item and repository,
+and `concepts`, phrases naming what is being done), the session's key and the moment it opened, and the budget.
+The brain answers a block and a list of what it chose.
 
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
-  spoke, and what a holder left), and the searched part, chosen by relevance. No line of either part runs
-  past the budget, a marked one no more than another.
+  spoke, and what a holder left), and the searched part, chosen by activation. No line of either part runs
+  past the budget, a marked one no more than another, but for what is owed to a named item.
 - **No rule of the room stands in the core.** A room's rules reach a turn through selection, never by
   standing: each is a candidate of the searched part like any other row, chosen when the turn's words or
   subjects call for it, and a caller that selects a turn's reference picks among them as it picks any
@@ -378,8 +378,9 @@ a block and a list of what it chose.
   holder and then by the key the holder gave it, ahead of the searched part and never among its candidates,
   so a turn is told what a live holder stands for whatever it says. The budget is no exception for these
   either: a line that would carry the block past it is left out like any other.
-- **Cues.** A turn's cues are the subjects it names that stand in the brain, its room and its speakers, and
-  its words: lowercased, English stop words left out, each reduced to its Snowball stem. A memory's words,
+- **Cues.** A turn's cues are the subjects it names that stand in the brain, its room, its speakers and its
+  `subjects`; its concepts, those its `concepts` key and every concept whose key's stems are all among the
+  words' stems; and its words: lowercased, English stop words left out, each reduced to its Snowball stem. A memory's words,
   those of its text and of its recall condition, are indexed the same way, so a turn's word reaches every
   memory holding a word of the same stem, and a stop word reaches none. A memory's stems below are these.
 - **The searched part's candidates** are the live rows a cue reaches, about a subject the turn names or
@@ -395,8 +396,8 @@ a block and a list of what it chose.
   live memories in the brain at the recall. Each matched cue so gives (1 / J) · ln(N / fan_j), its inverse
   document frequency, never below zero: a cue few memories share points at them strongly, one nearly every
   memory shares points at them hardly at all, and a row matching more of the turn's cues stands above one
-  matching fewer of them. A cue's relevance goes one hop, from a cue to the memories linked to it; the
-  spreading below carries it further.
+  matching fewer of them. A cue's relevance goes one hop, from a cue to the memories linked to it; the walk
+  below carries it further.
 - **A stem weighs less in a long row,** after BM25's term weight with the term frequency taken as one
   (Robertson and Zaragoza 2009). A matched stem cue gives
 
@@ -414,38 +415,44 @@ a block and a list of what it chose.
   though every cue were linked to that row alone. Below that share, a word of the condition reaches the row as
   any of its words does.
 - **Rows near in meaning join the candidates** (「Vectors」): the turn's words are embedded once, and the
-  `vector_candidates` live rows of the searched types nearest to them by cosine are a second ranked list beside
-  the rows ranked by relevance. The two lists are fused by Reciprocal Rank Fusion (Cormack, Clarke and
-  Buettcher 2009): a row's fused score is the sum over the lists it stands in of 1 / (k + its rank there), k
-  being `rrf_k` and a rank counted from one and shared by the rows of equal relevance or equal cosine, so a
-  row high in both lists stands above one high in one alone, and rows a list cannot tell apart stay equal.
-  Where no vector list stands, the turn's words not embedded, the fused order is the relevance order.
-- **Spreading crosses subject links.** A row about two subjects links them, so the subject links are the
-  brain's graph and no other edge is kept. From the candidates, the `hop_seeds` strongest, each carrying its
-  relevance or, found by meaning alone, its cosine times ln N, whichever is greater, a step crosses every
-  subject they are about that the turn does not name and that at most `hop_fan_most` live rows are about, and
-  reaches the live rows of the searched types about it. A subject carries the strongest activation of the
-  seeds about it times `hop_decay` times ln(N / fan) / ln N, so a subject nearly every row is about carries
-  next to nothing; a row reached takes the sum of what its crossed subjects carry, added to what its own cues
-  give it, and stands in the word list as a row the cues reach. A step keeps its `hop_candidates` strongest, by
-  activation, then importance, never by use, and the next step spreads from them, up to `hop_steps` steps.
-- **A search that finds nothing is widened once.** Where neither the cues, the vectors nor the spreading found
-  a candidate, each of the turn's stems is widened to the brain's stems sharing its beginning: at least two
-  characters for a stem holding a letter beyond ASCII and four for an ASCII one, and all of the shorter stem
-  but at most its last two characters, the ending or particle its form adds. The search by cues and the
-  spreading then run again with those stems as cues besides. A similar ask is widened the same way.
-- **The order** of the candidates is the fused score, highest first; between equal scores importance, highest
-  first; then the latest use, a row never used after the used ones (「Use」). Nothing is normalised or
-  weighed against anything else.
-- **Selection is Maximal Marginal Relevance** (Carbonell and Goldstein 1998) over that order, the fused score
-  standing where the relevance stands in it. The next row is
-  the candidate that maximises λ · R_i − (1 − λ) · max_j Sim(i, j) over the rows already in the block, the
-  core's among them, where Sim is the Jaccard overlap of the two rows' stem sets and λ is `mmr_lambda`; equal
-  values go by the order. R_i is the relevance rescaled to 0 to 1 between the least and the greatest of the
-  candidates, for this arithmetic alone, so the two terms stand on one scale; where every candidate's is the
-  same, R_i is one. No subject fills more than its cap of rows, a line that would carry the block past the
-  budget is passed over, and the selection runs until the candidates are spent, so a near-double of a row in
-  the block comes late and is the first the budget leaves out.
+  `vector_candidates` live rows of the searched types nearest to them by cosine are candidates beside the rows
+  the cues reach.
+- **A search that finds nothing is widened once.** Where neither the cues nor the vectors found a candidate,
+  each of the turn's stems is widened to the brain's stems sharing its beginning: at least two characters for a
+  stem holding a letter beyond ASCII and four for an ASCII one, and all of the shorter stem but at most its last
+  two characters, the ending or particle its form adds. The search by cues then runs again with those stems as
+  cues besides. A similar ask is widened the same way.
+- **A walk reaches across shared subjects.** A row about two subjects links them, so the subject links are the
+  brain's graph and no other edge is kept: two memories are as strongly connected as the rare subjects and
+  concepts they share. Recall ranks the rows by personalized PageRank over that graph of live memories of the
+  searched types and their subjects (as HippoRAG does), restarting at each step with the share `ppr_restart` at
+  the turn's seeds: each subject cue some live row is about, weighed ln((N + 1) / fan); each row the cues
+  reach, weighed by its relevance and ln((N + 1) / N), so that a cue every row holds still seeds; and each row
+  near in meaning, weighed by its cosine times ln(N + 1). The walk is computed by local push (Andersen, Chung
+  and Lang 2006): a node is expanded only while what waits at it is at least `ppr_epsilon` times its number of
+  links, so the walk ends by itself and a subject very many rows share, a busy room, is left unexpanded.
+- **Activation and threshold.** A row's activation is ACT-R's, the base level its uses give it and what the
+  turn's walk gives it:
+
+      A_i = ln Σ_k t_k^(−d) + ln(N · π_i)
+
+  over the moments k the row was written and used, t_k their age in days and no less than one hour, d being
+  `actr_decay`, and π_i the row's PageRank, so N · π_i is its share of the walk against an average row's; an old
+  rumor nobody uses takes its fade besides (「Use」). The searched part holds the rows at `actr_threshold` or
+  above, and no count of rows cuts it.
+- **What is owed to a named item always stands.** Every live `followup`, `promise`, `check` and `state` row
+  about an `item` subject the turn names is handed out first in the searched part, whatever its activation, the
+  budget and the selection say.
+- **The order** of the searched part is activation, highest first; between equal ones importance, highest
+  first; then the latest use, a row never used after the used ones.
+- **Selection is Maximal Marginal Relevance** (Carbonell and Goldstein 1998) over that order, the activation
+  standing where the relevance stands in it. The next row is the candidate that maximises
+  λ · R_i − (1 − λ) · max_j Sim(i, j) over the rows already in the block, the core's and the owed among them,
+  where Sim is the Jaccard overlap of the two rows' stem sets and λ is `mmr_lambda`; equal values go by the
+  order. R_i is the activation rescaled to 0 to 1 between the least and the greatest of the candidates, for this
+  arithmetic alone, so the two terms stand on one scale; where every candidate's is the same, R_i is one. A line
+  that would carry the block past the budget is passed over, and the selection runs until the candidates are
+  spent, so a near-double of a row in the block comes late and is the first the budget leaves out.
 - **A release condition that comes true ends the memory.** Where the turn's words hold a row's
   `releaseCondition`, at least the share of its words the rules name, that situation has come true: the row is
   not handed out, and recall moves it to `invalidated` with the moment and the condition as its reason, in the

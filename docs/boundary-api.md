@@ -43,7 +43,7 @@ the platform's `bmo` hands it no command.
 | embedding | `[embedding]` | the embedding model the brain searches by meaning with (`docs/design.md`, 「Vectors」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/embeddings` it asks; `key_file`, the file holding the gateway's bearer key, read at each ask; `keyed`, whether the gateway takes the brain's key, asked first, and where unsaid whether `key_file` is `env/llm-gateway.key` under the data root, the platform gateway's own; `model`, the model name, `embedding` where none is given; `dims`, the vectors' length, 1024; `batch`, the most texts one ask carries, 32; `max_tokens`, where a text is cut by a conservative count (a CJK or Hangul character one token, any other three characters one), 480; `query_instruction`, the instruction a query is embedded after, `Given a question, retrieve memories that answer it`, none where it is empty; `retry_pause_ms`, how long the embedder waits before it asks the gateway again after an answer that gave no vectors, 30000; `unknown_model_pause_ms`, how long it waits before looking again after the first answer that it does not know the model, 60000, doubled for each such answer up to `unknown_model_pause_most_ms`, 3600000, and while that state stands a search asks the gateway nothing at all |
 | classifier | `[classifier]` | the chat model the candidates of the base are judged by (`docs/design.md`, 「Raising a memory to the base」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/chat/completions` it asks; `key_file`, the file holding the gateway's bearer key, read at each ask; `keyed`, as for `[embedding]`; `model`, the registration's name; `max_tokens`, the answer's ceiling, 400; `concurrency`, how many asks stand at once, 4 |
 | data root | `data_root` | the data root whose `env/brain.env` the brain's tool reads the service's address and token from; the `tool-env` verb writes it |
-| rules | `[rules]` | the numbers the brain reads by (`docs/design.md`), each with a default: `budget_tokens`, `vector_candidates` (how many rows nearest in meaning join a search's candidates, 40), `rrf_k` (the rank offset of Reciprocal Rank Fusion, 60), `hop_steps` (how many subject links recall's spreading crosses, 2), `hop_seeds` (how many of a step's strongest rows the next spreads from, 8), `hop_decay` (what a row reached across one link takes of the activation it was reached from, 0.5), `hop_fan_most` (the most live rows a subject is about for the spreading to cross it, 64), `hop_candidates` (the most rows one step adds, 40), `bm25_k1` (how far a matched stem's weight saturates with a row's length, 1.2), `bm25_b` (how much a row's length relative to the brain's mean weighs on a matched stem, 0.75), `mmr_lambda` (the weight recall's selection gives relevance against overlap with the rows already in, 0.7), `subject_cap`, `core_fact_cap` (the most facts of one speaker's sheet the core of a recall carries, 8), `hit_times_kept` (the most use moments a memory keeps, 64), `same_session_ms` (the span of one session, an hour: the window around a tag in the consolidation order), `tag_importance` (the importance at which an unconsolidated episode tags its room's episodes around it, 8), `misses_kept` (the most misses of its searches by words a brain keeps, the newest, 5000), `previous_value_days`, `condition_share` (the share of a condition's words a turn holds before it matches, 0.5), `consolidation_threshold`, `rumor_fade_days` (how long a live rumor stands neither used nor written before its rank fades, 30), `rumor_fade_weight` (what a faded rumor's fused score is multiplied by, 0.5), `duplicate_similarity` (the cosine at which two rows about one subject are a duplicate candidate, 0.88), `duplicate_word_share` (the stems' overlap at which they are, 0.6), `duplicate_rows_per_subject` (the newest rows of one subject compared, 400) |
+| rules | `[rules]` | the numbers the brain reads by (`docs/design.md`), each with a default: `budget_tokens`, `vector_candidates` (how many rows nearest in meaning join a search's candidates, 40), `rrf_k` (the rank offset of Reciprocal Rank Fusion, 60), `ppr_restart` (the share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1, 0.5), `ppr_epsilon` (the residual per link below which the walk leaves a node unexpanded, above 0, 0.0001), `actr_decay` (how fast a use's part in a row's activation falls with its age in days, 0.5), `actr_threshold` (the activation a row of recall's searched part has at least, 0), `bm25_k1` (how far a matched stem's weight saturates with a row's length, 1.2), `bm25_b` (how much a row's length relative to the brain's mean weighs on a matched stem, 0.75), `mmr_lambda` (the weight recall's selection gives relevance against overlap with the rows already in, 0.7), `core_fact_cap` (the most facts of one speaker's sheet the core of a recall carries, 8), `hit_times_kept` (the most use moments a memory keeps, 64), `same_session_ms` (the span of one session, an hour: the window around a tag in the consolidation order), `tag_importance` (the importance at which an unconsolidated episode tags its room's episodes around it, 8), `misses_kept` (the most misses of its searches by words a brain keeps, the newest, 5000), `previous_value_days`, `condition_share` (the share of a condition's words a turn holds before it matches, 0.5), `consolidation_threshold`, `rumor_fade_days` (how long a live rumor stands neither used nor written before its rank fades, 30), `rumor_fade_weight` (the weight whose natural log a faded rumor's activation takes, 0.5), `duplicate_similarity` (the cosine at which two rows about one subject are a duplicate candidate, 0.88), `duplicate_word_share` (the stems' overlap at which they are, 0.6), `duplicate_rows_per_subject` (the newest rows of one subject compared, 400) |
 
 Deployed, the file stands under the data root as `env/brain.toml`, and each release links to it as `brain.toml`.
 The service runs as the user unit `deploy/bmo-brain.service`, the repository's one service: a deployment restarts
@@ -374,11 +374,13 @@ answer carries a strength, and a memory ends only by an event (`docs/design.md`,
 ### Recall
 
 `POST /recall` takes the turn: `room` (a subject by `type` and `key`), `speakers` (subjects), `words`,
-`sessionKey`, `sessionOpenedAt`, `budgetTokens` (the brain's own where none is given) and `record` (true
-where none is given). It answers `block`, the text the turn is handed; `chosen`, each `memoryId`, `type`,
-`part` (`core` or `searched`), `score` (its relevance), `vectorSimilarity` (its cosine with the turn's words, or
-null where it was not among the nearest), `fusedScore` (its Reciprocal Rank Fusion score, null for a core row),
-`marked` and `tokenCount`; `tokenCount` and `budgetTokens`; and
+`subjects` (what else the situation is about, such as its item and repository), `concepts` (phrases naming
+what is being done, each matched to the concept of the same stems), `sessionKey`, `sessionOpenedAt`,
+`budgetTokens` (the brain's own where none is given) and `record` (true where none is given). It answers
+`block`, the text the turn is handed; `chosen`, each `memoryId`, `type`, `part` (`core` or `searched`), `score`
+(its relevance), `vectorSimilarity` (its cosine with the turn's words, or null where it was not among the
+nearest), `activation` (its ACT-R activation, null for a core row), `rerankScore` (null where it was not
+reranked), `must` (owed to a named item), `marked` and `tokenCount`; `tokenCount` and `budgetTokens`; and
 `released`, the ids of the rows this recall ended.
 
 - **The core** is the room's active `situation` memories, the head of the sheet of everyone who spoke and the
@@ -388,22 +390,19 @@ null where it was not among the nearest), `fusedScore` (its Reciprocal Rank Fusi
   The room's `rule` memories and a speaker's other facts and names are rows like any other: they reach the
   block only through the searched part.
 - **Every line of either part keeps the budget,** a marked one as well: a line that would carry the block
-  past `budgetTokens` is left out.
-- **The searched part** is the active rows holding one of the turn's stems or about a subject the turn
-  names, ranked by relevance (each cue they match giving ln(N / fan) over the number of cues, N the brain's
-  live memories and fan the live memories the cue reaches, a stem's share weighed down in a row longer than
-  the brain's mean by BM25's length term), and the `vector_candidates` rows nearest the turn's words by
-  meaning, the two lists fused by Reciprocal Rank Fusion and ordered by the fused score, then importance, then
-  the latest use,
-  and chosen by Maximal Marginal Relevance between that relevance and the stem overlap with the rows already
-  in, at most the subject cap of rows per subject, under the budget (`docs/design.md`, 「Recall」). A
-  `persona` or `episode` row, a `pending` row, and a row written after `sessionOpenedAt` are never in it. A
-  choice's `score` is its relevance, a core row's as well.
+  past `budgetTokens` is left out, but for a row owed to a named item.
+- **The searched part** is first every active `followup`, `promise`, `check` and `state` row about a named
+  `item` subject, under no threshold and no budget; then the active rows whose activation is at least
+  `actr_threshold`, among those holding one of the turn's stems or about a subject or concept it names, the
+  `vector_candidates` rows nearest the turn's words by meaning, and the rows a personalized PageRank from both
+  reaches across shared subjects; ordered by activation, then importance, then the latest use, and chosen by
+  Maximal Marginal Relevance between that activation and the stem overlap with the rows already in, under the
+  budget (`docs/design.md`, 「Recall」). A `persona` or `episode` row, a `pending` row, and a row written after
+  `sessionOpenedAt` are never in it. A choice's `score` is its relevance, a core row's as well.
 - **A row's `recallCondition` is words a turn may say.** Where the turn's words hold at least the rules'
-  `condition_share` of a row's `recallCondition`, that situation is said and the row is carried: it is a candidate
-  of the searched part and its relevance is ln N for the N live memories of the brain, the most a cue set gives,
-  so it enters the block unless the budget or a subject's cap has filled it. A row whose condition the turn does
-  not say, or which carries none, is reached by its stems and its subjects.
+  `condition_share` of a row's `recallCondition`, that situation is said: the row is a candidate of the searched
+  part and its relevance is ln N for the N live memories of the brain, the most a cue set gives. A row whose
+  condition the turn does not say, or which carries none, is reached by its stems and its subjects.
 - **A `releaseCondition` the turn holds ends the row.** Where at least the rules' `condition_share` of a live
   `active` row's `releaseCondition` is among the turn's words, that situation has come true: the row is never
   handed out, and the recall moves it to `invalidated` with `validTo` the moment and the condition as its
