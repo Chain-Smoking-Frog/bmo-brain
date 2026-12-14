@@ -430,6 +430,7 @@ async fn recall_core_carries_the_cap_of_a_speakers_facts_newest_first_and_keeps_
     session_opened_at: None,
     budget_tokens: budget,
     record: None,
+    step: None,
   };
 
   let recall = client.recall(brain, &ask(None)).await.unwrap();
@@ -505,6 +506,8 @@ async fn no_write_takes_the_type_sheet() {
     shared: None,
     locked: None,
     standing: None,
+    session_key: None,
+    probe: None,
   };
   assert_eq!(refused(client.learn(brain, &learned).await), bad);
 
@@ -585,6 +588,8 @@ async fn a_learning_is_dated_where_it_names_when_it_began() {
         shared: None,
         locked: None,
         standing: None,
+        session_key: None,
+        probe: None,
       },
     )
     .await

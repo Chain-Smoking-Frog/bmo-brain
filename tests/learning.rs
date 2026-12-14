@@ -63,6 +63,8 @@ fn learning(kind: &str, text: &str, source: Source) -> Learning {
     shared: None,
     locked: None,
     standing: None,
+    session_key: None,
+    probe: None,
   }
 }
 
@@ -471,4 +473,38 @@ async fn phrases_of_the_same_stems_name_one_concept_that_a_fuller_version_keeps(
     refused(client.learn(brain, &about("Nothing to key.", &["of the"])).await),
     (400, "bad-request".to_owned())
   );
+}
+
+#[tokio::test]
+async fn a_learning_probes_for_its_row_and_marks_it_for_its_session() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let probed = |text: &str, probe: &str| Learning {
+    concepts: vec!["live check".to_owned()],
+    session_key: Some("run-a".to_owned()),
+    probe: Some(probe.to_owned()),
+    ..learning("tip", text, Source::Own)
+  };
+  let missed = client.learn(brain, &probed("Water the beans.", "what is for dinner")).await.unwrap();
+  let missed = missed.probe.unwrap();
+  assert_eq!((missed.found, missed.rank), (false, None));
+
+  let learned = client
+    .learn(brain, &probed("Ask the owner before closing.", "checking it live"))
+    .await
+    .unwrap();
+  assert!(learned.probe.unwrap().found);
+  let written = learned.written.unwrap().id;
+  assert_eq!(client.memory(brain, written).await.unwrap().use_count, 0);
+
+  let step = |session: &str| RecallAsk {
+    words: "checking it live".to_owned(),
+    session_key: Some(session.to_owned()),
+    step: Some(true),
+    ..Default::default()
+  };
+  assert!(client.recall(brain, &step("run-a")).await.unwrap().chosen.is_empty());
+  let other = client.recall(brain, &step("run-b")).await.unwrap();
+  assert!(other.chosen.iter().any(|choice| choice.memory_id == written), "{}", other.block);
 }

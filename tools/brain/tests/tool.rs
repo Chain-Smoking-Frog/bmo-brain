@@ -61,7 +61,7 @@ fn the_manifest_declares_exactly_the_entries_the_executable_answers_each_with_a_
 }
 
 // The entries a run working for a chat agent holds.
-const LESSONS: [&str; 3] = ["brain_similar", "brain_learn", "brain_list"];
+const LESSONS: [&str; 4] = ["brain_similar", "brain_learn", "brain_list", "brain_recall"];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
@@ -119,6 +119,59 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
   assert!(in_worker.items.is_empty(), "the run's own brain is never written");
   let subjects = &in_supervisor.items[0].subjects;
   assert!(subjects.iter().any(|s| s.kind == "concept" && s.key == "databas-test"), "{subjects:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_recall_leaves_out_what_the_run_wrote_and_is_not_asked_where_the_record_turns_it_off() {
+  let served = Served::new().await;
+
+  served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+
+  let session = |agent: &str, run: &str, loop_recall: &str| {
+    json!({
+      "holderName": "worker-a",
+      "namespaces": ["bmo"],
+      "capabilities": ["brain.lessons"],
+      "variables": { "BMO_BRAIN_AGENT": agent, "BMO_RUN_NAME": run, "BMO_BRAIN_LOOP_RECALL": loop_recall },
+    })
+  };
+  let learned = called_under(
+    &served,
+    "brain_learn",
+    json!({ "type": "tip", "text": "The suite needs its database up.", "source": "inferred", "probe": "running the suite" }),
+    session("agent-a", "job-1", "on"),
+  );
+
+  assert_eq!(learned["structuredContent"]["probe"]["found"], json!(true), "{learned}");
+
+  let asked = json!({ "words": "running the suite", "step": true });
+  let own = called_under(&served, "brain_recall", asked.clone(), session("agent-a", "job-1", "on"));
+
+  assert_eq!(own["structuredContent"], json!({ "block": "", "chosen": [] }), "{own}");
+
+  let other = called_under(&served, "brain_recall", asked.clone(), session("agent-a", "job-2", "on"));
+  let block = other["structuredContent"]["block"].as_str().unwrap();
+
+  assert!(block.contains("database up"), "{other}");
+
+  // A brain asked for an agent that has none refuses, so this answer is the tool's own.
+  let off = called_under(&served, "brain_recall", asked, session("agent-none", "job-3", "off"));
+
+  assert_eq!(off["isError"], json!(false), "{off}");
+  assert_eq!(off["structuredContent"], json!({ "block": "", "chosen": [] }), "{off}");
+
+  let opening = called_under(&served, "brain_recall", json!({}), session("agent-none", "job-3", "off"));
+
+  assert_eq!(opening["isError"], json!(true), "{opening}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

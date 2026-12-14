@@ -64,6 +64,7 @@ fn ask(subjects: Vec<SubjectKey>) -> RecallAsk {
     session_opened_at: None,
     budget_tokens: None,
     record: Some(false),
+    step: None,
   }
 }
 

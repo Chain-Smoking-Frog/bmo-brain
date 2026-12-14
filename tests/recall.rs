@@ -67,6 +67,7 @@ fn ask(speakers: &[SubjectKey], words: &str, budget: Option<i64>) -> RecallAsk {
     session_opened_at: None,
     budget_tokens: budget,
     record: Some(false),
+    step: None,
   }
 }
 
@@ -403,4 +404,40 @@ async fn what_is_owed_to_a_named_item_is_handed_out_past_the_threshold_and_the_b
   // Without the item named, its rows are candidates like any other.
   let unnamed = client.recall(brain, &ask(&[], "owed", None)).await.unwrap();
   assert!(searched(&unnamed).is_empty(), "{:?}", unnamed.chosen);
+}
+
+#[tokio::test]
+async fn a_step_hands_a_session_only_what_it_was_not_handed_and_neither_core_nor_release() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let room = subject("room", "room:a");
+  let rule = NewMemory {
+    kind: "situation".to_owned(),
+    ..memory("Answer briefly here.", 9, std::slice::from_ref(&room))
+  };
+  client.memory_add(brain, &rule).await.unwrap();
+  let ending = NewMemory {
+    release_condition: Some("orchard fence painted".to_owned()),
+    ..memory("Paint the orchard fence.", 5, &[])
+  };
+  let ending = client.memory_add(brain, &ending).await.unwrap();
+
+  let step = RecallAsk {
+    room: Some(room),
+    session_key: Some("run-a".to_owned()),
+    record: None,
+    step: Some(true),
+    ..ask(&[], "orchard fence painted", None)
+  };
+  let first = client.recall(brain, &step).await.unwrap();
+  assert_eq!(first.chosen.iter().map(|c| c.memory_id).collect::<Vec<_>>(), [ending.id]);
+  assert_eq!(searched(&first), [ending.id]);
+  assert!(first.released.is_empty());
+  assert_eq!(client.memory(brain, ending.id).await.unwrap().status, MemoryStatus::Active);
+
+  let fresh = client.memory_add(brain, &memory("The orchard ladder broke.", 5, &[])).await.unwrap();
+  let second = client.recall(brain, &step).await.unwrap();
+  assert_eq!(searched(&second), [fresh.id]);
+  assert_eq!(second.block.lines().count(), 1, "{}", second.block);
 }

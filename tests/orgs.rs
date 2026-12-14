@@ -316,6 +316,8 @@ async fn the_person_a_shared_memory_is_about_writes_it_as_a_head_and_proposes_an
         internal_only: None,
         shared: Some(true),
         standing: Some(Standing::Person),
+        session_key: None,
+        probe: None,
       },
     )
     .await
@@ -369,6 +371,8 @@ async fn a_members_word_is_a_proposal_a_head_accepts_and_every_other_write_is_a_
         internal_only: None,
         shared: None,
         standing: Some(Standing::Member),
+        session_key: None,
+        probe: None,
       },
     )
     .await
@@ -400,6 +404,8 @@ async fn a_members_word_is_a_proposal_a_head_accepts_and_every_other_write_is_a_
     internal_only: None,
     shared: None,
     standing: None,
+    session_key: None,
+    probe: None,
   };
   assert_eq!(refused(client.learn(unit, &strengthening).await), forbidden);
   let version = MemoryVersion {

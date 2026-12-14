@@ -1,5 +1,5 @@
 # The brain's tool: what a chat agent writes to and reads from its brain in a turn (docs/boundary-api.md, 「Its
-# tool」), each entry one call of a brain route through the brain's client, and the narrower form of three of them a
+# tool」), each entry one call of a brain route through the brain's client, and the narrower form of four of them a
 # run working for a chat agent holds to read that brain and write its lessons. The tool finds the brain through the
 # data root's env file, and the agent's brain by the turn's agent. The crate's own test holds every entry here to
 # the executable answering it. Every entry is unbounded: a call waits for the brain's answer however long it
@@ -51,7 +51,7 @@ capabilities = ["room.chat"]
 unbounded = true
 
 [entry.bundle."brain.lessons"]
-shown = ["type", "text", "subjects", "importance", "source", "confirms", "strengthens", "replaces", "concepts", "key", "recallCondition", "releaseCondition"]
+shown = ["type", "text", "subjects", "importance", "source", "confirms", "strengthens", "replaces", "concepts", "key", "recallCondition", "releaseCondition", "probe"]
 
 [[entry]]
 namespace = "bmo"
@@ -77,6 +77,20 @@ unbounded = true
 
 [entry.bundle."brain.lessons"]
 shown = ["type", "status", "subject", "key", "words", "situation", "limit"]
+
+[[entry]]
+namespace = "bmo"
+name = "brain_recall"
+title = "Recall"
+description = "The memories your brain calls up for the words of a situation; with step true, only those this session was not handed yet."
+input = "brain_recall.json"
+manual = "manual.md"
+hints = { idempotent = false }
+capabilities = ["room.chat"]
+unbounded = true
+
+[entry.bundle."brain.lessons"]
+shown = ["words", "subjects", "concepts", "step"]
 
 [[entry]]
 namespace = "bmo"

@@ -15,7 +15,7 @@ use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::recall::{Cues, cue_order};
 use super::sheets::written_type;
 use super::vectors::fuse;
-use super::versions::{HELD_AT, MEMORY_COLUMNS, MemoryRow};
+use super::versions::{HELD_AT, MEMORY_COLUMNS, MemoryRow, mark};
 use super::words::{index_words, row_stems, stems, widened};
 use super::{Fault, Held, Store, now};
 
@@ -198,7 +198,8 @@ impl Store {
   /// A learning applied whole: the memories it confirms confirmed; the one it strengthens given a new
   /// version; the ones it replaces closed, unless it is heard; and the row written as a fact or, heard, as a
   /// rumor. A member's learning in an org brain is a proposal: heard, written as a rumor whatever its type,
-  /// and strengthening nothing. One transaction, so a judgement is never half applied.
+  /// and strengthening nothing. One transaction, so a judgement is never half applied. The row written is
+  /// marked for the session named, and the probe is asked once it stands.
   pub async fn learn(&self, brain_id: i64, body: &Learning) -> Held<Learned> {
     given("actorName", &body.actor_name)?;
     written_type(&body.kind)?;
@@ -216,6 +217,7 @@ impl Store {
       invalidated_ids: vec![],
       written: None,
       versioned: false,
+      probe: None,
     };
     let mut confirms = body.confirms.clone();
     confirms.sort_unstable();
@@ -289,7 +291,7 @@ impl Store {
       }
     }
 
-    if let Some(id) = body.strengthens.filter(|_| behind.is_none()) {
+    let memory = if let Some(id) = body.strengthens.filter(|_| behind.is_none()) {
       // The version keeps the row's concepts where the learning names none, and its other subjects likewise.
       let carried: Vec<(i64, bool)> = sqlx::query_as(
         "SELECT s.id, s.type = 'concept' FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
@@ -305,7 +307,8 @@ impl Store {
         .map(|(subject, _)| subject)
         .collect();
       subjects.extend(concepts);
-      let memory = self
+      learned.versioned = true;
+      self
         .version_in(
           &mut tx,
           brain_id,
@@ -330,71 +333,74 @@ impl Store {
           },
           at,
         )
-        .await?;
-      learned.written = Some(memory);
-      learned.versioned = true;
-      self.commit(tx).await?;
-      return Ok(learned);
-    }
-
-    if !heard && behind.is_none() {
-      let mut replaces = body.replaces.clone();
-      replaces.sort_unstable();
-      replaces.dedup();
-      for id in replaces {
-        let moved = self
-          .move_in(
-            &mut tx,
-            brain_id,
-            id,
-            &MemoryMove {
-              status: MemoryStatus::Invalidated,
-              at: Some(at),
-              actor_name: body.actor_name.clone(),
-              reason: None,
-              text: None,
-              standing: body.standing,
-            },
-          )
-          .await?;
-        if moved.status == MemoryStatus::Invalidated {
-          learned.invalidated_ids.push(id);
+        .await?
+    } else {
+      if !heard && behind.is_none() {
+        let mut replaces = body.replaces.clone();
+        replaces.sort_unstable();
+        replaces.dedup();
+        for id in replaces {
+          let moved = self
+            .move_in(
+              &mut tx,
+              brain_id,
+              id,
+              &MemoryMove {
+                status: MemoryStatus::Invalidated,
+                at: Some(at),
+                actor_name: body.actor_name.clone(),
+                reason: None,
+                text: None,
+                standing: body.standing,
+              },
+            )
+            .await?;
+          if moved.status == MemoryStatus::Invalidated {
+            learned.invalidated_ids.push(id);
+          }
         }
       }
+      subjects.extend(concepts);
+      self
+        .write_in(
+          &mut tx,
+          brain_id,
+          &NewMemory {
+            key: body.key.clone(),
+            kind,
+            text: text.to_owned(),
+            layer_id: body.layer_id,
+            position: None,
+            subject_ids: vec![],
+            subjects,
+            importance: body.importance,
+            valid_from: body.valid_from,
+            recall_condition: body.recall_condition.clone(),
+            release_condition: body.release_condition.clone(),
+            status: None,
+            actor_name: body.actor_name.clone(),
+            labels,
+            locked: body.locked,
+            internal_only: body.internal_only,
+            shared: body.shared,
+            standing: body.standing,
+          },
+          at,
+          behind,
+          // A learning writes the brain's own rows; only a declaration leaves a row held.
+          None,
+        )
+        .await?
+    };
+    if let Some(session) = &body.session_key {
+      mark(&mut tx, brain_id, session, &[memory.id], at).await?;
     }
-    subjects.extend(concepts);
-    let memory = self
-      .write_in(
-        &mut tx,
-        brain_id,
-        &NewMemory {
-          key: body.key.clone(),
-          kind,
-          text: text.to_owned(),
-          layer_id: body.layer_id,
-          position: None,
-          subject_ids: vec![],
-          subjects,
-          importance: body.importance,
-          valid_from: body.valid_from,
-          recall_condition: body.recall_condition.clone(),
-          release_condition: body.release_condition.clone(),
-          status: None,
-          actor_name: body.actor_name.clone(),
-          labels,
-          locked: body.locked,
-          internal_only: body.internal_only,
-          shared: body.shared,
-          standing: body.standing,
-        },
-        at,
-        behind,
-        // A learning writes the brain's own rows; only a declaration leaves a row held.
-        None,
-      )
-      .await?;
+    let written = memory.id;
     learned.written = Some(memory);
     self.commit(tx).await?;
+    if let Some(probe) = &body.probe {
+      learned.probe = Some(self.probe(brain_id, probe, written).await?);
+    }
     Ok(learned)
   }
 

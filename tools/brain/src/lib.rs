@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Consolidated, DuplicatesQuery, Fold, Learning,
-  MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, SimilarAsk, Source, SubjectKey,
-  UnconsolidatedQuery,
+  MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, RecallAsk, SimilarAsk, Source,
+  SubjectKey, UnconsolidatedQuery,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,10 +23,12 @@ pub const AGENT_VARIABLE: &str = "BMO_TURN_AGENT";
 /// The variable naming the chat agent a run works for, whose brain its calls read and write.
 pub const BRAIN_AGENT_VARIABLE: &str = "BMO_BRAIN_AGENT";
 pub const CHAT_VARIABLE: &str = "BMO_TURN_CHAT";
-/// The record's variable naming the turn's run, the key a fold clears the marks of.
+/// The record's variable naming the turn's run, the session key of the marks its calls leave and a fold clears.
 const RUN_VARIABLE: &str = "BMO_RUN_NAME";
 /// The variable turning the base off for the session's readings, where it says `off`.
 pub const BASE_VARIABLE: &str = "BMO_BRAIN_BASE";
+/// The variable turning the recall of each step of a turn off for the session, where it says `off`.
+pub const LOOP_RECALL_VARIABLE: &str = "BMO_BRAIN_LOOP_RECALL";
 
 /// The account key and the agent key the base is filed under, an org brain (docs/design.md, 「The base」).
 pub const BASE_KEY: &str = "platform";
@@ -51,12 +53,13 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 10] = [
+pub const ENTRIES: [&str; 11] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
   "brain_move",
   "brain_list",
+  "brain_recall",
   "brain_unconsolidated",
   "brain_consolidated",
   "brain_fold",
@@ -225,6 +228,16 @@ pub fn agent_of(session: &Session) -> Result<String, String> {
 /// The turn's room, where the turn has one.
 pub fn room_of(session: &Session) -> Option<String> {
   session.variables.get(CHAT_VARIABLE).cloned().filter(|room| !room.is_empty())
+}
+
+/// The turn's run, where the record names one.
+fn run_of(session: &Session) -> Option<String> {
+  session.variables.get(RUN_VARIABLE).cloned().filter(|run| !run.is_empty())
+}
+
+/// Whether the session's steps are asked of the brain: unless the record says `off`.
+fn recalls_steps(session: &Session) -> bool {
+  session.variables.get(LOOP_RECALL_VARIABLE).is_none_or(|said| said.trim() != "off")
 }
 
 fn failed(why: ClientFailure) -> String {
@@ -429,6 +442,10 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
   if !ENTRIES.contains(&name.as_str()) {
     return Err(format!("the tool holds no entry {}", handed.entry));
   }
+  let step = handed.arguments.get("step").and_then(Value::as_bool);
+  if name == "brain_recall" && step == Some(true) && !recalls_steps(&handed.session) {
+    return Ok(Answer::structured(json!({ "block": "", "chosen": [] })));
+  }
   let client = match brain_at(&handed.session) {
     Ok(client) => client,
     Err(why) => return Ok(Answer::refusal(why)),
@@ -543,6 +560,8 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             valid_from,
             recall_condition: string(arguments, "recallCondition"),
             release_condition: string(arguments, "releaseCondition"),
+            session_key: run_of(session),
+            probe: string(arguments, "probe"),
             key: string(arguments, "key"),
             layer_id: None,
             actor_name: ACTOR.to_owned(),
@@ -560,6 +579,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             "invalidatedIds": learned.invalidated_ids,
             "versioned": learned.versioned,
             "written": learned.written.as_ref().map(|m| json!({ "id": m.id, "type": m.kind, "status": m.status, "lineageId": m.lineage_id })),
+            "probe": learned.probe,
           })
         })
     }
@@ -631,6 +651,21 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           })
         })
     }
+    "brain_recall" => client
+      .recall(
+        brain,
+        &RecallAsk {
+          room: room_of(session).map(|room| subject("room", &room)),
+          words: string(arguments, "words").unwrap_or_default(),
+          subjects: subjects(arguments, "subjects"),
+          concepts: strings(arguments, "concepts"),
+          session_key: run_of(session),
+          step,
+          ..Default::default()
+        },
+      )
+      .await
+      .map(|recall| json!({ "block": recall.block, "chosen": recall.chosen })),
     "brain_unconsolidated" => client
       .unconsolidated(
         brain,
@@ -658,9 +693,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       .await
       .map(|recorded| json!({ "recordedCount": recorded.recorded_count })),
     "brain_fold" => {
-      let Some(session_key) =
-        handed.session.variables.get(RUN_VARIABLE).cloned().filter(|run| !run.is_empty())
-      else {
+      let Some(session_key) = run_of(session) else {
         return Ok(Answer::refusal(format!(
           "the record names no {RUN_VARIABLE}: the fold has no run to clear the marks of"
         )));

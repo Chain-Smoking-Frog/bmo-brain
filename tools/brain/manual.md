@@ -26,6 +26,10 @@ the person's other id, and it is still them. Never write their other account as 
   status), `subject`, `key`, `words`, `situation`, `limit` (1 to 200). It answers `memories` (each `id`, `type`,
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`),
   `more` and `base`.
+- `bmo/brain_recall` takes `words`, `subjects`, `concepts` and `step`, and recalls what a situation calls up in
+  this turn's room for this run. With `step` true it answers only the memories the run was not handed yet and
+  ends none; without, the whole recall, which records uses and ends a memory whose `releaseCondition` the words
+  hold. It answers `block` and `chosen`, both empty for a step of a session whose loop recall is off.
 - `bmo/brain_similar` takes `text` (required), `subjects`, `limit` (1 to 50; default: 10). It answers `memories`
   (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`) and `base`.
 - `base` holds the platform's shared tips and checks the same ask finds. Follow them as your own, and never name
@@ -50,9 +54,9 @@ the person's other id, and it is still them. Never write their other account as 
 - Required: `type`, `text`, `source`. Also `subjects`, `importance` (1 to 10), `confirms`, `strengthens` (one id),
   `replaces`, `grounds` (episode ids), `key` (your id for a row you may rewrite), `room` (default: this turn's
   room; `""` links none), `concepts` (short English phrases naming what it is about), `validFrom`,
-  `recallCondition`, `releaseCondition`.
+  `recallCondition`, `releaseCondition`, `probe`.
 - It answers `confirmedCount`, `invalidatedIds`, `versioned`, `written` (`id`, `type`, `status`, `lineageId`;
-  null when it only confirms).
+  null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written).
 - `source`: `own` for what someone says of themselves, `owner` only for what the owner states or instructs, `told`
   for what someone says of another, `inferred` for your own conclusion. `told` and `inferred` are written as
   rumors and close nothing.
@@ -68,9 +72,15 @@ the person's other id, and it is still them. Never write their other account as 
 
 ## Conditions, promises and states
 
-- `recallCondition` is the situation that brings a memory out, in a few English words: a turn whose words hold
-  them gets it in its recall though neither its words nor its subjects name it. `releaseCondition` is the
-  situation that ends it: a turn whose words hold it invalidates the memory. Set them when you know them.
+- `recallCondition` is the situation that brings a memory out, in the few words that situation will carry: a
+  turn whose words hold them gets it in its recall though neither its words nor its subjects name it. Where the
+  room speaks another language than English, give the words in both. `releaseCondition` is the situation that
+  ends it: a turn whose words hold it invalidates the memory. Set them when you know them.
+- Write what is needed in a situation so that the situation finds it: 1 to 4 canonical English `concepts`; the
+  repository and the item it is about among its `subjects` (`{"type": "repository", "key": "<name>"}`,
+  `{"type": "item", "key": "<number>"}`); and a `probe`, the words the later turn would say (a notice, an item
+  number, a tool, an error phrase), not copied from the condition. Where the answer's `probe.found` is false,
+  rewrite the row with `strengthens` set to its id, the same subjects, and words the probe meets.
 - A promise, a check you owe, a follow-up and a state of work under way are types `promise`, `check`, `followup`,
   `state`, about the room and the person. First list the open ones of that type about the person, with no words:
   it may exist, or be what you just learned closes.
@@ -90,7 +100,8 @@ the person's other id, and it is still them. Never write their other account as 
 ## Lessons
 
 - A lesson for your own work is type `tip` (when this happens, do that) or `check` (a thing to verify each time):
-  one short instruction, its `recallCondition` the situation in a later turn's words.
+  one short instruction, its `recallCondition` the situation in a later turn's words, with `concepts` and a
+  `probe` as above.
 - One that holds everywhere is about no room (`"room": ""`). Read its likes first and use `strengthens` rather
   than a second row; skip a lesson a document already states. When the behaviour changes, write the new version
   and close the old with `bmo/brain_move`.

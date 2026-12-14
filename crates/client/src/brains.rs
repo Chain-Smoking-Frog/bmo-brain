@@ -990,6 +990,10 @@ pub struct RecallAsk {
   /// Whether the hand-out is recorded as uses and marks; true where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub record: Option<bool>,
+  /// Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was
+  /// handed, ending none; false where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub step: Option<bool>,
 }
 
 /// Which part of the block a memory was chosen for.
@@ -1250,6 +1254,12 @@ pub struct Learning {
   /// The situation that ends it, in words.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub release_condition: Option<String>,
+  /// The session writing it, for which the row written is marked as handed out.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub session_key: Option<String>,
+  /// The words a later turn needing the row written is expected to say, asked of the brain at once.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub probe: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub key: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1283,6 +1293,18 @@ pub struct Learned {
   pub written: Option<Memory>,
   /// Whether the row written is a new version of an existing memory.
   pub versioned: bool,
+  /// What the learning's probe came to; null where it asked none or wrote no row.
+  #[serde(default)]
+  pub probe: Option<Probed>,
+}
+
+/// Whether a probe's words bring up the row a learning wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Probed {
+  pub found: bool,
+  /// Its place among the rows the probe's recall chose, from one; null where not found.
+  pub rank: Option<i64>,
 }
 
 /// A candidate memory, whose likes the write judgement reads.

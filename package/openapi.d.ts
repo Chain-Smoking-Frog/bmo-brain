@@ -1203,6 +1203,11 @@ export interface components {
             /** Format: int64 */
             confirmedCount: number;
             invalidatedIds: number[];
+            /**
+             * @description What the learning's probe came to; null where it asked none or wrote no row.
+             * @default null
+             */
+            probe: components["schemas"]["Probed"] | null;
             /** @description Whether the row written is a new version of an existing memory. */
             versioned: boolean;
             /** @description The version written, as a first version or over the memory strengthened; null where only confirmed. */
@@ -1243,6 +1248,8 @@ export interface components {
             layerId?: number | null;
             /** @description In an org brain, whether no lower unit overrides its topic; false where none is given. */
             locked?: boolean | null;
+            /** @description The words a later turn needing the row written is expected to say, asked of the brain at once. */
+            probe?: string | null;
             /** @description The situation in which it is needed, in words. */
             recallCondition?: string | null;
             /** @description The situation that ends it, in words. */
@@ -1252,6 +1259,8 @@ export interface components {
              * @default []
              */
             replaces: number[];
+            /** @description The session writing it, for which the row written is marked as handed out. */
+            sessionKey?: string | null;
             /**
              * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; false
              *     where none is given.
@@ -1618,6 +1627,15 @@ export interface components {
         PersonJoined: {
             joined: components["schemas"]["JoinedRows"];
         };
+        /** @description Whether a probe's words bring up the row a learning wrote. */
+        Probed: {
+            found: boolean;
+            /**
+             * Format: int64
+             * @description Its place among the rows the probe's recall chose, from one; null where not found.
+             */
+            rank: number | null;
+        };
         /** @description What a turn is handed. */
         Recall: {
             block: string;
@@ -1664,6 +1682,11 @@ export interface components {
              * @default []
              */
             speakers: components["schemas"]["SubjectKey"][];
+            /**
+             * @description Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was
+             *     handed, ending none; false where none is given.
+             */
+            step?: boolean | null;
             /**
              * @description What the situation is about beside the room and the speakers, such as its item and its repository.
              * @default []

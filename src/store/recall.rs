@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bmo_brain_client::{
-  Fold, Memory, MemoryStatus, Recall, RecallAsk, RecallChoice, RecallPart, SubjectKey,
+  Fold, Memory, MemoryStatus, Probed, Recall, RecallAsk, RecallChoice, RecallPart, SubjectKey,
 };
 use sqlx::PgConnection;
 
@@ -231,6 +231,14 @@ fn active_before(a: &Weighed, b: &Weighed) -> std::cmp::Ordering {
     .then(a.memory.id.cmp(&b.memory.id))
 }
 
+/// What a recall is for: a turn's opening, a step of a turn under way, or a learning's probe.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+  Turn,
+  Step,
+  Probe,
+}
+
 /// A row's uses, as its activation reads them.
 #[derive(sqlx::FromRow)]
 struct UsesRow {
@@ -441,8 +449,30 @@ impl Store {
     Ok(members)
   }
 
-  /// A turn's recall: the core that stands on every turn of the room, and the searched part under the budget.
+  /// A turn's recall: the core that stands on every turn of the room, and the searched part under the budget;
+  /// for a step, what the searched part holds that the session was not handed.
   pub async fn recall(&self, brain_id: i64, ask: &RecallAsk) -> Held<Recall> {
+    let purpose = if ask.step == Some(true) { Purpose::Step } else { Purpose::Turn };
+    self.recall_for(brain_id, ask, purpose).await
+  }
+
+  /// Whether a recall by these words alone brings up a row, by stems and subjects and no vector, the row just
+  /// written having none yet: nothing is ended, used or counted as an ask.
+  pub(crate) async fn probe(&self, brain_id: i64, words: &str, memory_id: i64) -> Held<Probed> {
+    let ask = RecallAsk {
+      words: words.to_owned(),
+      record: Some(false),
+      ..RecallAsk::default()
+    };
+    let recall = self.recall_for(brain_id, &ask, Purpose::Probe).await?;
+    let rank = recall.chosen.iter().position(|choice| choice.memory_id == memory_id);
+    Ok(Probed {
+      found: rank.is_some(),
+      rank: rank.map(|at| at as i64 + 1),
+    })
+  }
+
+  async fn recall_for(&self, brain_id: i64, ask: &RecallAsk, purpose: Purpose) -> Held<Recall> {
     if let Some(session) = &ask.session_key {
       given("sessionKey", session)?;
     }
@@ -454,7 +484,7 @@ impl Store {
       None => self.rules.budget_tokens,
     };
     // The turn's words embedded before anything of the brain is held, so the gateway's answer holds nothing up.
-    let query = self.query_vector(&ask.words).await;
+    let query = if purpose == Purpose::Probe { None } else { self.query_vector(&ask.words).await };
     let at = now();
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
@@ -493,8 +523,13 @@ impl Store {
     named.dedup();
 
     // The situations this turn holds, and with them the rows they end: a row whose release condition the turn
-    // says is not handed out, and is moved to invalidated with that condition as its reason.
-    let released = self.release_in(&mut tx, brain_id, &asked, at).await?;
+    // says is not handed out, and is moved to invalidated with that condition as its reason. The words of a
+    // step or a probe are no one's word that a situation has come true, so they end nothing.
+    let released = if purpose == Purpose::Turn {
+      self.release_in(&mut tx, brain_id, &asked, at).await?
+    } else {
+      Vec::new()
+    };
     index_words(&mut tx, brain_id).await?;
 
     // The core: the room's situation rules and the head of each speaker's sheet, at most the cap of their facts;
@@ -525,7 +560,8 @@ impl Store {
         }
       }
     }
-    let core = self.members(&mut tx, core).await?;
+    // A step and a probe are the searched part alone: the core's rows are neither printed nor searched.
+    let core = if purpose == Purpose::Turn { self.members(&mut tx, core).await? } else { Vec::new() };
 
     // The searched part: the rows the turn's cues reach and the rows nearest its words in meaning. Where none
     // stands, the turn's stems are widened to the brain's stems that share their beginning, and the search by
@@ -620,6 +656,12 @@ impl Store {
       }
       None => BTreeSet::new(),
     };
+
+    // A step hands only what the session was not handed yet, cut as the whole was.
+    if purpose == Purpose::Step {
+      must.retain(|weighed| !marked.contains(&weighed.memory.id));
+      standing.retain(|weighed| !marked.contains(&weighed.memory.id));
+    }
 
     // The block: the core first, then what is owed to a named item, then the rest of the searched part by
     // Maximal Marginal Relevance over their order, under the budget, a row's relevance there being the reranker's

@@ -324,6 +324,8 @@ async fn a_row_told_after_a_later_one_takes_its_place_behind_it() {
         shared: None,
         locked: None,
         standing: None,
+        session_key: None,
+        probe: None,
       },
     )
     .await

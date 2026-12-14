@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "words": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The words of the situation: what was asked, what is being done, what came back."
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "key"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "What it is: item, repository, person, ..."
+          },
+          "key": {
+            "type": "string",
+            "description": "Its key as you know it: an item's number, a repository's name."
+          }
+        }
+      },
+      "description": "What the situation is about, such as its item and its repository."
+    },
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What is being done, a short English phrase each."
+    },
+    "step": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True for a step of a turn under way: only the memories this session was not handed yet, ending none."
+    }
+  }
+}

@@ -13,7 +13,7 @@ version, a fact that stopped holding is invalidated, nothing is deleted.
 ## Which tools
 
 - A chat session served by the tool host calls the hosted entries `bmo/brain_list`, `bmo/brain_similar`,
-  `bmo/brain_learn`, `bmo/brain_episode`, `bmo/brain_move`, `bmo/brain_unconsolidated`,
+  `bmo/brain_recall`, `bmo/brain_learn`, `bmo/brain_episode`, `bmo/brain_move`, `bmo/brain_unconsolidated`,
   `bmo/brain_consolidated`, `bmo/brain_fold`, `bmo/brain_duplicates`, `bmo/brain_merge` and the
   `bmo/memory_*` entries. Their manuals, handed with the first call, say how: they find the brain for you and
   take no `brainId`.

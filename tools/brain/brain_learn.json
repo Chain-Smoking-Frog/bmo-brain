@@ -124,6 +124,13 @@
         "null"
       ],
       "description": "The situation that ends it, in a few English words: the turn whose words hold it closes this memory as invalidated, so it is never handed out again. Leave it out where nothing ends it."
+    },
+    "probe": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The words a later turn needing this is likely to say, phrased as that turn would and not copied from the condition; the answer's probe says whether they bring the row up."
     }
   }
 }

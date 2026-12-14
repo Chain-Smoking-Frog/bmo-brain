@@ -137,6 +137,28 @@ pub(crate) async fn subjects_by_row(
   Ok(by_row)
 }
 
+/// Each row marked as handed to a session.
+pub(crate) async fn mark(
+  conn: &mut PgConnection,
+  brain_id: i64,
+  session: &str,
+  memory_ids: &[i64],
+  at: i64,
+) -> Held<()> {
+  given("sessionKey", session)?;
+  sqlx::query(
+    "INSERT INTO handouts (brain_id, session_key, memory_id, at) \
+     SELECT $1, $2, id, $4 FROM UNNEST($3::bigint[]) AS id ON CONFLICT DO NOTHING",
+  )
+  .bind(brain_id)
+  .bind(session)
+  .bind(memory_ids)
+  .bind(at)
+  .execute(&mut *conn)
+  .await?;
+  Ok(())
+}
+
 impl Store {
   /// Rows as members, each with its subjects and the rows it replaced.
   pub(crate) async fn members(&self, conn: &mut PgConnection, rows: Vec<MemoryRow>) -> Held<Vec<Memory>> {
@@ -1109,17 +1131,7 @@ impl Store {
     .fetch_all(&mut *conn)
     .await?;
     if let Some(session) = session {
-      given("sessionKey", session)?;
-      sqlx::query(
-        "INSERT INTO handouts (brain_id, session_key, memory_id, at) \
-         SELECT $1, $2, id, $4 FROM UNNEST($3::bigint[]) AS id ON CONFLICT DO NOTHING",
-      )
-      .bind(brain_id)
-      .bind(session)
-      .bind(&hit)
-      .bind(at)
-      .execute(&mut *conn)
-      .await?;
+      mark(conn, brain_id, session, &hit, at).await?;
     }
     Ok(hit.len() as i64)
   }

@@ -69,6 +69,7 @@ fn ask(words: &str, record: bool) -> RecallAsk {
     session_opened_at: None,
     budget_tokens: None,
     record: Some(record),
+    step: None,
   }
 }
 

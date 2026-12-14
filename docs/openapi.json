@@ -1056,6 +1056,18 @@
             },
             "type": "array"
           },
+          "probe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Probed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What the learning's probe came to; null where it asked none or wrote no row."
+          },
           "versioned": {
             "description": "Whether the row written is a new version of an existing memory.",
             "type": "boolean"
@@ -1076,7 +1088,8 @@
           "confirmedCount",
           "invalidatedIds",
           "written",
-          "versioned"
+          "versioned",
+          "probe"
         ],
         "type": "object"
       },
@@ -1153,6 +1166,13 @@
               "null"
             ]
           },
+          "probe": {
+            "description": "The words a later turn needing the row written is expected to say, asked of the brain at once.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "recallCondition": {
             "description": "The situation in which it is needed, in words.",
             "type": [
@@ -1175,6 +1195,13 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "sessionKey": {
+            "description": "The session writing it, for which the row written is marked as handed out.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; false\nwhere none is given.",
@@ -2126,6 +2153,27 @@
         ],
         "type": "object"
       },
+      "Probed": {
+        "description": "Whether a probe's words bring up the row a learning wrote.",
+        "properties": {
+          "found": {
+            "type": "boolean"
+          },
+          "rank": {
+            "description": "Its place among the rows the probe's recall chose, from one; null where not found.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "found",
+          "rank"
+        ],
+        "type": "object"
+      },
       "Recall": {
         "description": "What a turn is handed.",
         "properties": {
@@ -2234,6 +2282,13 @@
               "$ref": "#/components/schemas/SubjectKey"
             },
             "type": "array"
+          },
+          "step": {
+            "description": "Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was\nhanded, ending none; false where none is given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "subjects": {
             "default": [],
@@ -8516,6 +8571,13 @@
             },
             "type": "array"
           },
+          "step": {
+            "description": "Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was\nhanded, ending none; false where none is given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "subjects": {
             "default": [],
             "description": "What the situation is about beside the room and the speakers, such as its item and its repository.",
@@ -8649,6 +8711,13 @@
               "null"
             ]
           },
+          "probe": {
+            "description": "The words a later turn needing the row written is expected to say, asked of the brain at once.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "recallCondition": {
             "description": "The situation in which it is needed, in words.",
             "type": [
@@ -8671,6 +8740,13 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "sessionKey": {
+            "description": "The session writing it, for which the row written is marked as handed out.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; false\nwhere none is given.",

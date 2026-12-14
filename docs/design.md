@@ -243,6 +243,10 @@ the brain's tools. It writes in two moments.
   empty, and what a memory knows is unchanged by them. The same call names its concepts (「Subjects」); a
   strengthening that names none keeps those its row carried. Nothing gathers a person's facts into a row of
   its own; their sheet is rendered from these rows (「A person is a subject」).
+- **A learning is tried as it is written.** It may name its session, for which the row written is marked as
+  handed out, and a `probe`, the words a later turn needing the row is expected to say. The brain recalls by
+  those words once the row stands, by stems and subjects and no vector, ending, using and counting nothing, and
+  answers whether the row came up and at what place.
 - **A memory is written in English,** whatever language the room speaks; a short quotation in the original
   words stands only where the exact wording matters.
 - **Who writes is recorded** on the version as `actorName`: the agent's session, the tool it used, or the
@@ -361,6 +365,11 @@ spoke, the words of the turn, what else the situation is about (`subjects`, such
 and `concepts`, phrases naming what is being done), the session's key and the moment it opened, and the budget.
 The brain answers a block and a list of what it chose.
 
+- **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
+  already: the rows that stand in the core are neither printed nor searched, and a row handed before is left out
+  rather than marked, after the reranker's cut. A step ends no row, since the words of a tool call are no one's
+  word that a situation has come true.
+
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
   spoke, and what a holder left), and the searched part, chosen by activation. No line of either part runs
@@ -468,7 +477,7 @@ The brain answers a block and a list of what it chose.
   or not the row would have been carried, committed with the rest of the recall or, where a reranker is asked,
   before it is, so nothing of the database is held while it answers. The answer names each row it released. A
   held row is never among them: only its holder's withdrawal ends it, and a turn that says its release
-  condition is handed the row all the same (「What a holder leaves」).
+  condition is handed the row all the same (「What a holder leaves」). A step and a probe end none.
 - **Only live rows, with their span.** A row goes out with the dates it holds for, since its `validFrom` and,
   where it has one, until its `validTo`; a row whose predecessor was superseded lately goes out with one line
   saying what the previous value was and until when, or that the previous value was retracted.

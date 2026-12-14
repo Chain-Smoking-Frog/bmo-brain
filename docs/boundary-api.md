@@ -380,7 +380,8 @@ answer carries a strength, and a memory ends only by an event (`docs/design.md`,
 `POST /recall` takes the turn: `room` (a subject by `type` and `key`), `speakers` (subjects), `words`,
 `subjects` (what else the situation is about, such as its item and repository), `concepts` (phrases naming
 what is being done, each matched to the concept of the same stems), `sessionKey`, `sessionOpenedAt`,
-`budgetTokens` (the brain's own where none is given) and `record` (true where none is given). It answers
+`budgetTokens` (the brain's own where none is given), `record` (true where none is given) and `step` (false
+where none is given). It answers
 `block`, the text the turn is handed; `chosen`, each `memoryId`, `type`, `part` (`core` or `searched`), `score`
 (its relevance), `vectorSimilarity` (its cosine with the turn's words, or null where it was not among the
 nearest), `activation` (its ACT-R activation, null for a core row), `rerankScore` (the reranker's score of it,
@@ -409,6 +410,8 @@ null where it was not reranked), `must` (owed to a named item), `marked` and `to
   `condition_share` of a row's `recallCondition`, that situation is said: the row is a candidate of the searched
   part and its relevance is ln N for the N live memories of the brain, the most a cue set gives. A row whose
   condition the turn does not say, or which carries none, is reached by its stems and its subjects.
+- **A `step` ask is the searched part alone:** no core row is printed or searched, a row already handed to
+  `sessionKey` is left out after the reranker's cut rather than marked, and no `releaseCondition` ends a row.
 - **A `releaseCondition` the turn holds ends the row.** Where at least the rules' `condition_share` of a live
   `active` row's `releaseCondition` is among the turn's words, that situation has come true: the row is never
   handed out, and the recall moves it to `invalidated` with `validTo` the moment and the condition as its
@@ -433,7 +436,7 @@ material and its mechanics.
 | Route | Does | Answers |
 |---|---|---|
 | `POST /similar` | `text`, `subjects` (each `type` and `key`), `limit` (10 where none, at most 50), `asOf` (a moment: the rows that held then, as `GET /memories` reads it, in place of the live ones, searched by words alone): the live memories most like the candidate, neither an `episode` nor a `persona`: those about one of its subjects or holding one of its stems, ranked by the relevance recall reckons with the candidate's stems and subjects as the cues, and the `vector_candidates` nearest its text in meaning, the two lists fused by Reciprocal Rank Fusion and ordered by the fused score, then by `id`, highest first | 200, a list |
-| `POST /learnings` | a learning applied whole in one transaction: `type`, `text`, `subjects`, `importance`, `source` (`own`, `owner`, `told`, `inferred`), `confirms` (ids confirmed), `strengthens` (an id given a new version with the text), `replaces` (ids invalidated, unless the source is heard), `grounds` (episode ids linked as subjects of type `episode`), `concepts` (phrases, each linked as a subject of type `concept`; 400 for one holding no word to key it by; a strengthening that names none keeps its row's), `validFrom` (when it began holding; now where none), `key`, `layerId`, `recallCondition`, `releaseCondition`, `actorName`, `labels`, `locked`, `internalOnly`, `standing`; where the new row's `validFrom` is earlier than that of every row it would close, the one it strengthens or all it replaces, it closes none and is written already superseded by the one of them that began first, `validTo` that row's `validFrom`, with the reason `earlier-than-live` | 201: `confirmedCount`, `invalidatedIds`, `written` (the version written, or null where the learning only confirms), `versioned`; 400 for a ground that is no episode; 409 where `strengthens` names a row that is not live |
+| `POST /learnings` | a learning applied whole in one transaction: `type`, `text`, `subjects`, `importance`, `source` (`own`, `owner`, `told`, `inferred`), `confirms` (ids confirmed), `strengthens` (an id given a new version with the text), `replaces` (ids invalidated, unless the source is heard), `grounds` (episode ids linked as subjects of type `episode`), `concepts` (phrases, each linked as a subject of type `concept`; 400 for one holding no word to key it by; a strengthening that names none keeps its row's), `validFrom` (when it began holding; now where none), `key`, `layerId`, `recallCondition`, `releaseCondition`, `sessionKey` (the row written is marked as handed to it), `probe` (words asked of the brain once the row stands: a recall by stems and subjects alone that ends, uses and counts nothing), `actorName`, `labels`, `locked`, `internalOnly`, `standing`; where the new row's `validFrom` is earlier than that of every row it would close, the one it strengthens or all it replaces, it closes none and is written already superseded by the one of them that began first, `validTo` that row's `validFrom`, with the reason `earlier-than-live` | 201: `confirmedCount`, `invalidatedIds`, `written` (the version written, or null where the learning only confirms), `versioned`, `probe` (`found`, and `rank`, the row's place from one among those chosen; null where none was asked or no row written); 400 for a ground that is no episode; 409 where `strengthens` names a row that is not live |
 | `GET /unconsolidated` | the active `episode` rows not yet consolidated, in priority order (`docs/design.md`, 「Consolidation」), the first `limit` of them (60 where none, at most 500); each the memory with `priority` (gain × (1 + need)), `gain` (importance × (1 + novelty), novelty one less the greatest share of the episode's stems a live row of its subjects holds), `need` and `taggedBy` (the tag it was read out after, or null) beside it | 200, a list |
 | `GET /consolidation` | the consolidation state, the same numbers a recall answers reckoned the same way, nothing recorded: `unconsolidatedImportance` (the sum of the importance of the unconsolidated episodes), `unconsolidatedCount` (how many they are), `threshold` (the rules' `consolidation_threshold`) and `consolidationDue` (whether the sum has reached it); asked with `since` (a moment), also `writtenSince`, how many rows of the brain, of any type and status, were written after it | 200; 400 for a `since` that is no moment; 404 |
 | `POST /consolidated` | `episodeIds`: marks them consolidated | 200, `recordedCount` |
@@ -625,8 +628,8 @@ entries in the `bmo` namespace, each for a session holding the `room.chat` capab
 host's call protocol states.
 
 - **A run that works for a chat agent reads its brain and writes its lessons** through the narrower form the
-  `brain.lessons` capability holds of three entries: `brain_list` whole, `brain_similar` whole, and
-  `brain_learn` without `room`, `grounds` or `validFrom`, since such a run stands in no room and keeps no
+  `brain.lessons` capability holds of four entries: `brain_list` whole, `brain_similar` whole,
+  `brain_recall` whole, and `brain_learn` without `room`, `grounds` or `validFrom`, since such a run stands in no room and keeps no
   episode of its own.
 - **A chat agent's sleep is a turn of the chat agent's own** (`docs/design.md`, 「Sleep」), outside every room: it
   reads and writes through the same entries, `brain_duplicates` and `brain_merge` among them, and since it
@@ -657,19 +660,24 @@ host's call protocol states.
   names the agent's brain, and stands under `base` beside the agent's own; where no base stands it is empty, and
   where the base cannot be read the agent's own answer stands alone. Every write stays the agent's own brain's.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
-  `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`), `brain_move`
+  `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the session key the record's
+  `BMO_RUN_NAME`), `brain_recall` (`POST …/recall`, the room the turn's and the session key the record's
+  `BMO_RUN_NAME`), `brain_move`
   (`PATCH …/memories/{memoryId}`), `brain_list` (`GET …/memories`), `brain_unconsolidated`
   (`GET …/unconsolidated`), `brain_consolidated` (`POST …/consolidated`), `brain_fold`
   (`POST …/folds`, the session key the record's `BMO_RUN_NAME`, refused where the record names none),
   `brain_duplicates` (`GET …/duplicates`) and `brain_merge` (`POST …/merges`). It writes as `agent-session`.
+- **The recall of each step has a switch:** where the record's `BMO_BRAIN_LOOP_RECALL` is `off`, a
+  `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
 - **Its manual, `tools/brain/manual.md`, is how the entries are used:** reading the recall and looking up what
   it does not hold, keeping episodes, judging a candidate against its likes and learning it, promises, checks,
   follow-ups and states with their conditions, lessons, names, consolidation, duplicates and merges, the
   language of a memory, and each refusal with what to do next. Every entry names it, so the tool host's
   describe answers it and the session is handed it with its first call of one; the deployment places it beside
   the manifest.
-- **Its fold is keyed by the turn's run, not the session.** `brain_fold` reports under the record's
-  `BMO_RUN_NAME`, the run's name, which the agency gives every turn of a chat session afresh
+- **Its marks and its fold are keyed by the turn's run, not the session.** `brain_recall` and `brain_learn`
+  mark under the record's `BMO_RUN_NAME`, and `brain_fold` reports under it: the run's name, which the agency
+  gives every turn of a chat session afresh
   (`chat:<room>:<moment>`), while the marks a recall keeps are cleared by the key the receiver reports a fold
   under, the agency's id of the session (the receiver's `docs/boundary-api.md`, 「The brain」). No part of the
   record carries that id: its variables are the data root, the turn's (`BMO_TURN_AGENT`, `BMO_TURN_BEGAN`,
@@ -678,7 +686,7 @@ host's call protocol states.
   archive, the agent's place, the role and the supervisor a double stands for, the place outliving every fold.
   A fold keyed by the session needs the agency to hand that id in a variable of the record, `BMO_SESSION_ID`,
   the agency's id of the session the turn runs in; the tool's fold clears only the marks kept under its own
-  turn's run name, and no other call of the tool sends a session key.
+  turn's run name.
 - **A call waits for the brain's answer** however long it takes: each entry is unbounded to the tool host, so
   no timeout ends it, only the brain's answer, a refused or broken connection, or its caller going away.
 - **A deployment places it** in `tools/brain/.placed/` inside the release: the executable, the manifest, the

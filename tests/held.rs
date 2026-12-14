@@ -83,6 +83,8 @@ fn learning(kind: &str, text: &str) -> bmo_brain_client::Learning {
     internal_only: None,
     shared: None,
     standing: None,
+    session_key: None,
+    probe: None,
   }
 }
 
@@ -149,6 +151,7 @@ fn ask(words: &str) -> RecallAsk {
     session_opened_at: None,
     budget_tokens: None,
     record: Some(false),
+    step: None,
   }
 }
 
