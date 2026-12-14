@@ -252,9 +252,9 @@ struct UsesRow {
 
 impl UsesRow {
   /// The row's activation at a moment, where the walk ranks it `rank` among `live` rows: ACT-R's base level
-  /// ln Σ t^(−d) over its writing and its uses, t in days and no less than an hour, plus ln(N · rank); an old
-  /// rumor nobody uses, one neither used nor written within the rules' fade span, takes the log of the fade's
-  /// weight besides (docs/design.md, 「Use」).
+  /// ln of the sum of t^(-d) over its writing and its uses, t in days and no less than an hour, plus
+  /// ln(N · rank); an old rumor nobody uses, one neither used nor written within the rules' fade span, takes
+  /// the log of the fade's weight besides (docs/design.md, 「Use」).
   fn activation(&self, rules: &Rules, live: i64, rank: f64, at: i64) -> f64 {
     let base: f64 = self
       .hit_times
