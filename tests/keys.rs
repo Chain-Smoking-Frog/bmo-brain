@@ -155,6 +155,27 @@ fn each_route_asks_the_object_of_its_kind() {
 }
 
 #[test]
+fn each_unit_that_declares_a_set_is_given_the_declarations() {
+  let lines = bmo_brain::chain::designed().expect("relations.toml reads");
+  let need = asked(&Method::POST, "/declarations");
+  let units = [
+    "drive", "mail", "note", "project", "schedule", "work", "research", "review", "voice", "theater",
+    "house",
+  ];
+
+  for unit in units {
+    let subject = format!("service:{unit}");
+    let given = lines
+      .iter()
+      .filter(|line| {
+        line.subject == subject && line.relation == need.relation && line.object == need.object.as_str()
+      })
+      .count();
+    assert_eq!(given, 1, "{unit} holds {given} lines on {}", need.object.as_str());
+  }
+}
+
+#[test]
 fn the_declared_relations_stand_inside_the_brains_own_namespace() {
   let lines = bmo_brain::chain::designed().expect("relations.toml reads");
   let objects = [

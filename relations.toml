@@ -198,3 +198,71 @@ why = "The gate watches the events of the brains it reads."
 # gateway key file where the key is refused, an outgoing call the agency unit's relations admit.
 # no relation: no call asks as `system:root` for `brain/stream:events`: the console reads the stream under its key, on the
 #   `service:web` line, or under the console's token until the item that removes it.
+
+# --- #4926
+
+[[relation]]
+subject = "service:drive"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The drive unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:mail"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The mail unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:note"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The note unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:project"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The project unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:schedule"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The schedule unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:work"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The work unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The research unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:review"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The review unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:voice"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The voice unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:theater"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The theater unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+[[relation]]
+subject = "service:house"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The house unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
