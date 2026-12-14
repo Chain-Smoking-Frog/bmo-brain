@@ -182,6 +182,27 @@ token is answered 403 `forbidden`.
   The memories are told by no event of their own.
 - The body is at most 16 MiB.
 
+### Joining a person's keys
+
+A person who is known by several keys is made one subject in every brain, of either kind, with one call
+(`docs/design.md`, 「Rooms, people and rules」). It takes the service's token, or the key of a unit that holds
+`brain/person:*` (「Who may call」); the console's token is answered 403 `forbidden`.
+
+| Route | Does | Answers |
+|---|---|---|
+| `POST /person-joins` | `keys` (two to 50, none twice): the person subjects under any of them become one subject in each brain, found by all of them | 200, `{"joined": {"subjects", "subjectLinks", "keys"}}`; 400 `bad-request` for fewer than two keys, more than 50, one given twice or one that is no key |
+
+- **In each brain holding a person subject under any of the keys,** the subject under the first key stands, else
+  the oldest, and the others are merged into it as a room's move merges two rooms. It is found from then on by
+  its own key, by every other key of the call and by every key of the subjects merged into it.
+- **`subjects`** counts the subjects merged and gone, **`subjectLinks`** their links, each now the standing
+  subject's, and **`keys`** the further keys recorded.
+- **A brain holding none of the keys is left as it was.** A later call joins a subject made since.
+- **It is one transaction,** and called again with nothing new it answers zeros. A join is not undone.
+- **Each brain whose subject changed is told** by one `subject.changed`, of the subject that stands for the
+  person.
+- **A brain file carries a subject's own key alone,** so a brain injected from one is joined by the next call.
+
 ### Declarations and holders
 
 A holder is a caller that leaves standing instructions in the brains its reach names, every agent's brain where it
@@ -237,12 +258,13 @@ stand.
 
 A subject is something a memory can be about: `id`, `brainId`, `type` (the caller's word for what it is),
 `key` (the caller's identifier, unique within the brain and type), `description`, `name` and `createdAt`. A
-subject is found by its type and key alone; a name is a memory of type `name` linked to it, and `name` is
-the text of its newest `active` one, or null where it has none.
+subject is found by its type and key alone, its own key or one joined to it (「Joining a person's keys」), and
+answers its own key whichever found it; a name is a memory of type `name` linked to it, and `name` is the text
+of its newest `active` one, or null where it has none.
 
 | Route | Does | Answers |
 |---|---|---|
-| `GET /subjects` | lists by `type`, `key`, `q` (words the key, the type, the description or the newest active `name` holds) and `ids` (comma-separated ids) | 200, a page |
+| `GET /subjects` | lists by `type`, `key`, `q` (words a key, the type, the description or the newest active `name` holds) and `ids` (comma-separated ids) | 200, a page |
 | `POST /subjects` | `type`, `key`, `description`: makes the subject, or finds the one standing and sets its description where one is given | 201 where new, 200 where it stood |
 | `GET /subjects/{subjectId}` | reads one | 200; 404 |
 | `PATCH /subjects/{subjectId}` | sets `description` | 200; 404 |
@@ -517,8 +539,9 @@ layer's own bundle build.
   nothing or the key is unknown, and 500 `failed` where the account service does not answer. A read asks `viewer`, any
   other method `editor`. The objects are `brain/brain:<id>` under `/brains/{brainId}`, `brain/brain:*` for the
   brains' lists and `/org-topics`, `brain/removal:*` for `/accounts` and `/org-units`, `brain/room:*` for
-  `/room-moves`, `brain/declaration:*` for `/declarations` and `/holders`, `brain/stream:events` for `/events`,
-  `brain/console:bundle` for the console bundle's files and `brain/health:root` for `/health`.
+  `/room-moves`, `brain/person:*` for `/person-joins`, `brain/declaration:*` for `/declarations` and `/holders`,
+  `brain/stream:events` for `/events`, `brain/console:bundle` for the console bundle's files and `brain/health:root`
+  for `/health`.
 - **A key declares its own unit's set alone:** `POST /declarations` with another `heldBy`, and `DELETE
   /holders/{holderKey}` for another key, are 403 `forbidden`. The `holder` commands present the key of the holder's
   own unit where the data root holds one, else the token of `env/brain.env`.

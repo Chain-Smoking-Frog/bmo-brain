@@ -13,6 +13,7 @@ pub mod held;
 pub mod learning;
 pub mod misses;
 pub mod orgs;
+pub mod people;
 pub mod recall;
 pub mod rooms;
 pub mod rules;
@@ -246,6 +247,11 @@ pub(crate) fn listed(value: Option<&str>) -> Vec<String> {
     .filter(|item| !item.is_empty())
     .map(str::to_owned)
     .collect()
+}
+
+/// How many rows a statement changed.
+pub(crate) fn count(done: &sqlx::postgres::PgQueryResult) -> i64 {
+  i64::try_from(done.rows_affected()).unwrap_or(i64::MAX)
 }
 
 /// A pattern matching a text holding these words, any case, with LIKE's own marks taken literally.

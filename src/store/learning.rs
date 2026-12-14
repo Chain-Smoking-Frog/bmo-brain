@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use sqlx::PgConnection;
 
-use super::brains::{brain_of, given};
+use super::brains::{brain_of, given, subject_id};
 use super::misses::Asked;
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::recall::{Cues, cue_order};
@@ -33,14 +33,7 @@ const ALIKE_MOST: i64 = 500;
 async fn standing_subjects(conn: &mut PgConnection, brain_id: i64, named: &[SubjectKey]) -> Held<Vec<i64>> {
   let mut ids = Vec::new();
   for subject in named {
-    let found: Option<i64> =
-      sqlx::query_scalar("SELECT id FROM subjects WHERE brain_id = $1 AND type = $2 AND key = $3")
-        .bind(brain_id)
-        .bind(&subject.kind)
-        .bind(&subject.key)
-        .fetch_optional(&mut *conn)
-        .await?;
-    ids.extend(found);
+    ids.extend(subject_id(conn, brain_id, subject).await?);
   }
   Ok(ids)
 }
@@ -189,7 +182,7 @@ impl Store {
     let at = now();
     let mut tx = self.begin().await?;
     let brain = brain_of(&mut tx, brain_id).await?;
-    let standing = judged_by_keys(body.standing, &body.subjects, body.shared);
+    let standing = judged_by_keys(&mut tx, brain_id, body.standing, &body.subjects, body.shared).await?;
     let proposal = proposes(&brain, standing);
     if body.strengthens.is_some() {
       heads_only(&brain, standing, "learning that strengthens a memory")?;

@@ -744,6 +744,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/person-joins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join the keys one person is known by, in every brain: the subjects under any of them become one, found by each; zeros where nothing was left to join. */
+        post: operations["joinPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/room-moves": {
         parameters: {
             query?: never;
@@ -1122,6 +1139,24 @@ export interface components {
             memoriesSuperseded: number;
             /** Format: int64 */
             subjectsAdded: number;
+        };
+        /** @description The rows a join changed, by kind, over every brain. */
+        JoinedRows: {
+            /**
+             * Format: int64
+             * @description The further keys recorded for a standing subject.
+             */
+            keys: number;
+            /**
+             * Format: int64
+             * @description The merged subjects' links.
+             */
+            subjectLinks: number;
+            /**
+             * Format: int64
+             * @description The subjects merged into the one standing for the person.
+             */
+            subjects: number;
         };
         /** @description A heading in a brain's table of contents. */
         Layer: {
@@ -1555,6 +1590,15 @@ export interface components {
             memories: components["schemas"]["Memory"][];
             /** @description The key of the subject of type `topic`. */
             topic: string;
+        };
+        /** @description The keys one person is known by, to be joined in every brain. */
+        PersonJoin: {
+            /** @description Two to 50 keys, none twice; the subject under the first stands where a brain holds one. */
+            keys: string[];
+        };
+        /** @description What a join of a person's keys changed. */
+        PersonJoined: {
+            joined: components["schemas"]["JoinedRows"];
         };
         /** @description What a turn is handed. */
         Recall: {
@@ -3821,6 +3865,33 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    joinPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonJoin"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonJoined"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     moveRoom: {

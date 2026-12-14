@@ -3,12 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bmo_brain_client::{
-  Fold, Memory, MemoryStatus, Recall, RecallAsk, RecallChoice, RecallPart, SubjectKey,
-};
+use bmo_brain_client::{Fold, Memory, MemoryStatus, Recall, RecallAsk, RecallChoice, RecallPart};
 use sqlx::PgConnection;
 
-use super::brains::{brain_of, event_scope, given};
+use super::brains::{brain_of, event_scope, given, subject_id};
 use super::misses::Asked;
 use super::rules::{Rules, tokens};
 use super::sheets::sheet_rows;
@@ -53,18 +51,6 @@ pub(crate) fn day(ms: i64) -> String {
   chrono::DateTime::from_timestamp_millis(ms)
     .map(|at| at.format("%Y-%m-%d").to_string())
     .unwrap_or_else(|| ms.to_string())
-}
-
-/// The subject the type and key name, where it stands.
-async fn subject_id(conn: &mut PgConnection, brain_id: i64, named: &SubjectKey) -> Held<Option<i64>> {
-  Ok(
-    sqlx::query_scalar("SELECT id FROM subjects WHERE brain_id = $1 AND type = $2 AND key = $3")
-      .bind(brain_id)
-      .bind(&named.kind)
-      .bind(&named.key)
-      .fetch_optional(&mut *conn)
-      .await?,
-  )
 }
 
 /// The brain's live held rows, the ones a holder left and every turn is given (docs/design.md,

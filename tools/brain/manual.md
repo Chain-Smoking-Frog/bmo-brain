@@ -5,6 +5,10 @@ name, else as `bmo use bmo/<entry> --json '{...}'`. A subject is `{"type": "<kin
 their id, a room by its chat id, never by a name. Write every memory in English; quote original letters only where
 the exact form matters (a title someone is called by, a phrase the owner set as a rule).
 
+A person who writes from several messenger accounts is one person. Look them up and write about them under any of
+their ids: all of them reach the same memories. Write under the id the turn shows. A memory's `subjects` can show
+the person's other id, and it is still them. Never write their other account as a separate member.
+
 ## Reading
 
 - The Reference block a turn carries is the brain's recall: what the speakers are called, their most important and

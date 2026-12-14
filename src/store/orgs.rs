@@ -10,7 +10,7 @@ use bmo_brain_client::{
 };
 use sqlx::PgConnection;
 
-use super::brains::brain_of;
+use super::brains::{brain_of, subject_id};
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, listed};
 
@@ -132,25 +132,28 @@ pub(crate) fn judged(standing: Option<Standing>, touched: &[&About]) -> Option<S
 }
 
 /// The standing a learning is judged by, from the subjects it names by key before they are made: the person a
-/// memory is about stands as a head for a shared memory naming that one person alone, and as a member otherwise.
-pub(crate) fn judged_by_keys(
+/// memory is about stands as a head for a shared memory naming that one person alone, by one key or several of
+/// theirs, and as a member otherwise.
+pub(crate) async fn judged_by_keys(
+  conn: &mut PgConnection,
+  brain_id: i64,
   standing: Option<Standing>,
   subjects: &[SubjectKey],
   shared: Option<bool>,
-) -> Option<Standing> {
+) -> Held<Option<Standing>> {
   if standing != Some(Standing::Person) {
-    return standing;
+    return Ok(standing);
   }
-  let people: BTreeSet<&str> = subjects
-    .iter()
-    .filter(|subject| subject.kind == PERSON)
-    .map(|subject| subject.key.as_str())
-    .collect();
-  if shared == Some(true) && people.len() == 1 {
+  // A person who stands, by their subject; one not made yet, by the key.
+  let mut people: BTreeSet<Result<i64, &str>> = BTreeSet::new();
+  for subject in subjects.iter().filter(|subject| subject.kind == PERSON) {
+    people.insert(subject_id(conn, brain_id, subject).await?.ok_or(subject.key.as_str()));
+  }
+  Ok(if shared == Some(true) && people.len() == 1 {
     Some(Standing::Head)
   } else {
     Some(Standing::Member)
-  }
+  })
 }
 
 /// The person subjects among these subjects, by id.

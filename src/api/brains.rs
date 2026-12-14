@@ -18,7 +18,7 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
-use bmo_brain_client::{ErrorCode, RoomMove, RoomMoved};
+use bmo_brain_client::{ErrorCode, PersonJoin, PersonJoined, RoomMove, RoomMoved};
 
 use super::{Answer, ApiError, Body, Brain, Caller, Key, Query};
 
@@ -100,6 +100,15 @@ const ROOM_MOVE_MOST: usize = 16 * 1024 * 1024;
 async fn room_move(State(brain): State<Brain>, Body(body): Body<RoomMove>) -> Answer<Json<RoomMoved>> {
   Ok(Json(RoomMoved {
     moved: brain.store.room_move(&body).await?,
+  }))
+}
+
+async fn person_join(
+  State(brain): State<Brain>,
+  Body(body): Body<PersonJoin>,
+) -> Answer<Json<PersonJoined>> {
+  Ok(Json(PersonJoined {
+    joined: brain.store.person_join(&body).await?,
   }))
 }
 
@@ -431,6 +440,7 @@ pub fn routes() -> Router<Brain> {
     .route("/org-units/{unitKey}/removal", get(org_unit_removal))
     .route("/org-units/{unitKey}", delete(org_unit_remove))
     .route("/room-moves", post(room_move).layer(DefaultBodyLimit::max(ROOM_MOVE_MOST)))
+    .route("/person-joins", post(person_join))
     .route("/declarations", get(holders).post(declare))
     .route("/holders/{holderKey}/removal", get(holder_removal))
     .route("/holders/{holderKey}", delete(holder_withdraw))

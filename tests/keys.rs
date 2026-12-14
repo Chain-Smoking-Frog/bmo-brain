@@ -142,6 +142,7 @@ fn each_route_asks_the_object_of_its_kind() {
     (Method::GET, "/accounts/account-a/removal", "viewer", "brain/removal:*"),
     (Method::DELETE, "/org-units/unit-a", "editor", "brain/removal:*"),
     (Method::POST, "/room-moves", "editor", "brain/room:*"),
+    (Method::POST, "/person-joins", "editor", "brain/person:*"),
     (Method::GET, "/brains", "viewer", "brain/brain:*"),
     (Method::GET, "/org-topics", "viewer", "brain/brain:*"),
     (Method::POST, "/brains/7/recall", "editor", "brain/brain:7"),
@@ -182,6 +183,7 @@ fn the_declared_relations_stand_inside_the_brains_own_namespace() {
     "brain/brain:*",
     "brain/removal:*",
     "brain/room:*",
+    "brain/person:*",
     "brain/declaration:*",
     "brain/console:bundle",
   ];

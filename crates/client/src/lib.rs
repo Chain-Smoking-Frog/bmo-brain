@@ -22,6 +22,7 @@ pub use brains::{
 pub use brains::{
   Declaration, Declared, DeclaredMemory, Holder, HolderReach, HoldersQuery, WithdrawalCounts, Withdrawn,
 };
+pub use brains::{JoinedRows, PersonJoin, PersonJoined};
 pub use brains::{MessageMove, RoomMove, RoomMoved, RoomRows};
 pub use client::{Answer, BrainClient, ClientFailure};
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.

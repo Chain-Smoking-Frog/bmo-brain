@@ -4,11 +4,11 @@
 
 use std::collections::HashSet;
 
-use bmo_brain_client::{RoomMove, RoomRows, Subject};
+use bmo_brain_client::{RoomMove, RoomRows};
 use sqlx::PgConnection;
 
-use super::brains::{SUBJECT_COLUMNS, SubjectRow, event_scope};
-use super::{Fault, Held, Store, publish};
+use super::brains::{merge_subjects, publish_changed};
+use super::{Fault, Held, Store, count};
 
 /// The rooms' numbers as a subject's key and a label write them, and the messages' old numbers, each with its new
 /// one at the same place.
@@ -50,34 +50,8 @@ impl Move {
     .fetch_all(&mut *conn)
     .await?;
     let (gone, standing): (Vec<i64>, Vec<i64>) = pairs.into_iter().unzip();
-    sqlx::query(
-      "INSERT INTO memory_subjects (memory_id, subject_id) \
-       SELECT link.memory_id, pair.standing FROM memory_subjects link \
-       JOIN unnest($1::bigint[], $2::bigint[]) AS pair(gone, standing) ON pair.gone = link.subject_id \
-       ON CONFLICT DO NOTHING",
-    )
-    .bind(&gone)
-    .bind(&standing)
-    .execute(&mut *conn)
-    .await?;
-    let links = sqlx::query("DELETE FROM memory_subjects WHERE subject_id = ANY($1)")
-      .bind(&gone)
-      .execute(&mut *conn)
-      .await?;
-    sqlx::query(
-      "UPDATE subjects standing SET description = gone.description \
-       FROM unnest($1::bigint[], $2::bigint[]) AS pair(gone, standing) JOIN subjects gone ON gone.id = pair.gone \
-       WHERE standing.id = pair.standing AND standing.description = '' AND gone.description <> ''",
-    )
-    .bind(&gone)
-    .bind(&standing)
-    .execute(&mut *conn)
-    .await?;
-    let subjects = sqlx::query("DELETE FROM subjects WHERE id = ANY($1)")
-      .bind(&gone)
-      .execute(&mut *conn)
-      .await?;
-    Ok((standing, count(&subjects), count(&links)))
+    let (subjects, links) = merge_subjects(conn, &gone, &standing).await?;
+    Ok((standing, subjects, links))
   }
 
   /// The old room's subjects left keyed by the new number.
@@ -133,10 +107,6 @@ fn written(label: &str, number: &str) -> String {
   )
 }
 
-fn count(done: &sqlx::postgres::PgQueryResult) -> i64 {
-  i64::try_from(done.rows_affected()).unwrap_or(i64::MAX)
-}
-
 impl Store {
   /// A room moved to its new number wherever a brain names it, each brain whose subject moved told; zeros where
   /// nothing names the old number.
@@ -148,14 +118,7 @@ impl Store {
     let subjects = merged + i64::try_from(renamed.len()).unwrap_or(i64::MAX);
     let memories = moving.relabel(&mut tx).await?;
     standing.extend(renamed);
-    let rows: Vec<SubjectRow> =
-      sqlx::query_as(&format!("SELECT {SUBJECT_COLUMNS} FROM subjects WHERE id = ANY($1) ORDER BY id"))
-        .bind(&standing)
-        .fetch_all(&mut *tx)
-        .await?;
-    for subject in rows.into_iter().map(Subject::from) {
-      publish(&mut tx, "subject.changed", Some(&event_scope(subject.brain_id)), &subject).await?;
-    }
+    publish_changed(&mut tx, &standing).await?;
     self.commit(tx).await?;
     Ok(RoomRows {
       subjects,

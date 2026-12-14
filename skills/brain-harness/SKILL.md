@@ -6,9 +6,9 @@ description: How the bmo-brain MCP server's tools keep and read an agent's long-
 # brain-harness
 
 The brain is an agent's long-term memory. A **brain** belongs to an account and an agent; it holds **subjects**
-(what a memory is about: a person, a room, a document, found by `type` and `key`), **layers** (its table of
-contents) and **memories**, one row a version: a correction is a new version, a fact that stopped holding is
-invalidated, nothing is deleted.
+(what a memory is about: a person, a room, a document, found by `type` and `key`, a person also by every key
+joined to theirs), **layers** (its table of contents) and **memories**, one row a version: a correction is a new
+version, a fact that stopped holding is invalidated, nothing is deleted.
 
 ## Which tools
 

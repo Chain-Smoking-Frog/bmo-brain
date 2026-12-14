@@ -1,8 +1,9 @@
 # The relations the brain's design allows, declared on the account service as the service starts (docs/boundary-api.md,
 # 「Who may call」). A unit that calls under a key is judged on the kind of route it calls: reads ask `viewer`, every
 # other method `editor`, which also views. Editor stands for `brain/brain:*` (every brain, subject, layer and memory),
-# `brain/removal:*` (an account's or a unit's brains let go), `brain/room:*` (a room moved), `brain/declaration:*`
-# (a holder's standing set) and `brain/console:bundle` (the console bundle's files).
+# `brain/removal:*` (an account's or a unit's brains let go), `brain/room:*` (a room moved), `brain/person:*`
+# (a person's keys joined), `brain/declaration:*` (a holder's standing set) and `brain/console:bundle` (the console
+# bundle's files).
 
 [[relation]]
 subject = "service:agency"
@@ -63,6 +64,12 @@ subject = "service:receiver"
 relation = "editor"
 object = "brain/room:*"
 why = "The receiver moves a room's subjects and memories when the room's number changes."
+
+[[relation]]
+subject = "service:receiver"
+relation = "editor"
+object = "brain/person:*"
+why = "The receiver joins the keys of a person who writes from several messenger accounts."
 
 [[relation]]
 subject = "service:brain"

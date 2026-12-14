@@ -27,6 +27,7 @@ pub fn asked(method: &Method, path: &str) -> Asked {
     (Some("declarations" | "holders"), _) => "brain/declaration:*".to_owned(),
     (Some("accounts" | "org-units"), _) => "brain/removal:*".to_owned(),
     (Some("room-moves"), _) => "brain/room:*".to_owned(),
+    (Some("person-joins"), _) => "brain/person:*".to_owned(),
     (Some("brains"), Some(id)) if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) => {
       format!("brain/brain:{id}")
     }

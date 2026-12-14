@@ -17,6 +17,7 @@ use crate::brains::{
 };
 use crate::brains::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use crate::brains::{OrgUnitQuery, RemovalCounts, Removed};
+use crate::brains::{PersonJoin, PersonJoined};
 use crate::brains::{RoomMove, RoomMoved};
 use crate::wire::{Event, EventsQuery, Health, Page, WireError};
 
@@ -242,6 +243,11 @@ impl BrainClient {
   /// `POST /room-moves`
   pub async fn room_move(&self, body: &RoomMove) -> Answer<RoomMoved> {
     self.answered(self.send(Method::POST, &["room-moves"], body)).await
+  }
+
+  /// `POST /person-joins`
+  pub async fn person_join(&self, body: &PersonJoin) -> Answer<PersonJoined> {
+    self.answered(self.send(Method::POST, &["person-joins"], body)).await
   }
 
   /// `POST /declarations`

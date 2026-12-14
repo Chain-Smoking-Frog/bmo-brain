@@ -76,6 +76,10 @@ place. It has no fixed shape.
   caller already holds; a room's is the room's id. Because a name never finds or makes a subject, one person
   never splits into several subjects. A subject's names, nicknames and forms of address are memories of the
   reserved type `name` linked to it.
+- **A person can have several keys,** such as one for each messenger account they write from. The subject keeps
+  one as its own, and the others are joined to it (`docs/boundary-api.md`, 「Joining a person's keys」). Every
+  lookup by key, whether it reads or writes, reaches the one subject under any of them, and the rule of an org
+  brain that judges a person counts them as one.
 - **A subject is an index the agent reads, not a link into another unit's data.** A memory about archive
   document 301 names a subject of type `document` and key `301`; the agent reads that and goes to the
   archive itself. The brain keeps no foreign reference.
@@ -573,6 +577,9 @@ judged on the brain's own record.
 - **A person is a subject** of type `person`, keyed by the id the caller knows them by. What is known about
   them is rows linked to them, a fact one row each, and a fact that holds only in one room is linked to that
   room as well.
+- **The caller says which keys are one person's,** since the brain calls no other unit. A join merges their
+  subjects in every brain that holds one of them, as a room's move merges two rooms, and makes none in a brain
+  that holds none. A join is not undone.
 - **A person's sheet is rendered, never stored.** Their sheet is their live `name` and `fact` rows that are
   about no room; their sheet in a room is those together with the live names and facts linked to them and to
   that room. The rendering puts the names first, those linked to the room ahead of those about no room, and

@@ -11,7 +11,7 @@ use bmo_brain_client::{
 };
 use sqlx::PgConnection;
 
-use super::brains::event_scope;
+use super::brains::{event_scope, own_keys};
 use super::sheets::written_type;
 use super::versions::{DEFAULT_IMPORTANCE, MemoryRow, importance, subjects_by_row};
 use super::{Fault, Held, Store, TEXT_MOST};
@@ -55,7 +55,7 @@ pub(crate) fn held(row: &MemoryRow, what: &str) -> Held<()> {
 /// its labels and the subjects it is about. When it does, a declaration leaves it where it stands. A weight the
 /// holder left out is asked for by the same default a row is written with, so a set declared twice answers that
 /// nothing changed.
-fn stands_as(declared: &DeclaredMemory, row: &Standing) -> bool {
+fn stands_as(declared: &DeclaredMemory, about: &[(String, String)], row: &Standing) -> bool {
   // The pairs as a set: the holder gives them in any order, and a row stands with each one once.
   let as_set = |pairs: Vec<(String, String)>| {
     let mut sorted = pairs;
@@ -64,13 +64,7 @@ fn stands_as(declared: &DeclaredMemory, row: &Standing) -> bool {
     sorted
   };
   let holds = as_set(row.subjects.clone());
-  let asked = as_set(
-    declared
-      .subjects
-      .iter()
-      .map(|subject| (subject.kind.clone(), subject.key.clone()))
-      .collect(),
-  );
+  let asked = as_set(about.to_vec());
 
   declared.kind == row.kind
     && declared.text == row.text
@@ -173,13 +167,16 @@ impl Store {
     };
     for brain_id in brains {
       let standing = self.standing_of(&mut tx, brain_id, &body.held_by).await?;
-      let mut asked: BTreeMap<&str, &DeclaredMemory> = BTreeMap::new();
+      // Each declared row's subjects as this brain keys them.
+      let mut about: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
       for memory in &body.memories {
-        asked.insert(memory.key.as_str(), memory);
+        about.insert(memory.key.as_str(), own_keys(&mut tx, brain_id, &memory.subjects).await?);
       }
 
       for (key, row) in &standing {
-        let keep = asked.get(key.as_str()).is_some_and(|memory| stands_as(memory, row));
+        let keep = asked
+          .get(key.as_str())
+          .is_some_and(|memory| stands_as(memory, &about[key.as_str()], row));
         if !keep {
           let reason = if asked.contains_key(key.as_str()) { HOLDER_REPLACED } else { HOLDER_WITHDRAWN };
           self.close_held(&mut tx, brain_id, row.id, reason, at).await?;
@@ -188,7 +185,8 @@ impl Store {
       }
 
       for memory in &body.memories {
-        if standing.get(memory.key.as_str()).is_some_and(|row| stands_as(memory, row)) {
+        let held = standing.get(memory.key.as_str());
+        if held.is_some_and(|row| stands_as(memory, &about[memory.key.as_str()], row)) {
           continue;
         }
         let written = NewMemory {

@@ -927,6 +927,32 @@
         ],
         "type": "object"
       },
+      "JoinedRows": {
+        "description": "The rows a join changed, by kind, over every brain.",
+        "properties": {
+          "keys": {
+            "description": "The further keys recorded for a standing subject.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "subjectLinks": {
+            "description": "The merged subjects' links.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "subjects": {
+            "description": "The subjects merged into the one standing for the person.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subjects",
+          "subjectLinks",
+          "keys"
+        ],
+        "type": "object"
+      },
       "Layer": {
         "description": "A heading in a brain's table of contents.",
         "properties": {
@@ -2046,6 +2072,35 @@
           "brainId",
           "locked",
           "memories"
+        ],
+        "type": "object"
+      },
+      "PersonJoin": {
+        "additionalProperties": false,
+        "description": "The keys one person is known by, to be joined in every brain.",
+        "properties": {
+          "keys": {
+            "description": "Two to 50 keys, none twice; the subject under the first stands where a brain holds one.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
+      "PersonJoined": {
+        "description": "What a join of a person's keys changed.",
+        "properties": {
+          "joined": {
+            "$ref": "#/components/schemas/JoinedRows"
+          }
+        },
+        "required": [
+          "joined"
         ],
         "type": "object"
       },
@@ -7026,6 +7081,52 @@
           "unauthorized",
           "forbidden",
           "conflict"
+        ],
+        "x-console": "closed"
+      }
+    },
+    "/person-joins": {
+      "post": {
+        "operationId": "joinPerson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonJoin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonJoined"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "Join the keys one person is known by, in every brain: the subjects under any of them become one, found by each; zeros where nothing was left to join.",
+        "tags": [
+          "brains"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden"
         ],
         "x-console": "closed"
       }

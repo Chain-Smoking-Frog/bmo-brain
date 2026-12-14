@@ -164,6 +164,33 @@ pub struct RoomRows {
   pub memories: i64,
 }
 
+/// The keys one person is known by, to be joined in every brain.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonJoin {
+  /// Two to 50 keys, none twice; the subject under the first stands where a brain holds one.
+  pub keys: Vec<String>,
+}
+
+/// What a join of a person's keys changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonJoined {
+  pub joined: JoinedRows,
+}
+
+/// The rows a join changed, by kind, over every brain.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JoinedRows {
+  /// The subjects merged into the one standing for the person.
+  pub subjects: i64,
+  /// The merged subjects' links.
+  pub subject_links: i64,
+  /// The further keys recorded for a standing subject.
+  pub keys: i64,
+}
+
 /// The company an organisation unit's removal names.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

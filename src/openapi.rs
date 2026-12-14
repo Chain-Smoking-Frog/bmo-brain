@@ -19,7 +19,7 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{OrgUnitQuery, RemovalCounts, Removed};
-use bmo_brain_client::{RoomMove, RoomMoved};
+use bmo_brain_client::{PersonJoin, PersonJoined, RoomMove, RoomMoved};
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
@@ -330,6 +330,19 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       body: body::<RoomMove>(g),
       raw_body: None,
       answers: vec![(200, json_answer::<RoomMoved>(g))],
+      codes: vec![BadRequest],
+    },
+    Route {
+      method: "post",
+      path: "/person-joins",
+      id: "joinPerson",
+      tag: "brains",
+      summary: "Join the keys one person is known by, in every brain: the subjects under any of them become one, \
+        found by each; zeros where nothing was left to join.",
+      parameters: vec![],
+      body: body::<PersonJoin>(g),
+      raw_body: None,
+      answers: vec![(200, json_answer::<PersonJoined>(g))],
       codes: vec![BadRequest],
     },
     Route {

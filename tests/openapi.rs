@@ -8,7 +8,7 @@ use bmo_brain::openapi::{openapi, openapi_json};
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The routes docs/boundary-api.md states, by method and path.
-const ROUTES: [&str; 53] = [
+const ROUTES: [&str; 54] = [
   "get /health",
   "get /events",
   "get /discipline",
@@ -19,6 +19,7 @@ const ROUTES: [&str; 53] = [
   "get /org-units/{unitKey}/removal",
   "delete /org-units/{unitKey}",
   "post /room-moves",
+  "post /person-joins",
   "post /declarations",
   "get /declarations",
   "get /holders/{holderKey}/removal",

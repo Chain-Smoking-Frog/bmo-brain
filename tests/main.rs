@@ -19,6 +19,7 @@ mod mcp;
 mod misses;
 mod openapi;
 mod orgs;
+mod people;
 mod recall;
 mod removals;
 mod repository;

@@ -1,6 +1,6 @@
 //! The schema's starting point (docs/design.md, 「The schema」): a blank database gets the baseline whole, an
 //! install holding the last record before 1.0.0 is taken as it stands, one holding part of it is refused, and the
-//! migrations after the baseline change no row beyond the imported closing labels, and end with `holder reach`.
+//! migrations after the baseline change no row beyond the imported closing labels, and end with `subject keys`.
 
 use crate::support::Bare;
 
@@ -10,8 +10,13 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 4] =
-  [(1, "baseline"), (2, "imported closing labels"), (3, "held by"), (4, "holder reach")];
+const MIGRATED: [(i64, &str); 5] = [
+  (1, "baseline"),
+  (2, "imported closing labels"),
+  (3, "held by"),
+  (4, "holder reach"),
+  (5, "subject keys"),
+];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
 const BEFORE: &[(i64, &str)] = &[
@@ -33,10 +38,11 @@ const BEFORE: &[(i64, &str)] = &[
 ];
 
 // What the migrations after the closing labels add to the laid schema: the holder's key on a memory row and
-// the index that reads one holder's rows together, and the table keeping each holder's reach (the migrations
-// state them). A database laid from the baseline alone, or installed before it and left as it stands, is
-// compared with those additions standing, because the migrations after them are what every path ends with.
-fn with_holder(laid: &str) -> String {
+// the index that reads one holder's rows together, the table keeping each holder's reach, and the table of a
+// subject's further keys (the migrations state them). A database laid from the baseline alone, or installed
+// before it and left as it stands, is compared with those additions standing, because the migrations after them
+// are what every path ends with.
+fn with_additions(laid: &str) -> String {
   laid
     .to_owned()
     .replace(
@@ -53,6 +59,17 @@ fn with_holder(laid: &str) -> String {
       "CREATE UNIQUE INDEX layers_brain_id_name_key",
       "CREATE UNIQUE INDEX holder_reaches_pkey ON public.holder_reaches USING btree (held_by), \
        CREATE UNIQUE INDEX layers_brain_id_name_key",
+    )
+    .replace(
+      "subjects.id bigint",
+      "subject_keys.subject_id bigint NO , subject_keys.brain_id bigint NO , subject_keys.type text NO , \
+       subject_keys.key text NO , subjects.id bigint",
+    )
+    .replace(
+      "CREATE UNIQUE INDEX subjects_brain_id_type_key_key",
+      "CREATE INDEX subject_keys_by_subject ON public.subject_keys USING btree (subject_id), \
+       CREATE UNIQUE INDEX subject_keys_pkey ON public.subject_keys USING btree (brain_id, type, key), \
+       CREATE UNIQUE INDEX subjects_brain_id_type_key_key",
     )
     .replace(
       "CREATE INDEX memories_by_layer",
@@ -142,7 +159,7 @@ async fn a_blank_database_gets_the_baseline_whole() {
   let laid = Bare::blank().await;
   let mut plain = laid.connect().await;
   sqlx::raw_sql(BASELINE).execute(&mut plain).await.unwrap();
-  assert_eq!(shape(&mut db).await, with_holder(&shape(&mut plain).await));
+  assert_eq!(shape(&mut db).await, with_additions(&shape(&mut plain).await));
 }
 
 #[tokio::test]
@@ -153,7 +170,7 @@ async fn an_install_at_the_last_release_before_the_baseline_only_has_its_record_
 
   Store::over(bare.pool().await).migrate().await.unwrap();
   assert_eq!(recorded(&mut db).await, migrated());
-  assert_eq!(shape(&mut db).await, with_holder(&before));
+  assert_eq!(shape(&mut db).await, with_additions(&before));
   let brains: Vec<String> =
     sqlx::query_scalar("SELECT agent_key FROM brains").fetch_all(&mut db).await.unwrap();
   assert_eq!(brains, ["agent-a"]);
@@ -161,7 +178,7 @@ async fn an_install_at_the_last_release_before_the_baseline_only_has_its_record_
   // A second start finds the baseline recorded and changes nothing.
   Store::over(bare.pool().await).migrate().await.unwrap();
   assert_eq!(recorded(&mut db).await, migrated());
-  assert_eq!(shape(&mut db).await, with_holder(&before));
+  assert_eq!(shape(&mut db).await, with_additions(&before));
 }
 
 #[tokio::test]
