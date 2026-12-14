@@ -23,6 +23,7 @@ mod people;
 mod recall;
 mod removals;
 mod repository;
+mod rerank;
 mod road;
 mod rooms;
 mod screen;

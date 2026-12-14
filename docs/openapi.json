@@ -766,6 +766,18 @@
               "null"
             ]
           },
+          "reranker": {
+            "$ref": "#/components/schemas/RerankerHealth",
+            "default": {
+              "address": null,
+              "keyFile": null,
+              "lastError": null,
+              "model": null,
+              "rerankedAsks": 0,
+              "unrerankedAsks": 0
+            },
+            "description": "The reranker and what the recalls came to."
+          },
           "rules": {
             "$ref": "#/components/schemas/Rules",
             "description": "The numbers the brain reads by."
@@ -788,7 +800,8 @@
           "version",
           "rules",
           "searches",
-          "embedding"
+          "embedding",
+          "reranker"
         ],
         "type": "object"
       },
@@ -2381,6 +2394,56 @@
         ],
         "type": "object"
       },
+      "RerankerHealth": {
+        "description": "The reranker that ranks a recall's searched part again, and what the recalls since the service started came\nto.",
+        "properties": {
+          "address": {
+            "description": "The gateway's address; null where the configuration names no reranker.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keyFile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastError": {
+            "description": "Why the last ask of the reranker failed, or null.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rerankedAsks": {
+            "description": "The recalls whose searched rows the reranker ranked.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unrerankedAsks": {
+            "description": "The recalls whose searched rows stood by the threshold alone.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "keyFile",
+          "model",
+          "rerankedAsks",
+          "unrerankedAsks",
+          "lastError"
+        ],
+        "type": "object"
+      },
       "Restoration": {
         "description": "A closed lineage restored: a new active version written after its newest, closed one.",
         "properties": {
@@ -2600,6 +2663,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "rerank_candidates": {
+            "default": 40,
+            "description": "The most rows past the threshold, the first of their order, the reranker is given.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rerank_cliff": {
+            "default": 0.3,
+            "description": "The least drop between two neighbouring scores of the reranker at which the searched part is cut.",
+            "format": "double",
+            "type": "number"
+          },
           "rrf_k": {
             "default": 60.0,
             "description": "The rank offset `k` of Reciprocal Rank Fusion.",
@@ -2647,6 +2722,8 @@
           "ppr_epsilon",
           "actr_decay",
           "actr_threshold",
+          "rerank_candidates",
+          "rerank_cliff",
           "mmr_lambda",
           "core_fact_cap",
           "hit_times_kept",

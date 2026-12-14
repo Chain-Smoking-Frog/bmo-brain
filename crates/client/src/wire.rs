@@ -125,6 +125,26 @@ pub struct Health {
   /// The embedding model and what its vectors and asks came to; null where none is named.
   #[serde(default)]
   pub embedding: Option<EmbeddingHealth>,
+  /// The reranker and what the recalls came to.
+  #[serde(default)]
+  pub reranker: RerankerHealth,
+}
+
+/// The reranker that ranks a recall's searched part again, and what the recalls since the service started came
+/// to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RerankerHealth {
+  /// The gateway's address; null where the configuration names no reranker.
+  pub address: Option<String>,
+  pub key_file: Option<String>,
+  pub model: Option<String>,
+  /// The recalls whose searched rows the reranker ranked.
+  pub reranked_asks: i64,
+  /// The recalls whose searched rows stood by the threshold alone.
+  pub unreranked_asks: i64,
+  /// Why the last ask of the reranker failed, or null.
+  pub last_error: Option<String>,
 }
 
 /// The embedding model the brain searches by meaning with, and what its vectors and asks came to.

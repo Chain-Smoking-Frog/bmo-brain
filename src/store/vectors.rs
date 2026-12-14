@@ -394,7 +394,7 @@ const SAID_MOST: usize = 400;
 
 /// The gateway's own sentence of an answer: its `error.message` where it answers in the shape it serves errors
 /// in, that sentence where its `error` is one outright, else its answer entire, and none where it said nothing.
-fn gateway_sentence(body: &str) -> Option<String> {
+pub(super) fn gateway_sentence(body: &str) -> Option<String> {
   let read: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
   let said = match read.get("error") {
     Some(serde_json::Value::String(sentence)) => sentence.clone(),

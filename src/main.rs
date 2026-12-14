@@ -147,7 +147,8 @@ async fn stopped() {
 async fn serve(config: &Config) -> Result<(), String> {
   let store = Store::lazy(&config.database)?
     .by(config.rules.clone())
-    .embedding(config.embedding.clone());
+    .embedding(config.embedding.clone())
+    .reranking(config.reranker.clone());
   store.migrate().await.map_err(|why| format!("the migrations: {why}"))?;
   // The vectors of the current model read in, then the embedder standing: it first fills every live row lacking
   // one (docs/design.md, 「Vectors」).

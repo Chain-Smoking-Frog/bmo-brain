@@ -1085,6 +1085,18 @@ export interface components {
             ready: boolean;
             /** @description Why it is not ready, or null. */
             reason: string | null;
+            /**
+             * @description The reranker and what the recalls came to.
+             * @default {
+             *       "address": null,
+             *       "keyFile": null,
+             *       "lastError": null,
+             *       "model": null,
+             *       "rerankedAsks": 0,
+             *       "unrerankedAsks": 0
+             *     }
+             */
+            reranker: components["schemas"]["RerankerHealth"];
             /** @description The numbers the brain reads by. */
             rules: components["schemas"]["Rules"];
             /**
@@ -1722,6 +1734,28 @@ export interface components {
         Rendered: {
             text: string;
         };
+        /**
+         * @description The reranker that ranks a recall's searched part again, and what the recalls since the service started came
+         *     to.
+         */
+        RerankerHealth: {
+            /** @description The gateway's address; null where the configuration names no reranker. */
+            address: string | null;
+            keyFile: string | null;
+            /** @description Why the last ask of the reranker failed, or null. */
+            lastError: string | null;
+            model: string | null;
+            /**
+             * Format: int64
+             * @description The recalls whose searched rows the reranker ranked.
+             */
+            rerankedAsks: number;
+            /**
+             * Format: int64
+             * @description The recalls whose searched rows stood by the threshold alone.
+             */
+            unrerankedAsks: number;
+        };
         /** @description A closed lineage restored: a new active version written after its newest, closed one. */
         Restoration: {
             actorName: string;
@@ -1876,6 +1910,18 @@ export interface components {
              * @default 30
              */
             previous_value_days: number;
+            /**
+             * Format: int64
+             * @description The most rows past the threshold, the first of their order, the reranker is given.
+             * @default 40
+             */
+            rerank_candidates: number;
+            /**
+             * Format: double
+             * @description The least drop between two neighbouring scores of the reranker at which the searched part is cut.
+             * @default 0.3
+             */
+            rerank_cliff: number;
             /**
              * Format: double
              * @description The rank offset `k` of Reciprocal Rank Fusion.

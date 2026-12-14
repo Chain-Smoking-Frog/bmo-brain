@@ -10,9 +10,11 @@ use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope, given, subject_id};
 use super::misses::Asked;
+use super::rerank::before_cliff;
 use super::rules::{Rules, tokens};
 use super::sheets::sheet_rows;
 use super::spread::{Node, Walk};
+use super::vectors::row_text;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, overlap, row_stems, stems, widened};
 use super::{Fault, Held, Store, now, publish};
@@ -214,6 +216,8 @@ struct Weighed {
   vector: Option<f64>,
   /// Its ACT-R activation, where the turn's walk reaches it.
   activation: Option<f64>,
+  /// The reranker's score of it against the turn's words, where it was ranked again.
+  rerank: Option<f64>,
 }
 
 /// The order of the searched part: activation, highest first, a row the walk does not reach last; then
@@ -281,6 +285,7 @@ impl Store {
       reached,
       vector: None,
       activation: None,
+      rerank: None,
     }
   }
 
@@ -386,6 +391,29 @@ impl Store {
       weighed.activation = activations.get(&weighed.memory.id).copied();
     }
     Ok(())
+  }
+
+  /// The first `rerank_candidates` of these rows, in their order, ordered again by the reranker's scores against
+  /// the turn's words and cut before the largest drop between two neighbours of at least `rerank_cliff`; every row
+  /// as it stood where the reranker gave no scores.
+  async fn rerank(&self, words: &str, standing: &mut Vec<Weighed>) {
+    let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
+    let documents: Vec<String> = standing
+      .iter()
+      .take(most)
+      .map(|weighed| row_text(&weighed.memory.text, weighed.memory.recall_condition.as_deref()))
+      .collect();
+    let Some(scores) = self.reranker.scores(words, &documents).await else {
+      return;
+    };
+    standing.truncate(scores.len());
+    for (weighed, score) in standing.iter_mut().zip(scores) {
+      weighed.rerank = Some(score);
+    }
+    let by = |weighed: &Weighed| weighed.rerank.unwrap_or(f64::NEG_INFINITY);
+    standing.sort_by(|a, b| by(b).total_cmp(&by(a)));
+    let ranked: Vec<f64> = standing.iter().map(by).collect();
+    standing.truncate(before_cliff(&ranked, self.rules.rerank_cliff));
   }
 
   /// The live rows owed to the items among these subjects, outside the core.
@@ -569,6 +597,16 @@ impl Store {
     must.sort_by(active_before);
     standing.sort_by(active_before);
 
+    // The reranker is waited for with nothing of the database held: what the recall has written so far, the rows
+    // it released among it, is committed first.
+    if !standing.is_empty() && self.reranker.asks(&ask.words) {
+      self.commit(tx).await?;
+      self.rerank(&ask.words, &mut standing).await;
+      tx = self.begin().await?;
+    } else if !standing.is_empty() {
+      self.reranker.passed();
+    }
+
     // The marks: what this session was handed before, in these versions.
     let marked: BTreeSet<i64> = match &ask.session_key {
       Some(session) => {
@@ -584,7 +622,8 @@ impl Store {
     };
 
     // The block: the core first, then what is owed to a named item, then the rest of the searched part by
-    // Maximal Marginal Relevance over their order, under the budget.
+    // Maximal Marginal Relevance over their order, under the budget, a row's relevance there being the reranker's
+    // score where it was ranked again and its activation where not.
     let mut lines: Vec<String> = Vec::new();
     let mut chosen: Vec<RecallChoice> = Vec::new();
     let mut spent = 0;
@@ -611,16 +650,17 @@ impl Store {
       chosen.push(choice(&weighed, RecallPart::Searched, true, is_marked, cost));
       chosen_stems.push(weighed.stems);
     }
-    let (least, most) = span(standing.iter().filter_map(|weighed| weighed.activation));
-    let rescaled = |activation: Option<f64>| match activation {
-      Some(activation) if most > least => (activation - least) / (most - least),
+    let relevance = |weighed: &Weighed| weighed.rerank.or(weighed.activation);
+    let (least, most) = span(standing.iter().filter_map(relevance));
+    let rescaled = |value: Option<f64>| match value {
+      Some(value) if most > least => (value - least) / (most - least),
       _ => 1.0,
     };
     let lambda = self.rules.mmr_lambda;
     while !standing.is_empty() {
       let marginal = |weighed: &Weighed| {
         let likest = chosen_stems.iter().map(|stems| overlap(&weighed.stems, stems)).fold(0.0, f64::max);
-        lambda * rescaled(weighed.activation) - (1.0 - lambda) * likest
+        lambda * rescaled(relevance(weighed)) - (1.0 - lambda) * likest
       };
       // The first of the order with the greatest marginal value: the order breaks every tie.
       let mut next = 0;
@@ -809,7 +849,7 @@ fn choice(weighed: &Weighed, part: RecallPart, must: bool, marked: bool, token_c
     score: weighed.relevance,
     vector_similarity: weighed.vector,
     activation: weighed.activation,
-    rerank_score: None,
+    rerank_score: weighed.rerank,
     must,
     marked,
     token_count,

@@ -44,6 +44,15 @@ what = "The name an embedding model of 1024-dimension vectors is registered unde
 file = "install/inputs/brain.embedding-model"
 default = "embedding"
 
+# The name the reranker recall's searched part is ranked again by is registered under in the LLM gateway. Where
+# the gateway holds no such registration, recall is cut by activation alone: the brain says so once in its
+# journal and counts it in its health answer, and needs no restart once the model is registered.
+[[input]]
+name = "brain.reranker-model"
+what = "The name a reranking model is registered under in agency's LLM gateway, as the gateway's model list shows it; leave the default where none is registered yet."
+file = "install/inputs/brain.reranker-model"
+default = "reranker"
+
 # The name the chat model the base's candidates are judged by is registered under in the LLM gateway
 # (docs/boundary-api.md, 「Raising candidates」); only the administrator's command asks it.
 [[input]]
@@ -75,6 +84,12 @@ address = "http://127.0.0.1:{{port.agency.gateway}}"
 key_file = "{{data_root}}/env/llm-gateway.key"
 keyed = true
 model = "{{input.brain.embedding-model}}"
+
+[reranker]
+address = "http://127.0.0.1:{{port.agency.gateway}}"
+key_file = "{{data_root}}/env/llm-gateway.key"
+keyed = true
+model = "{{input.brain.reranker-model}}"
 
 [classifier]
 address = "http://127.0.0.1:{{port.agency.gateway}}"

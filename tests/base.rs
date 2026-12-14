@@ -212,6 +212,7 @@ fn a_keyed_gateway_setting_reads_the_brain_s_key_from_the_data_root() {
   let written = format!(
     "listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndatabase = \"d\"\ndata_root = {root:?}\n\
      [embedding]\naddress = \"http://127.0.0.1:1\"\nkey_file = \"k\"\n\
+     [reranker]\naddress = \"http://127.0.0.1:1\"\nkey_file = \"k\"\nkeyed = true\n\
      [classifier]\naddress = \"http://127.0.0.1:1\"\nkey_file = \"k\"\nmodel = \"m\"\nkeyed = true\n"
   );
   std::fs::write(&file, written).unwrap();
@@ -219,6 +220,7 @@ fn a_keyed_gateway_setting_reads_the_brain_s_key_from_the_data_root() {
   let config = bmo_brain::config::Config::read(&file).unwrap();
 
   assert_eq!(config.classifier.unwrap().unit_key.as_deref(), Some("key-brain"));
+  assert_eq!(config.reranker.unwrap().unit_key.as_deref(), Some("key-brain"));
   assert_eq!(config.embedding.unwrap().unit_key, None, "a setting not keyed holds no key");
   std::fs::remove_dir_all(root).unwrap();
 }

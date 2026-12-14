@@ -23,6 +23,9 @@ pub struct Config {
   /// The embedding model the brain searches by meaning with; none where it searches by words alone.
   #[serde(default)]
   pub embedding: Option<crate::store::vectors::EmbeddingConfig>,
+  /// The reranker recall's searched part is ranked again by; none where the threshold alone cuts it.
+  #[serde(default)]
+  pub reranker: Option<crate::store::rerank::RerankerConfig>,
   /// The chat model the candidates of the base are judged by; none where nothing is judged.
   #[serde(default)]
   pub classifier: Option<crate::base::ClassifierConfig>,
@@ -69,6 +72,10 @@ impl Config {
       embedding.unit_key = key.clone().filter(|_| takes_key(embedding.keyed, &embedding.key_file));
     }
 
+    if let Some(reranker) = &mut config.reranker {
+      reranker.unit_key = key.clone().filter(|_| takes_key(reranker.keyed, &reranker.key_file));
+    }
+
     if let Some(classifier) = &mut config.classifier {
       classifier.unit_key = key.filter(|_| takes_key(classifier.keyed, &classifier.key_file));
     }
@@ -78,6 +85,13 @@ impl Config {
     if !(rules.ppr_restart > 0.0 && rules.ppr_restart <= 1.0 && rules.ppr_epsilon > 0.0) {
       return Err(format!(
         "{}: rules.ppr_restart is above 0 and at most 1, and rules.ppr_epsilon above 0.",
+        path.display()
+      ));
+    }
+
+    if !(rules.rerank_candidates >= 1 && rules.rerank_cliff > 0.0) {
+      return Err(format!(
+        "{}: rules.rerank_candidates is at least 1, and rules.rerank_cliff above 0.",
         path.display()
       ));
     }

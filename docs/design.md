@@ -348,11 +348,11 @@ an old rumor nobody uses loses more of it.
   type fades.
 - **The numbers are settings,** with placeholders until the owner's own conversation logs have fitted them:
   the importance threshold of consolidation, recall's length weighting (BM25's standard k1 and b), its walk's
-  restart and bar, its activation's decay and threshold and its selection's balance, the core's cap of facts
-  per speaker, the share of a condition's words a turn holds before the condition matches, the token budget, the
-  most use moments a row keeps, consolidation's tag importance and its window, the span of one session, a
-  rumor's fade and its weight, and the closeness of a duplicate candidate in meaning and in words with the most
-  rows of one subject compared. The brain reads them from its configuration and names each in its health answer.
+  restart and bar, its activation's decay and threshold, its rerank's candidates and cliff, its selection's
+  balance, the core's cap of facts per speaker, the share of a condition's words a turn holds before the
+  condition matches, the token budget, the most use moments a row keeps, consolidation's tag importance and its
+  window, the span of one session, a rumor's fade and its weight, and the closeness of a duplicate candidate in
+  meaning and in words with the most rows of one subject compared. The brain reads them from its configuration and names each in its health answer.
 
 ## Recall
 
@@ -440,6 +440,13 @@ The brain answers a block and a list of what it chose.
   `actr_decay`, and π_i the row's PageRank, so N · π_i is its share of the walk against an average row's; an old
   rumor nobody uses takes its fade besides (「Use」). The searched part holds the rows at `actr_threshold` or
   above, and no count of rows cuts it.
+- **A reranker refines the searched part,** where the configuration names one: the first `rerank_candidates`
+  rows of the order below are scored against the turn's words, each by its text with its recall condition, put
+  in the order of their scores, and cut before the largest drop between two neighbouring scores, where that
+  drop is at least `rerank_cliff`; the rows past the candidates are left out. An owed row and the core are never
+  ranked or cut by it. With no reranker named, no words, or an ask it refuses or does not answer within its
+  wait, the threshold alone stands over every row, and the health answer counts the recalls ranked and those
+  not.
 - **What is owed to a named item always stands.** Every live `followup`, `promise`, `check` and `state` row
   about an `item` subject the turn names is handed out first in the searched part, whatever its activation, the
   budget and the selection say.
@@ -449,16 +456,19 @@ The brain answers a block and a list of what it chose.
   standing where the relevance stands in it. The next row is the candidate that maximises
   λ · R_i − (1 − λ) · max_j Sim(i, j) over the rows already in the block, the core's and the owed among them,
   where Sim is the Jaccard overlap of the two rows' stem sets and λ is `mmr_lambda`; equal values go by the
-  order. R_i is the activation rescaled to 0 to 1 between the least and the greatest of the candidates, for this
-  arithmetic alone, so the two terms stand on one scale; where every candidate's is the same, R_i is one. A line
-  that would carry the block past the budget is passed over, and the selection runs until the candidates are
-  spent, so a near-double of a row in the block comes late and is the first the budget leaves out.
+  order. Where the rows were reranked, the order is the scores' and the reranker's score stands where the
+  activation does. R_i is that value rescaled to 0 to 1 between the least and the greatest of the candidates,
+  for this arithmetic alone, so the two terms stand on one scale; where every candidate's is the same, R_i is
+  one. A line that would carry the block past the budget is passed over, and the selection runs until the
+  candidates are spent, so a near-double of a row in the block comes late and is the first the budget leaves
+  out.
 - **A release condition that comes true ends the memory.** Where the turn's words hold a row's
   `releaseCondition`, at least the share of its words the rules name, that situation has come true: the row is
-  not handed out, and recall moves it to `invalidated` with the moment and the condition as its reason, in the
-  same transaction as the rest of the recall, whether or not the row would have been carried. The answer names
-  each row it released. A held row is never among them: only its holder's withdrawal ends it, and a turn that
-  says its release condition is handed the row all the same (「What a holder leaves」).
+  not handed out, and recall moves it to `invalidated` with the moment and the condition as its reason, whether
+  or not the row would have been carried, committed with the rest of the recall or, where a reranker is asked,
+  before it is, so nothing of the database is held while it answers. The answer names each row it released. A
+  held row is never among them: only its holder's withdrawal ends it, and a turn that says its release
+  condition is handed the row all the same (「What a holder leaves」).
 - **Only live rows, with their span.** A row goes out with the dates it holds for, since its `validFrom` and,
   where it has one, until its `validTo`; a row whose predecessor was superseded lately goes out with one line
   saying what the previous value was and until when, or that the previous value was retracted.

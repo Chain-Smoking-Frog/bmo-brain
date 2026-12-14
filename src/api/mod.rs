@@ -277,6 +277,7 @@ async fn health(State(brain): State<Brain>) -> Json<Health> {
     rules: brain.store.rules.clone(),
     searches,
     embedding,
+    reranker: brain.store.reranker.health(),
   })
 }
 

@@ -15,6 +15,7 @@ pub mod misses;
 pub mod orgs;
 pub mod people;
 pub mod recall;
+pub mod rerank;
 pub mod rooms;
 pub mod rules;
 pub mod sheets;
@@ -84,6 +85,7 @@ pub struct Store {
   pub pool: PgPool,
   pub rules: Rules,
   pub vectors: std::sync::Arc<vectors::Vectors>,
+  pub reranker: std::sync::Arc<rerank::Reranker>,
   moved: watch::Sender<u64>,
 }
 
@@ -101,6 +103,7 @@ impl Store {
       pool,
       rules: Rules::default(),
       vectors: std::sync::Arc::new(vectors::Vectors::new(None)),
+      reranker: std::sync::Arc::new(rerank::Reranker::new(None)),
       moved: watch::Sender::new(0),
     }
   }
@@ -108,6 +111,12 @@ impl Store {
   /// The same store searching by meaning with the embedding model named, or by words alone where none is.
   pub fn embedding(mut self, config: Option<vectors::EmbeddingConfig>) -> Self {
     self.vectors = std::sync::Arc::new(vectors::Vectors::new(config));
+    self
+  }
+
+  /// The same store ranking a recall's searched part again by the reranker named, or by no reranker.
+  pub fn reranking(mut self, config: Option<rerank::RerankerConfig>) -> Self {
+    self.reranker = std::sync::Arc::new(rerank::Reranker::new(config));
     self
   }
 

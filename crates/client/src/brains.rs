@@ -1125,6 +1125,10 @@ pub struct Rules {
   pub actr_decay: f64,
   /// The activation a row of the searched part has at least.
   pub actr_threshold: f64,
+  /// The most rows past the threshold, the first of their order, the reranker is given.
+  pub rerank_candidates: i64,
+  /// The least drop between two neighbouring scores of the reranker at which the searched part is cut.
+  pub rerank_cliff: f64,
   /// The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.
   pub mmr_lambda: f64,
   /// The most facts of one speaker's sheet the core of a block carries; the rest reach a turn only through
@@ -1168,6 +1172,8 @@ impl Default for Rules {
       ppr_epsilon: 1e-4,
       actr_decay: 0.5,
       actr_threshold: 0.0,
+      rerank_candidates: 40,
+      rerank_cliff: 0.3,
       mmr_lambda: 0.7,
       core_fact_cap: 8,
       hit_times_kept: 64,

@@ -2,14 +2,17 @@
 //! a port of its own, with a client that reaches it.
 
 mod account;
+mod reranker;
 mod scratch;
 
 pub use account::Account;
+pub use reranker::Reranking;
 
 use bmo_brain::api::console::Console;
 use bmo_brain::api::{Brain, Stopping, router};
 use bmo_brain::store::Store;
-use bmo_brain_client::BrainClient;
+use bmo_brain::store::rerank::RerankerConfig;
+use bmo_brain_client::{BrainClient, Rules};
 use scratch::Scratch;
 use sqlx::PgConnection;
 use sqlx::postgres::PgPoolOptions;
@@ -34,23 +37,29 @@ pub struct Served {
 
 impl Served {
   pub async fn new() -> Served {
-    Self::serving(None, vec![], None, None).await
+    Self::serving(None, vec![], None, None, None).await
+  }
+
+  /// The service reading by these rules and reranking recall by the reranker named.
+  pub async fn reranking(config: RerankerConfig, rules: Rules) -> Served {
+    Self::serving(None, vec![], None, None, Some((config, rules))).await
   }
 
   /// The service searching by meaning with the embedding model named, its vectors read in and no embedder
   /// standing; a test stands one or fills the backlog itself.
   pub async fn embedding(config: bmo_brain::store::vectors::EmbeddingConfig) -> Served {
-    Self::serving(None, vec![], Some(config), None).await
+    Self::serving(None, vec![], Some(config), None, None).await
   }
 
   /// The service serving the console bundle built into this folder, where it holds one.
   pub async fn with_bundle(folder: &std::path::Path) -> Served {
-    Self::serving(Some(folder), vec![], None, None).await
+    Self::serving(Some(folder), vec![], None, None, None).await
   }
 
   /// The service serving the console bundle built into this folder, its screen calling the services named.
   pub async fn with_bundle_calling(folder: &std::path::Path, calls: &[&str]) -> Served {
-    Self::serving(Some(folder), calls.iter().map(|call| (*call).to_owned()).collect(), None, None).await
+    Self::serving(Some(folder), calls.iter().map(|call| (*call).to_owned()).collect(), None, None, None)
+      .await
   }
 
   /// The service judging the keys it is handed by the account service at this address.
@@ -60,7 +69,7 @@ impl Served {
       token: "the-account-token".to_owned(),
       key: None,
     };
-    Self::serving(None, vec![], None, Some(bmo_brain::chain::Keys::over(&service))).await
+    Self::serving(None, vec![], None, Some(bmo_brain::chain::Keys::over(&service)), None).await
   }
 
   async fn serving(
@@ -68,10 +77,14 @@ impl Served {
     calls: Vec<String>,
     embedding: Option<bmo_brain::store::vectors::EmbeddingConfig>,
     keys: Option<bmo_brain::chain::Keys>,
+    reranker: Option<(RerankerConfig, Rules)>,
   ) -> Served {
     let scratch = Scratch::copy().await;
     let pool = PgPoolOptions::new().max_connections(8).connect_with(scratch.options()).await.unwrap();
-    let store = Store::over(pool).embedding(embedding);
+    let mut store = Store::over(pool).embedding(embedding);
+    if let Some((config, rules)) = reranker {
+      store = store.reranking(Some(config)).by(rules);
+    }
     store.load_vectors().await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
