@@ -73,6 +73,9 @@ the person's other id, and it is still them. Never write their other account as 
 - A promise, a check you owe, a follow-up and a state of work under way are types `promise`, `check`, `followup`,
   `state`, about the room and the person. First list the open ones of that type about the person, with no words:
   it may exist, or be what you just learned closes.
+- Work owed after an item's job ends is a `followup` linked to the item: subject
+  `{"type": "item", "key": "<number>"}`. The supervisor who ordered the item is handed it as the job ends, the
+  item closes and its change goes live, until it is moved `done`.
 - `bmo/brain_move` closes or approves one: `memory_id` and `status` (required; `done`, `invalidated`, or `active`
   for a `pending` one), `at` (epoch milliseconds; default: now). It answers `id`, `status`, `validTo`.
 - A promise about how you will act from now on is made only by a run that writes it down in that run: a way of
