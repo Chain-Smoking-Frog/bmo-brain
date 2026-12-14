@@ -13,7 +13,7 @@ use super::sheets::sheet_rows;
 use super::spread::Spreading;
 use super::vectors::fuse;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
-use super::words::{index_words, overlap, stems, widened};
+use super::words::{index_words, overlap, row_stems, stems, widened};
 use super::{Fault, Held, Store, now, publish};
 
 /// The types the searched part never offers: the persona goes into a prompt by its own route, and an episode
@@ -230,7 +230,7 @@ impl Store {
   /// condition.
   fn weigh(&self, memory: Memory, cues: &Cues, asked: &BTreeSet<String>) -> Weighed {
     let rules = &self.rules;
-    let stems = stems(&memory.text);
+    let stems = row_stems(&memory.text, memory.recall_condition.as_deref());
     let said = memory
       .recall_condition
       .as_deref()

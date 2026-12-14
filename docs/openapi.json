@@ -1073,6 +1073,14 @@
           "actorName": {
             "type": "string"
           },
+          "concepts": {
+            "default": [],
+            "description": "What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none\nkeeps those its row carried.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "confirms": {
             "default": [],
             "description": "Live memories this merely repeats: confirmed, and nothing written where nothing else is judged.",
@@ -1214,6 +1222,7 @@
           "confirms",
           "replaces",
           "grounds",
+          "concepts",
           "actorName",
           "labels"
         ],
@@ -8458,6 +8467,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "concepts": {
+            "default": [],
+            "description": "What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none\nkeeps those its row carried.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "confirms": {
             "default": [],
             "description": "Live memories this merely repeats: confirmed, and nothing written where nothing else is judged.",
@@ -8600,6 +8617,7 @@
           "confirms",
           "replaces",
           "grounds",
+          "concepts",
           "actorName",
           "labels"
         ],

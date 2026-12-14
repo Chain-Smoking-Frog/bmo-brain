@@ -51,7 +51,7 @@ capabilities = ["room.chat"]
 unbounded = true
 
 [entry.bundle."brain.lessons"]
-shown = ["type", "text", "subjects", "importance", "source", "confirms", "strengthens", "replaces", "key", "recallCondition", "releaseCondition"]
+shown = ["type", "text", "subjects", "importance", "source", "confirms", "strengthens", "replaces", "concepts", "key", "recallCondition", "releaseCondition"]
 
 [[entry]]
 namespace = "bmo"

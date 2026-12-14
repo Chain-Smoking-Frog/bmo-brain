@@ -265,11 +265,12 @@ pub(crate) async fn publish_changed(conn: &mut PgConnection, ids: &[i64]) -> Hel
   Ok(())
 }
 
-/// The subject the type and key name, made where it does not stand yet.
+/// The subject the type and key name, made with this description where it does not stand yet.
 pub(crate) async fn subject_found_or_made(
   conn: &mut PgConnection,
   brain_id: i64,
   named: &SubjectKey,
+  description: &str,
   at: i64,
 ) -> Held<(bool, Subject)> {
   given("type", &named.kind)?;
@@ -278,12 +279,13 @@ pub(crate) async fn subject_found_or_made(
     return Ok((false, subjects_of(conn, brain_id, &[id]).await?.remove(0)));
   }
   let row: SubjectRow = sqlx::query_as(&format!(
-    "INSERT INTO subjects (brain_id, type, key, description, created_at) VALUES ($1, $2, $3, '', $4) \
+    "INSERT INTO subjects (brain_id, type, key, description, created_at) VALUES ($1, $2, $3, $4, $5) \
        RETURNING {SUBJECT_COLUMNS}"
   ))
   .bind(brain_id)
   .bind(&named.kind)
   .bind(&named.key)
+  .bind(description)
   .bind(at)
   .fetch_one(&mut *conn)
   .await?;
@@ -527,7 +529,7 @@ impl Store {
       kind: body.kind.clone(),
       key: body.key.clone(),
     };
-    let (new, mut subject) = subject_found_or_made(&mut tx, brain_id, &named, now()).await?;
+    let (new, mut subject) = subject_found_or_made(&mut tx, brain_id, &named, "", now()).await?;
     if !body.description.is_empty() && subject.description != body.description {
       sqlx::query("UPDATE subjects SET description = $2 WHERE id = $1")
         .bind(subject.id)

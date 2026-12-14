@@ -1224,6 +1224,10 @@ pub struct Learning {
   /// The episodes this rests on, linked as subjects of type `episode`.
   #[serde(default)]
   pub grounds: Vec<i64>,
+  /// What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none
+  /// keeps those its row carried.
+  #[serde(default)]
+  pub concepts: Vec<String>,
   /// When it began holding; now where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub valid_from: Option<i64>,

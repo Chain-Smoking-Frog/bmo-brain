@@ -82,6 +82,13 @@
       },
       "description": "Ids of the episodes this rests on."
     },
+    "concepts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What it is about, a short English phrase each, such as \"live check\"; memories naming the same concept are linked through it."
+    },
     "key": {
       "type": [
         "string",

@@ -86,6 +86,9 @@ place. It has no fixed shape.
 - **A memory's grounds are subjects too.** What a memory rests on, the episode it came from, the document it
   was read in, the person who said it, is linked as a subject like anything else it is about. No column for
   evidence and no link table apart from the subject links exists.
+- **A concept is a subject** of type `concept`: a phrase naming what a memory is about. Its key is the
+  phrase's stems (「Recall」), sorted and joined by `-`, so phrases that differ only in a word's form or order
+  are one concept, and its description is the phrase that made it.
 - **Subjects carry no versions.** What changes about a subject is a memory about it.
 
 ### Layers
@@ -237,8 +240,9 @@ the brain's tools. It writes in two moments.
   message it was read in, or the date the speaker names), linked to the person, and linked to a room only
   where it holds in that room alone. Where the writer knows when the memory is needed and what ends it, it says
   so in the same call, as the situations `recallCondition` and `releaseCondition` (「Recall」); both may stand
-  empty, and what a memory knows is unchanged by them. Nothing gathers a person's facts into a row of its own;
-  their sheet is rendered from these rows (「A person is a subject」).
+  empty, and what a memory knows is unchanged by them. The same call names its concepts (「Subjects」); a
+  strengthening that names none keeps those its row carried. Nothing gathers a person's facts into a row of
+  its own; their sheet is rendered from these rows (「A person is a subject」).
 - **A memory is written in English,** whatever language the room speaks; a short quotation in the original
   words stands only where the exact wording matters.
 - **Who writes is recorded** on the version as `actorName`: the agent's session, the tool it used, or the
@@ -375,9 +379,9 @@ a block and a list of what it chose.
   so a turn is told what a live holder stands for whatever it says. The budget is no exception for these
   either: a line that would carry the block past it is left out like any other.
 - **Cues.** A turn's cues are the subjects it names that stand in the brain, its room and its speakers, and
-  its words: lowercased, English stop words left out, each reduced to its Snowball stem. A memory's words are
-  indexed the same way, so a turn's word reaches every memory holding a word of the same stem, and a stop word
-  reaches none.
+  its words: lowercased, English stop words left out, each reduced to its Snowball stem. A memory's words,
+  those of its text and of its recall condition, are indexed the same way, so a turn's word reaches every
+  memory holding a word of the same stem, and a stop word reaches none. A memory's stems below are these.
 - **The searched part's candidates** are the live rows a cue reaches, about a subject the turn names or
   holding one of its stems, and the rows whose recall condition the turn says. Nothing drops a candidate for
   its age or its disuse: where more rows match than the cap reads, the rows whose condition the turn may say
@@ -407,7 +411,8 @@ a block and a list of what it chose.
 - **A situation is words.** A memory's `recallCondition` says when it is needed, and a turn says it where the
   turn's words hold at least the share of the condition's words the rules name: that row is a candidate though
   neither its own words nor its subjects name it, and its relevance is the most a cue set gives, ln N, as
-  though every cue were linked to that row alone.
+  though every cue were linked to that row alone. Below that share, a word of the condition reaches the row as
+  any of its words does.
 - **Rows near in meaning join the candidates** (「Vectors」): the turn's words are embedded once, and the
   `vector_candidates` live rows of the searched types nearest to them by cosine are a second ranked list beside
   the rows ranked by relevance. The two lists are fused by Reciprocal Rank Fusion (Cormack, Clarke and

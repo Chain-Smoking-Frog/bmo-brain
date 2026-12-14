@@ -282,3 +282,22 @@ async fn maximal_marginal_relevance_puts_a_near_double_behind_a_row_unlike_the_o
   let tight = client.recall(brain, &ask(&[], words, Some(room))).await.unwrap();
   assert_eq!(searched(&tight), [first.id, unlike.id], "{:?}", tight.chosen);
 }
+
+#[tokio::test]
+async fn a_word_of_a_recall_condition_reaches_its_row_below_the_condition_share() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let row = client
+    .memory_add(
+      brain,
+      &NewMemory {
+        recall_condition: Some("deploying the orchard service after midnight".to_owned()),
+        ..memory("Ring the night keeper first.", 5, &[])
+      },
+    )
+    .await
+    .unwrap();
+  let recall = client.recall(brain, &ask(&[], "the orchard", None)).await.unwrap();
+  assert_eq!(searched(&recall), [row.id], "{:?}", recall.chosen);
+}

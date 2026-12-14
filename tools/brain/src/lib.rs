@@ -391,6 +391,14 @@ fn integers(arguments: &Value, name: &str) -> Vec<i64> {
     .unwrap_or_default()
 }
 
+fn strings(arguments: &Value, name: &str) -> Vec<String> {
+  arguments
+    .get(name)
+    .and_then(Value::as_array)
+    .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+    .unwrap_or_default()
+}
+
 fn subjects(arguments: &Value, name: &str) -> Vec<SubjectKey> {
   arguments
     .get(name)
@@ -531,6 +539,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             strengthens: integer(arguments, "strengthens"),
             replaces: integers(arguments, "replaces"),
             grounds: integers(arguments, "grounds"),
+            concepts: strings(arguments, "concepts"),
             valid_from,
             recall_condition: string(arguments, "recallCondition"),
             release_condition: string(arguments, "releaseCondition"),

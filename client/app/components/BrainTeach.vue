@@ -196,6 +196,7 @@ async function teach(): Promise<void> {
         strengthens: ids("strengthens")[0] ?? null,
         replaces: ids("contradicts"),
         grounds: [],
+        concepts: [],
         labels: {}
       });
 

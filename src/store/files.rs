@@ -342,7 +342,7 @@ impl Store {
         people.push(file_id);
       }
       let named = SubjectKey { kind, key };
-      let (new, subject) = subject_found_or_made(&mut tx, brain_id, &named, at).await?;
+      let (new, subject) = subject_found_or_made(&mut tx, brain_id, &named, "", at).await?;
       if new {
         injected.subjects_added += 1;
         if !description.is_empty() {

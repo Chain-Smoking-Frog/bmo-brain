@@ -1283,7 +1283,7 @@ pub(crate) async fn resolve_subjects(
   let mut all: Vec<i64> =
     subjects_of(conn, brain_id, ids).await?.into_iter().map(|subject| subject.id).collect();
   for key in keys {
-    let (_, subject) = subject_found_or_made(conn, brain_id, key, at).await?;
+    let (_, subject) = subject_found_or_made(conn, brain_id, key, "", at).await?;
     all.push(subject.id);
   }
   all.sort_unstable();

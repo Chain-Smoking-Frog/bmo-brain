@@ -9,14 +9,14 @@ use std::collections::BTreeSet;
 
 use sqlx::PgConnection;
 
-use super::brains::{brain_of, given, subject_id};
+use super::brains::{brain_of, description, given, subject_found_or_made, subject_id};
 use super::misses::Asked;
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::recall::{Cues, cue_order};
 use super::sheets::written_type;
 use super::vectors::fuse;
 use super::versions::{HELD_AT, MEMORY_COLUMNS, MemoryRow};
-use super::words::{index_words, stems, widened};
+use super::words::{index_words, row_stems, stems, widened};
 use super::{Fault, Held, Store, now};
 
 /// How many likes the judgement reads where the ask names no limit, and at most.
@@ -36,6 +36,29 @@ async fn standing_subjects(conn: &mut PgConnection, brain_id: i64, named: &[Subj
     ids.extend(subject_id(conn, brain_id, subject).await?);
   }
   Ok(ids)
+}
+
+/// The `concept` subject of a phrase, made where none stands: keyed by the phrase's stems, so phrases that
+/// differ by a word's form or order share one, and described by the phrase that made it.
+async fn concept_subject(
+  conn: &mut PgConnection,
+  brain_id: i64,
+  phrase: &str,
+  at: i64,
+) -> Held<SubjectKey> {
+  description(phrase)?;
+  let key = stems(phrase).into_iter().collect::<Vec<_>>().join("-");
+  if key.is_empty() {
+    return Err(Fault::BadRequest(format!(
+      "concepts names {phrase:?}, which holds no word to key it by."
+    )));
+  }
+  let named = SubjectKey {
+    kind: "concept".to_owned(),
+    key,
+  };
+  subject_found_or_made(conn, brain_id, &named, phrase, at).await?;
+  Ok(named)
 }
 
 impl Store {
@@ -160,7 +183,7 @@ impl Store {
     let mut scored: Vec<(f64, Memory)> = members
       .into_iter()
       .filter_map(|memory| {
-        let mine = stems(&memory.text);
+        let mine = row_stems(&memory.text, memory.recall_condition.as_deref());
         let subjects: Vec<i64> = memory.subjects.iter().map(|subject| subject.id).collect();
         cues
           .reaches(&subjects, &mine)
@@ -225,6 +248,10 @@ impl Store {
         key: ground.to_string(),
       });
     }
+    let mut concepts = Vec::new();
+    for phrase in &body.concepts {
+      concepts.push(concept_subject(&mut tx, brain_id, phrase.trim(), at).await?);
+    }
     let kind = if proposal || (heard && body.kind == "fact") {
       PROPOSAL.to_owned()
     } else {
@@ -263,6 +290,21 @@ impl Store {
     }
 
     if let Some(id) = body.strengthens.filter(|_| behind.is_none()) {
+      // The version keeps the row's concepts where the learning names none, and its other subjects likewise.
+      let carried: Vec<(i64, bool)> = sqlx::query_as(
+        "SELECT s.id, s.type = 'concept' FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
+         WHERE ms.memory_id = $1 AND s.brain_id = $2",
+      )
+      .bind(id)
+      .bind(brain_id)
+      .fetch_all(&mut *tx)
+      .await?;
+      let kept = carried
+        .into_iter()
+        .filter(|(_, concept)| if *concept { concepts.is_empty() } else { subjects.is_empty() })
+        .map(|(subject, _)| subject)
+        .collect();
+      subjects.extend(concepts);
       let memory = self
         .version_in(
           &mut tx,
@@ -273,8 +315,8 @@ impl Store {
             kind: Some(kind),
             layer_id: body.layer_id.map(Some),
             position: None,
-            subject_ids: None,
-            subjects: if subjects.is_empty() { None } else { Some(subjects) },
+            subject_ids: Some(kept),
+            subjects: Some(subjects),
             importance: body.importance,
             valid_from: body.valid_from,
             recall_condition: body.recall_condition.clone().map(Some),
@@ -320,6 +362,7 @@ impl Store {
         }
       }
     }
+    subjects.extend(concepts);
     let memory = self
       .write_in(
         &mut tx,

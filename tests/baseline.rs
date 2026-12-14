@@ -1,6 +1,7 @@
 //! The schema's starting point (docs/design.md, 「The schema」): a blank database gets the baseline whole, an
 //! install holding the last record before 1.0.0 is taken as it stands, one holding part of it is refused, and the
-//! migrations after the baseline change no row beyond the imported closing labels, and end with `subject keys`.
+//! migrations after the baseline change no row beyond the imported closing labels and the word index of the
+//! rows carrying a recall condition, and end with `condition words`.
 
 use crate::support::Bare;
 
@@ -10,12 +11,13 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 5] = [
+const MIGRATED: [(i64, &str); 6] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
   (4, "holder reach"),
   (5, "subject keys"),
+  (6, "condition words"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -192,13 +194,14 @@ async fn an_install_short_of_the_last_release_before_the_baseline_is_refused() {
 
 // Every column of every memory, the labels apart, and the labels, ordered by id.
 async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>) {
-  // The row as it stood before the migration, its labels aside and the holder's key aside: the key is the
-  // column a later migration gives every row, and it stands null on every row written before a holder came.
-  let rest: Vec<String> =
-    sqlx::query_scalar("SELECT (to_jsonb(m) - 'labels' - 'held_by')::text FROM memories m ORDER BY id")
-      .fetch_all(&mut *db)
-      .await
-      .unwrap();
+  // The row as it stood before the migration, its labels, its word index and the holder's key aside: the key is
+  // the column a later migration gives every row, and it stands null on every row written before a holder came.
+  let rest: Vec<String> = sqlx::query_scalar(
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words')::text FROM memories m ORDER BY id",
+  )
+  .fetch_all(&mut *db)
+  .await
+  .unwrap();
   let labels: Vec<serde_json::Value> = sqlx::query_scalar("SELECT labels FROM memories ORDER BY id")
     .fetch_all(&mut *db)
     .await
@@ -248,12 +251,25 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
     .await
     .unwrap();
   }
+  // Every row indexed, and one of them carrying a condition its index was made without.
+  sqlx::query(
+    "UPDATE memories SET words = '{check}', \
+     recall_condition = CASE WHEN status = 'active' THEN 'the gate is open' END",
+  )
+  .execute(&mut db)
+  .await
+  .unwrap();
   let (rest, _) = memories(&mut db).await;
 
   Store::over(bare.pool().await).migrate().await.unwrap();
   assert_eq!(recorded(&mut db).await, migrated());
   let (after, labels) = memories(&mut db).await;
   assert_eq!(after, rest);
+  let indexed: Vec<bool> = sqlx::query_scalar("SELECT words IS NOT NULL FROM memories ORDER BY id")
+    .fetch_all(&mut db)
+    .await
+    .unwrap();
+  assert_eq!(indexed, [true, true, false, true]);
   assert_eq!(
     labels,
     [

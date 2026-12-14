@@ -100,7 +100,7 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
   let learned = called_under(
     &served,
     "brain_learn",
-    json!({ "type": "tip", "text": "The suite of repo-a needs its database up first.", "source": "inferred" }),
+    json!({ "type": "tip", "text": "The suite of repo-a needs its database up first.", "source": "inferred", "concepts": ["test database"] }),
     session.clone(),
   );
 
@@ -117,6 +117,8 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
 
   assert_eq!(in_supervisor.items.len(), 1, "the lesson lands in the supervisor's brain");
   assert!(in_worker.items.is_empty(), "the run's own brain is never written");
+  let subjects = &in_supervisor.items[0].subjects;
+  assert!(subjects.iter().any(|s| s.kind == "concept" && s.key == "databas-test"), "{subjects:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

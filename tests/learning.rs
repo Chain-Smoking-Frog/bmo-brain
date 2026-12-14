@@ -5,8 +5,8 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, Consolidated, Learning, MemoryStatus, NewBrain, NewMemory, RecallAsk, SimilarAsk, Source,
-  SubjectKey, UnconsolidatedQuery,
+  BrainClient, Consolidated, Learning, Memory, MemoryStatus, NewBrain, NewMemory, RecallAsk, SimilarAsk,
+  Source, SubjectKey, UnconsolidatedQuery,
 };
 use support::{Served, labels, refused};
 
@@ -51,6 +51,7 @@ fn learning(kind: &str, text: &str, source: Source) -> Learning {
     strengthens: None,
     replaces: vec![],
     grounds: vec![],
+    concepts: vec![],
     valid_from: None,
     recall_condition: None,
     release_condition: None,
@@ -420,5 +421,54 @@ async fn a_promise_a_check_and_a_followup_carry_the_same_two_situations() {
   assert_eq!(
     (version.recall_condition.as_deref(), version.release_condition.as_deref()),
     (Some("the ladder is needed"), Some("the ladder is back"))
+  );
+}
+
+#[tokio::test]
+async fn phrases_of_the_same_stems_name_one_concept_that_a_fuller_version_keeps() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let about = |text: &str, concepts: &[&str]| Learning {
+    concepts: concepts.iter().map(|concept| (*concept).to_owned()).collect(),
+    ..learning("tip", text, Source::Own)
+  };
+  let concept_of = |written: &Memory| {
+    written
+      .subjects
+      .iter()
+      .filter(|s| s.kind == "concept")
+      .map(|s| (s.id, s.key.clone()))
+      .collect::<Vec<_>>()
+  };
+  let first = client.learn(brain, &about("Ask before closing.", &["Live check"])).await.unwrap();
+  let second = client.learn(brain, &about("Name what waits.", &["live checks"])).await.unwrap();
+  let (first, second) = (first.written.unwrap(), second.written.unwrap());
+  assert_eq!(concept_of(&first), concept_of(&second));
+  assert_eq!(concept_of(&first)[0].1, "check-live");
+  assert_eq!(client.subject(brain, concept_of(&first)[0].0).await.unwrap().description, "Live check");
+
+  let fuller = |id: i64, concepts: &[&str], subjects: Vec<SubjectKey>| Learning {
+    strengthens: Some(id),
+    subjects,
+    ..about("Ask the owner before closing.", concepts)
+  };
+  let kept = client.learn(brain, &fuller(first.id, &[], vec![subject("person", "2")])).await.unwrap();
+  let kept = kept.written.unwrap();
+  assert_eq!(concept_of(&kept), concept_of(&first));
+  assert!(!kept.subjects.iter().any(|s| s.key == "1"), "{:?}", kept.subjects);
+
+  let renamed = client.learn(brain, &fuller(kept.id, &["closing a job"], vec![])).await.unwrap();
+  let renamed = renamed.written.unwrap();
+  assert_eq!(concept_of(&renamed).iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["close-job"]);
+  assert!(
+    renamed.subjects.iter().any(|s| s.kind == "person" && s.key == "2"),
+    "{:?}",
+    renamed.subjects
+  );
+
+  assert_eq!(
+    refused(client.learn(brain, &about("Nothing to key.", &["of the"])).await),
+    (400, "bad-request".to_owned())
   );
 }

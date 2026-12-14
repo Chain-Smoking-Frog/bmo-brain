@@ -49,7 +49,8 @@ the person's other id, and it is still them. Never write their other account as 
 
 - Required: `type`, `text`, `source`. Also `subjects`, `importance` (1 to 10), `confirms`, `strengthens` (one id),
   `replaces`, `grounds` (episode ids), `key` (your id for a row you may rewrite), `room` (default: this turn's
-  room; `""` links none), `validFrom`, `recallCondition`, `releaseCondition`.
+  room; `""` links none), `concepts` (short English phrases naming what it is about), `validFrom`,
+  `recallCondition`, `releaseCondition`.
 - It answers `confirmedCount`, `invalidatedIds`, `versioned`, `written` (`id`, `type`, `status`, `lineageId`;
   null when it only confirms).
 - `source`: `own` for what someone says of themselves, `owner` only for what the owner states or instructs, `told`

@@ -1200,6 +1200,12 @@ export interface components {
         Learning: {
             actorName: string;
             /**
+             * @description What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none
+             *     keeps those its row carried.
+             * @default []
+             */
+            concepts: string[];
+            /**
              * @description Live memories this merely repeats: confirmed, and nothing written where nothing else is judged.
              * @default []
              */
