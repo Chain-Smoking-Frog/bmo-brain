@@ -1299,12 +1299,15 @@ pub struct Learned {
 }
 
 /// Whether a probe's words bring up the row a learning wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Probed {
   pub found: bool,
   /// Its place among the rows the probe's recall chose, from one; null where not found.
   pub rank: Option<i64>,
+  /// Why the probe could not be asked, the row standing as written; absent where it was.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub error: Option<String>,
 }
 
 /// A candidate memory, whose likes the write judgement reads.

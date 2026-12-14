@@ -246,7 +246,8 @@ the brain's tools. It writes in two moments.
 - **A learning is tried as it is written.** It may name its session, for which the row written is marked as
   handed out, and a `probe`, the words a later turn needing the row is expected to say. The brain recalls by
   those words once the row stands, by stems and subjects and no vector, ending, using and counting nothing, and
-  answers whether the row came up and at what place.
+  answers whether the row came up and at what place. A probe that fails is answered as failed beside the row
+  written, never as a learning that failed.
 - **A memory is written in English,** whatever language the room speaks; a short quotation in the original
   words stands only where the exact wording matters.
 - **Who writes is recorded** on the version as `actorName`: the agent's session, the tool it used, or the

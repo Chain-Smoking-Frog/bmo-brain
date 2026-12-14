@@ -2156,6 +2156,13 @@
       "Probed": {
         "description": "Whether a probe's words bring up the row a learning wrote.",
         "properties": {
+          "error": {
+            "description": "Why the probe could not be asked, the row standing as written; absent where it was.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "found": {
             "type": "boolean"
           },

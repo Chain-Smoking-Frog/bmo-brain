@@ -1629,6 +1629,8 @@ export interface components {
         };
         /** @description Whether a probe's words bring up the row a learning wrote. */
         Probed: {
+            /** @description Why the probe could not be asked, the row standing as written; absent where it was. */
+            error?: string | null;
             found: boolean;
             /**
              * Format: int64

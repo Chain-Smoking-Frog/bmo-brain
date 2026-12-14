@@ -56,7 +56,8 @@ the person's other id, and it is still them. Never write their other account as 
   room; `""` links none), `concepts` (short English phrases naming what it is about), `validFrom`,
   `recallCondition`, `releaseCondition`, `probe`.
 - It answers `confirmedCount`, `invalidatedIds`, `versioned`, `written` (`id`, `type`, `status`, `lineageId`;
-  null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written).
+  null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written). A
+  `probe.error` says the row is written and only its probe failed: do not write it again.
 - `source`: `own` for what someone says of themselves, `owner` only for what the owner states or instructs, `told`
   for what someone says of another, `inferred` for your own conclusion. `told` and `inferred` are written as
   rumors and close nothing.
@@ -79,8 +80,9 @@ the person's other id, and it is still them. Never write their other account as 
 - Write what is needed in a situation so that the situation finds it: 1 to 4 canonical English `concepts`; the
   repository and the item it is about among its `subjects` (`{"type": "repository", "key": "<name>"}`,
   `{"type": "item", "key": "<number>"}`); and a `probe`, the words the later turn would say (a notice, an item
-  number, a tool, an error phrase), not copied from the condition. Where the answer's `probe.found` is false,
-  rewrite the row with `strengthens` set to its id, the same subjects, and words the probe meets.
+  number, a tool, an error phrase), not copied from the condition. Where the answer's `probe.found` is false with
+  no `probe.error`, rewrite the row with `strengthens` set to its id, the same subjects, and words the probe
+  meets.
 - A promise, a check you owe, a follow-up and a state of work under way are types `promise`, `check`, `followup`,
   `state`, about the room and the person. First list the open ones of that type about the person, with no words:
   it may exist, or be what you just learned closes.

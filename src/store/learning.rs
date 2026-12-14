@@ -2,8 +2,8 @@
 //! live memories like a candidate, a learning applied whole, the unconsolidated episodes and their marks.
 
 use bmo_brain_client::{
-  Labels, Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, SimilarAsk,
-  SubjectKey,
+  Labels, Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Probed,
+  SimilarAsk, SubjectKey,
 };
 use std::collections::BTreeSet;
 
@@ -398,8 +398,16 @@ impl Store {
     let written = memory.id;
     learned.written = Some(memory);
     self.commit(tx).await?;
+    // The row stands from here on, so a probe that fails is answered as one and never as a failed learning.
     if let Some(probe) = &body.probe {
-      learned.probe = Some(self.probe(brain_id, probe, written).await?);
+      learned.probe = Some(self.probe(brain_id, probe, written).await.unwrap_or_else(|why| {
+        eprintln!("bmo-brain: the probe of memory {written} failed: {why}");
+        Probed {
+          found: false,
+          rank: None,
+          error: Some(why.to_string()),
+        }
+      }));
     }
     Ok(learned)
   }

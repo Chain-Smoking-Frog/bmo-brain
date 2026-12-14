@@ -469,6 +469,7 @@ impl Store {
     Ok(Probed {
       found: rank.is_some(),
       rank: rank.map(|at| at as i64 + 1),
+      error: None,
     })
   }
 

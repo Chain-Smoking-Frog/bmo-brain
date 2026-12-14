@@ -8,6 +8,7 @@ use bmo_brain_client::{
   BrainClient, Consolidated, Learning, Memory, MemoryStatus, NewBrain, NewMemory, RecallAsk, SimilarAsk,
   Source, SubjectKey, UnconsolidatedQuery,
 };
+use sqlx::{Connection, PgConnection};
 use support::{Served, labels, refused};
 
 fn subject(kind: &str, key: &str) -> SubjectKey {
@@ -507,4 +508,32 @@ async fn a_learning_probes_for_its_row_and_marks_it_for_its_session() {
   assert!(client.recall(brain, &step("run-a")).await.unwrap().chosen.is_empty());
   let other = client.recall(brain, &step("run-b")).await.unwrap();
   assert!(other.chosen.iter().any(|choice| choice.memory_id == written), "{}", other.block);
+}
+
+#[tokio::test]
+async fn a_probe_that_fails_leaves_the_learning_written_once_and_says_why() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  // The probe's recall indexes the new row's words and the write does not: refusing that fails the probe alone.
+  let mut conn = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::raw_sql(
+    "CREATE FUNCTION refuse_words() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'words refused'; END $$; \
+     CREATE TRIGGER refuse_words BEFORE UPDATE OF words ON memories FOR EACH ROW EXECUTE FUNCTION refuse_words()",
+  )
+  .execute(&mut conn)
+  .await
+  .unwrap();
+
+  let body = Learning {
+    probe: Some("closing".to_owned()),
+    ..learning("tip", "Ask the owner before closing.", Source::Own)
+  };
+  let learned = client.learn(brain, &body).await.unwrap();
+
+  let probe = learned.probe.unwrap();
+  assert_eq!((probe.found, probe.rank), (false, None));
+  assert!(probe.error.as_deref().is_some_and(|why| why.contains("words refused")), "{probe:?}");
+  let stored = client.memories(brain, &Default::default()).await.unwrap();
+  assert_eq!(stored.items.iter().map(|m| m.id).collect::<Vec<_>>(), [learned.written.unwrap().id]);
 }
