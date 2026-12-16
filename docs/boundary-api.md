@@ -681,7 +681,7 @@ host's call protocol states.
   (`chat:<room>:<moment>`), while the marks a recall keeps are cleared by the key the receiver reports a fold
   under, the agency's id of the session (the receiver's `docs/boundary-api.md`, 「The brain」). No part of the
   record carries that id: its variables are the data root, the turn's (`BMO_TURN_AGENT`, `BMO_TURN_BEGAN`,
-  `BMO_TURN_CHAT`, `BMO_TURN_VIA`, `BMO_TURN_PRIVILEGED`, `BMO_TURN_MESSAGES`), the run's (`BMO_RUN_NAME`,
+  `BMO_TURN_CHAT`, `BMO_TURN_VIA`, `BMO_TURN_MESSAGES`), the run's (`BMO_RUN_NAME`,
   `BMO_TASK_LOCKED`, `BMO_WORK_ORDER_STEP`) and the line's, and its labels name the line, the checkout, the
   archive, the agent's place, the role and the supervisor a double stands for, the place outliving every fold.
   A fold keyed by the session needs the agency to hand that id in a variable of the record, `BMO_SESSION_ID`,
