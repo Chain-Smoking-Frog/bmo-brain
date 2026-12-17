@@ -13,7 +13,9 @@ the tool your session lists by its name, else as `bmo use bmo/<entry> --json '{.
 - `bmo/memory_list`: `type` (`promise`, `check`, `followup`, `situation`, `state`; default: every type), `all`
   (`true` adds done and invalidated rows; default: `false`, active rows only), `chat` (a room's chat id; default:
   this turn's room), `global` (`true` reads the rows tied to no room instead; default: `false`). It answers
-  `lines`, one row each as `#<id> [<type>] <text>`, or `No memories stand.` when there are none.
+  `lines`, one row each as `#<id> [<type>] <text>`, or `No memories stand.` when there are none. A fixed row,
+  one that may not be overwritten, reads `#<id> [<type>, fixed] <text>`: `memory_update`, `memory_done`,
+  `memory_retire` and `memory_candidate` on it are refused.
 
       bmo use bmo/memory_list --json '{"type": "promise"}'
 
@@ -51,6 +53,7 @@ An answer with `isError: true` is a refusal; its text says why.
 | `no memory with id ... was found` | list again and take the id from a line |
 | `the memory id "..." does not read` | the digits are too many for an id: take the id from a `bmo/memory_list` line |
 | `the brain holds more than one room subject ...` | name no `chat`, or tell the owner the room is kept twice |
+| `the brain answered 409 conflict: ... is fixed ...` | the row may not be overwritten: leave it, add a new row with `bmo/memory_add`, or ask the owner to lift the fix in the console |
 | `the brain answered 409 conflict: ...` | the row is not live or a holder keeps it: list again and act on the live version; never write over a holder's row |
 | `the brain answered 400 bad-request: ...` | fix what the sentence names |
 | `... has no brain`, `... more than one brain`, `the call names no agent`, `no BRAIN_ADDRESS ...`, `no BRAIN_TOKEN ...` | the session cannot reach its brain: tell the owner; do not retry |

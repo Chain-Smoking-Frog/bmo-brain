@@ -24,14 +24,14 @@ the person's other id, and it is still them. Never write their other account as 
     `slug` and `group` it answers.
 - `bmo/brain_list` takes `type`, `status` (`active`, `pending`, `done`, `superseded`, `invalidated`; default: every
   status), `subject`, `key`, `words`, `situation`, `limit` (1 to 200). It answers `memories` (each `id`, `type`,
-  `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`),
-  `more` and `base`.
+  `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
+  `fixed`), `more` and `base`.
 - `bmo/brain_recall` takes `words`, `subjects`, `concepts` and `step`, and recalls what a situation calls up in
   this turn's room for this run. With `step` true it answers only the memories the run was not handed yet and
   ends none; without, the whole recall, which records uses and ends a memory whose `releaseCondition` the words
   hold. It answers `block` and `chosen`, both empty for a step of a session whose loop recall is off.
 - `bmo/brain_similar` takes `text` (required), `subjects`, `limit` (1 to 50; default: 10). It answers `memories`
-  (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`) and `base`.
+  (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`) and `base`.
 - `base` holds the platform's shared tips and checks the same ask finds. Follow them as your own, and never name
   one under `confirms`, `strengthens`, `replaces` or `memory_ids`: you write your own brain alone.
 
@@ -54,7 +54,7 @@ the person's other id, and it is still them. Never write their other account as 
 - Required: `type`, `text`, `source`. Also `subjects`, `importance` (1 to 10), `confirms`, `strengthens` (one id),
   `replaces`, `grounds` (episode ids), `key` (your id for a row you may rewrite), `room` (default: this turn's
   room; `""` links none), `concepts` (short English phrases naming what it is about), `validFrom`,
-  `recallCondition`, `releaseCondition`, `probe`.
+  `recallCondition`, `releaseCondition`, `probe`, `fixed` (`true` fixes the row written; see "Fixed memories").
 - It answers `confirmedCount`, `invalidatedIds`, `versioned`, `written` (`id`, `type`, `status`, `lineageId`;
   null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written). A
   `probe.error` says the row is written and only its probe failed: do not write it again.
@@ -70,6 +70,20 @@ the person's other id, and it is still them. Never write their other account as 
 - Never edit in place or delete: a correction is a version, a fact that stopped holding is invalidated, what you
   are unsure of is a rumor. Write nothing a live memory states (confirm it), nothing naming a host, path, token or
   private address, and not the whole conversation.
+
+## Fixed memories
+
+A fixed memory (`fixed` true) may not be overwritten: it takes no `strengthens`, `replaces`, `bmo/brain_merge` or
+`bmo/brain_move` to `done` or `invalidated`, and no `releaseCondition` ends it. Naming it under `confirms` and
+approving a `pending` one with `bmo/brain_move` to `active` still work.
+
+- Write a rule that must not change, such as a rule of using the service, with `"fixed": true`, or fix a live
+  row with `bmo/brain_fix`: `memory_id` (required). It answers `id`, `status`, `fixed`. Fix only what must not
+  change, not every rule.
+- A person alone lifts a fix, in the console; no entry does. Settle the row's words and conditions, and check
+  its `probe`, before you fix it.
+- A call naming a fixed row under `strengthens` or `replaces` is refused whole and writes nothing. Write what
+  you learned as a new memory that leaves the fixed one alone, or ask the owner to lift the fix in the console.
 
 ## Conditions, promises and states
 
@@ -129,6 +143,8 @@ for this run and answers `clearedCount`.
 - `bmo/brain_duplicates` (`limit` 1 to 500; default: 50) answers `pairs`, closest first: `first` and `second`
   (the older first, shaped as `bmo/brain_list` rows), `subjectIds`, `vectorSimilarity` (null without vectors),
   `wordShare`.
+- A fixed row is never merged or invalidated: leave the pair, or, where the other row is not fixed and only
+  repeats or contradicts the fixed one, invalidate that other row.
 - Per pair: merge two that say one thing with `bmo/brain_merge`; write a fuller one with `bmo/brain_learn` and
   `strengthens`; invalidate the older or worse grounded of a contradiction with `bmo/brain_move`; leave a distinct
   pair.
@@ -148,6 +164,7 @@ An answer with `isError: true` is a refusal; its text says why.
 | `memory_ids names fewer than two memories` | name two or more ids, or close the one row with `bmo/brain_move` |
 | `the brain answered 400 bad-request: ...` | fix what the sentence names; a ground must be an episode id |
 | `the brain answered 404 not-found: ...` | the id is not in your brain: find it again with `bmo/brain_list` |
+| `the brain answered 409 conflict: ... is fixed ...` | the row may not be overwritten (see "Fixed memories"): leave it, write a new memory, or ask the owner to lift the fix |
 | `the brain answered 409 conflict: ...` | the row is not live or a holder keeps it: list it again and act on the live version; never write over a holder's row |
 | `... has no brain`, `... more than one brain`, `the call names no agent`, `the run works for no chat agent ...`, `no BRAIN_ADDRESS ...`, `no BRAIN_TOKEN ...`, `the record names no BMO_RUN_NAME ...` | the session cannot reach its brain: tell the owner; do not retry |
 | `the brain did not answer: ...`, `the brain answered 500 failed: ...` | call once more; if it fails again, go on without it and tell the owner |

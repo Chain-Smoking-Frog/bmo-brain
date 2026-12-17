@@ -317,6 +317,70 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
   assert_eq!(after["structuredContent"]["pairs"], json!([]), "{after}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_written_or_fixed_through_the_tool_is_marked_and_refuses_to_be_overwritten() {
+  let served = Served::new().await;
+
+  served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+
+  let learn = |arguments: Value| called(&served, "brain_learn", arguments, "agent-a", "");
+  let written = |arguments: Value| learn(arguments)["structuredContent"]["written"]["id"].clone();
+  let rule = written(
+    json!({ "type": "tip", "text": "Members speak politely here.", "source": "owner", "fixed": true }),
+  );
+  let habit = written(json!({ "type": "tip", "text": "Answers are kept short.", "source": "owner" }));
+
+  let fixed = called(&served, "brain_fix", json!({ "memory_id": habit }), "agent-a", "");
+
+  assert_eq!(
+    fixed["structuredContent"],
+    json!({ "id": habit, "status": "active", "fixed": true }),
+    "{fixed}"
+  );
+
+  let listed = called(&served, "brain_list", json!({ "type": "tip" }), "agent-a", "");
+  let likes = called(
+    &served,
+    "brain_similar",
+    json!({ "text": "Members speak politely here." }),
+    "agent-a",
+    "",
+  );
+
+  for answer in [&listed, &likes] {
+    let memories = answer["structuredContent"]["memories"].as_array().unwrap();
+
+    assert!(!memories.is_empty() && memories.iter().all(|m| m["fixed"] == json!(true)), "{answer}");
+  }
+
+  let moved = called(
+    &served,
+    "brain_move",
+    json!({ "memory_id": rule, "status": "invalidated" }),
+    "agent-a",
+    "",
+  );
+  let replaced = learn(
+    json!({ "type": "tip", "text": "Members may be curt here.", "source": "owner", "replaces": [habit] }),
+  );
+
+  for refused in [moved, replaced] {
+    let said = refused["content"][0]["text"].as_str().unwrap_or_default();
+
+    assert_eq!(refused["isError"], json!(true), "{refused}");
+    assert!(said.contains("409") && said.contains("is fixed"), "{said}");
+  }
+}
+
 /// A migrated database of this test's own, served on a port of its own; the database is dropped with the guard.
 struct Served {
   base: String,

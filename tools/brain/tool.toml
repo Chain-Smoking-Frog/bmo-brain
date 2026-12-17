@@ -66,6 +66,17 @@ unbounded = true
 
 [[entry]]
 namespace = "bmo"
+name = "brain_fix"
+title = "Fix a memory"
+description = "Fix a live memory that must not change, so that nothing overwrites or closes it; a person alone lifts the fix, in the console."
+input = "brain_fix.json"
+manual = "manual.md"
+hints = { idempotent = true }
+capabilities = ["room.chat"]
+unbounded = true
+
+[[entry]]
+namespace = "bmo"
 name = "brain_list"
 title = "List memories"
 description = "Your brain's memories by type, status, subject, key, words or situation, with the platform's shared ones under base."

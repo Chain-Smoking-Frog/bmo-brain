@@ -586,7 +586,10 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
         .items
         .iter()
         .filter(|memory| !global || memory.subjects.iter().all(|about| about.kind != "room"))
-        .map(|memory| format!("#{} [{}] {}", memory.id, memory.kind, memory.text))
+        .map(|memory| {
+          let mark = if memory.fixed { ", fixed" } else { "" };
+          format!("#{} [{}{mark}] {}", memory.id, memory.kind, memory.text)
+        })
         .collect();
       Ok(lines_answer(lines))
     }

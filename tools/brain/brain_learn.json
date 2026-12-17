@@ -125,6 +125,13 @@
       ],
       "description": "The situation that ends it, in a few English words: the turn whose words hold it closes this memory as invalidated, so it is never handed out again. Leave it out where nothing ends it."
     },
+    "fixed": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "true for a rule that must not change, such as a rule of using the service: the row written may then not be versioned, merged, replaced or closed until a person lifts the fix in the console."
+    },
     "probe": {
       "type": [
         "string",

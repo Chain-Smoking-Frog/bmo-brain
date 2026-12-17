@@ -645,8 +645,8 @@ host's call protocol states.
 
 - **A run that works for a chat agent reads its brain and writes its lessons** through the narrower form the
   `brain.lessons` capability holds of four entries: `brain_list` whole, `brain_similar` whole,
-  `brain_recall` whole, and `brain_learn` without `room`, `grounds` or `validFrom`, since such a run stands in no room and keeps no
-  episode of its own.
+  `brain_recall` whole, and `brain_learn` without `room`, `grounds`, `validFrom` or `fixed`, since such a run stands in no room,
+  keeps no episode of its own and fixes no row.
 - **A chat agent's sleep is a turn of the chat agent's own** (`docs/design.md`, 「Sleep」), outside every room: it
   reads and writes through the same entries, `brain_duplicates` and `brain_merge` among them, and since it
   stands in no room a learning links none unless it names one.
@@ -679,7 +679,8 @@ host's call protocol states.
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the session key the record's
   `BMO_RUN_NAME`), `brain_recall` (`POST …/recall`, the room the turn's and the session key the record's
   `BMO_RUN_NAME`), `brain_move`
-  (`PATCH …/memories/{memoryId}`), `brain_list` (`GET …/memories`), `brain_unconsolidated`
+  (`PATCH …/memories/{memoryId}`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
+  (`GET …/memories`), `brain_unconsolidated`
   (`GET …/unconsolidated`), `brain_consolidated` (`POST …/consolidated`), `brain_fold`
   (`POST …/folds`, the session key the record's `BMO_RUN_NAME`, refused where the record names none),
   `brain_duplicates` (`GET …/duplicates`) and `brain_merge` (`POST …/merges`). It writes as `agent-session`.

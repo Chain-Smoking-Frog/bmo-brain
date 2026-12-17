@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "memory_id"
+  ],
+  "properties": {
+    "memory_id": {
+      "type": "integer",
+      "description": "The id of the live memory that must not be overwritten."
+    }
+  }
+}

@@ -107,11 +107,11 @@ async fn the_executable_lists_the_rooms_memories_and_writes_by_the_turn_room() {
   assert_eq!(listed["isError"], json!(false), "{listed}");
   assert_eq!(
     listed["structuredContent"]["lines"],
-    json!(["#1 [promise] Paint the fence.", "#2 [promise] Buy paint."])
+    json!(["#1 [promise] Paint the fence.", "#2 [promise, fixed] Buy paint."])
   );
   assert_eq!(
     listed["content"][0]["text"],
-    json!("#1 [promise] Paint the fence.\n#2 [promise] Buy paint.")
+    json!("#1 [promise] Paint the fence.\n#2 [promise, fixed] Buy paint.")
   );
 
   let calls = stand.calls();
@@ -247,6 +247,27 @@ async fn the_executable_resolves_a_key_and_moves_a_named_memory() {
   serving.abort();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_to_a_fixed_memory_answers_the_brains_refusal() {
+  let (_stand, base, serving) = served().await;
+
+  for (entry, arguments) in [
+    ("memory_update", json!({ "memory": "2", "action": "Buy more paint." })),
+    ("memory_done", json!({ "memory": "2" })),
+  ] {
+    let refused = called(&base, entry, arguments);
+
+    assert_eq!(refused["isError"], json!(true), "{refused}");
+    assert_eq!(
+      refused["content"][0]["text"],
+      json!(format!("the brain answered 409 conflict: {FIXED_REFUSAL}")),
+      "{entry}"
+    );
+  }
+
+  serving.abort();
+}
+
 /// The executable handed one call, as the host hands it, with the brain's address in its environment.
 fn called(base: &str, entry: &str, arguments: Value) -> Value {
   let handed = json!({
@@ -369,10 +390,7 @@ async fn memories(
   let items = if params.get("key").map(String::as_str) == Some("plumber-call") {
     vec![row(1, 1, "followup", "Call the plumber.", "active", brain)]
   } else if params.get("subjectId").map(String::as_str) == Some("10") {
-    vec![
-      row(1, 1, "promise", "Paint the fence.", "active", brain),
-      row(2, 2, "promise", "Buy paint.", "active", brain),
-    ]
+    vec![row(1, 1, "promise", "Paint the fence.", "active", brain), fixed_row(brain)]
   } else {
     Vec::new()
   };
@@ -398,6 +416,8 @@ async fn read_memory(
   stand.note(&format!("/memories/{memory}"), Params::new(), None);
   if memory == 1 {
     (StatusCode::OK, Json(row(1, 1, "promise", "Paint the fence.", "active", brain)))
+  } else if memory == FIXED {
+    (StatusCode::OK, Json(fixed_row(brain)))
   } else {
     (
       StatusCode::NOT_FOUND,
@@ -413,6 +433,9 @@ async fn move_memory(
 ) -> (StatusCode, Json<Value>) {
   let status = body["status"].as_str().unwrap_or("done").to_owned();
   stand.note(&format!("/memories/{memory}"), Params::new(), Some(body));
+  if memory == FIXED {
+    return fixed_refusal();
+  }
   (StatusCode::OK, Json(row(memory, memory, "promise", "Paint the fence.", &status, brain)))
 }
 
@@ -423,6 +446,9 @@ async fn version_memory(
 ) -> (StatusCode, Json<Value>) {
   let text = body["text"].as_str().unwrap_or("").to_owned();
   stand.note(&format!("/memories/{memory}/versions"), Params::new(), Some(body));
+  if memory == FIXED {
+    return fixed_refusal();
+  }
   (StatusCode::CREATED, Json(row(30, memory, "promise", &text, "active", brain)))
 }
 
@@ -436,6 +462,20 @@ async fn restore_memory(
     StatusCode::CREATED,
     Json(row(40, memory, "promise", "Paint the fence.", "active", brain)),
   )
+}
+
+const FIXED: i64 = 2;
+const FIXED_REFUSAL: &str = "Memory 2 is fixed.";
+
+fn fixed_row(brain: i64) -> Value {
+  let mut fixed = row(FIXED, FIXED, "promise", "Buy paint.", "active", brain);
+
+  fixed["fixed"] = json!(true);
+  fixed
+}
+
+fn fixed_refusal() -> (StatusCode, Json<Value>) {
+  (StatusCode::CONFLICT, Json(json!({ "code": "conflict", "error": FIXED_REFUSAL })))
 }
 
 fn row(id: i64, lineage: i64, kind: &str, text: &str, status: &str, brain: i64) -> Value {

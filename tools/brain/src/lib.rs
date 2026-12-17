@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Consolidated, DuplicatesQuery, Fold, Learning,
-  MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, RecallAsk, SimilarAsk, Source,
-  SubjectKey, UnconsolidatedQuery,
+  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, RecallAsk,
+  SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -53,11 +53,12 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 11] = [
+pub const ENTRIES: [&str; 12] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
   "brain_move",
+  "brain_fix",
   "brain_list",
   "brain_recall",
   "brain_unconsolidated",
@@ -293,14 +294,14 @@ fn listed_memory(m: &Memory) -> Value {
   json!({
     "id": m.id, "type": m.kind, "text": m.text, "status": m.status, "importance": m.importance,
     "subjects": m.subjects, "validFrom": m.valid_from, "validTo": m.valid_to,
-    "recallCondition": m.recall_condition, "releaseCondition": m.release_condition,
+    "recallCondition": m.recall_condition, "releaseCondition": m.release_condition, "fixed": m.fixed,
   })
 }
 
 fn liked_memory(m: &Memory) -> Value {
   json!({
     "id": m.id, "type": m.kind, "text": m.text, "importance": m.importance,
-    "subjects": m.subjects, "validFrom": m.valid_from, "status": m.status,
+    "subjects": m.subjects, "validFrom": m.valid_from, "status": m.status, "fixed": m.fixed,
   })
 }
 
@@ -571,7 +572,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             shared: None,
             locked: None,
             standing: None,
-            fixed: None,
+            fixed: arguments.get("fixed").and_then(Value::as_bool),
           },
         )
         .await
@@ -607,6 +608,22 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         )
         .await
         .map(|m| json!({ "id": m.id, "status": m.status, "validTo": m.valid_to }))
+    }
+    "brain_fix" => {
+      let Some(id) = integer(arguments, "memory_id") else {
+        return Ok(Answer::refusal("memory_id is required"));
+      };
+      client
+        .memory_fix(
+          brain,
+          id,
+          &MemoryFix {
+            actor_name: ACTOR.to_owned(),
+            standing: None,
+          },
+        )
+        .await
+        .map(|m| json!({ "id": m.id, "status": m.status, "fixed": m.fixed }))
     }
     "brain_list" => {
       let named = arguments
