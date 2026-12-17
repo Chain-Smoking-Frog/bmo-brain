@@ -231,6 +231,7 @@ impl Store {
           internal_only: Some(false),
           shared: Some(false),
           standing: Some(Standing::Head),
+          fixed: None,
         },
         now(),
       )

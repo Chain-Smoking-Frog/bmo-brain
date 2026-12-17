@@ -1,7 +1,7 @@
 //! The schema's starting point (docs/design.md, 「The schema」): a blank database gets the baseline whole, an
 //! install holding the last record before 1.0.0 is taken as it stands, one holding part of it is refused, and the
 //! migrations after the baseline change no row beyond the imported closing labels and the word index of the
-//! rows carrying a recall condition, and end with `condition words`.
+//! rows carrying a recall condition, and end with `fixed`.
 
 use crate::support::Bare;
 
@@ -11,13 +11,14 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 6] = [
+const MIGRATED: [(i64, &str); 7] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
   (4, "holder reach"),
   (5, "subject keys"),
   (6, "condition words"),
+  (7, "fixed"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -39,8 +40,8 @@ const BEFORE: &[(i64, &str)] = &[
   (15, "shared mark"),
 ];
 
-// What the migrations after the closing labels add to the laid schema: the holder's key on a memory row and
-// the index that reads one holder's rows together, the table keeping each holder's reach, and the table of a
+// What the migrations after the closing labels add to the laid schema: the holder's key on a memory row, its
+// fixed flag, the index that reads one holder's rows together, the table keeping each holder's reach, and the table of a
 // subject's further keys (the migrations state them). A database laid from the baseline alone, or installed
 // before it and left as it stands, is compared with those additions standing, because the migrations after them
 // are what every path ends with.
@@ -49,7 +50,8 @@ fn with_additions(laid: &str) -> String {
     .to_owned()
     .replace(
       "memories.shared boolean NO false, memory_subjects",
-      "memories.shared boolean NO false, memories.held_by text YES , memory_subjects",
+      "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
+       memory_subjects",
     )
     .replace(
       "handouts.at bigint NO , ",
@@ -194,10 +196,10 @@ async fn an_install_short_of_the_last_release_before_the_baseline_is_refused() {
 
 // Every column of every memory, the labels apart, and the labels, ordered by id.
 async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>) {
-  // The row as it stood before the migration, its labels, its word index and the holder's key aside: the key is
-  // the column a later migration gives every row, and it stands null on every row written before a holder came.
+  // The row as it stood before the migration, its labels, its word index, the holder's key and the fixed flag
+  // aside: later migrations give every row those two, null and false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed')::text FROM memories m ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await

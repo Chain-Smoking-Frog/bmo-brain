@@ -51,6 +51,19 @@ pub(crate) fn held(row: &MemoryRow, what: &str) -> Held<()> {
   )))
 }
 
+/// Why a write that would change or close a fixed row is refused; nothing where the row is not fixed. Every
+/// write that versions, merges or moves a row asks here (docs/design.md, 「Versions」).
+pub(crate) fn fixed(row: &MemoryRow, what: &str) -> Held<()> {
+  if !row.fixed {
+    return Ok(());
+  }
+  Err(Fault::Conflict(format!(
+    "Memory {id} is fixed, which {what} may neither change nor close; it changes only once a person lifts the \
+     fix in the console.",
+    id = row.id
+  )))
+}
+
 /// Whether the row already stands as the holder declares it: its words, its type, its weight, its conditions,
 /// its labels and the subjects it is about. When it does, a declaration leaves it where it stands. A weight the
 /// holder left out is asked for by the same default a row is written with, so a set declared twice answers that

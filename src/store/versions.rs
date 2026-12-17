@@ -26,7 +26,7 @@ pub const RESERVED_TYPES: [&str; 9] =
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
   superseded_by, superseded_at, valid_from, valid_to, recall_condition, release_condition, importance, hits, \
   hit_times, last_hit_at, last_confirmed_at, consolidated_at, actor_name, reason, labels, locked, internal_only, \
-  shared, held_by, created_at";
+  shared, held_by, fixed, created_at";
 
 #[derive(FromRow, Clone)]
 pub(crate) struct MemoryRow {
@@ -59,6 +59,7 @@ pub(crate) struct MemoryRow {
   pub internal_only: bool,
   pub shared: bool,
   pub held_by: Option<String>,
+  pub fixed: bool,
   pub created_at: i64,
 }
 
@@ -100,6 +101,7 @@ impl MemoryRow {
       internal_only: self.internal_only,
       shared: self.shared,
       held_by: self.held_by,
+      fixed: self.fixed,
       created_at: self.created_at,
     })
   }
@@ -458,6 +460,10 @@ impl Store {
       shared: marks.shared,
     };
     person_rule(&brain, &about)?;
+    let fixed = body.fixed.unwrap_or(false);
+    if fixed {
+      heads_only(&brain, judged(body.standing, &[&about]), "fix")?;
+    }
     // A member's word in an org brain is a proposal, whatever type it names (docs/design.md, 「Org brains」).
     let kind = if proposes(&brain, judged(body.standing, &[&about])) {
       PROPOSAL
@@ -471,8 +477,8 @@ impl Store {
     let id: i64 = sqlx::query_scalar(
       "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
        recall_condition, release_condition, importance, actor_name, labels, created_at, locked, internal_only, \
-       shared, held_by) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) \
+       shared, held_by, fixed) \
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
        RETURNING id",
     )
     .bind(brain_id)
@@ -493,6 +499,7 @@ impl Store {
     .bind(marks.internal_only)
     .bind(marks.shared)
     .bind(held_by)
+    .bind(fixed)
     .fetch_one(&mut *tx)
     .await?;
     match live {
@@ -526,12 +533,13 @@ impl Store {
   /// A new version of a memory, superseding the version named.
   pub async fn memory_version(&self, brain_id: i64, id: i64, body: &MemoryVersion) -> Held<Memory> {
     let mut tx = self.begin().await?;
-    let memory = self.version_in(&mut tx, brain_id, id, body, now()).await?;
+    let memory = self.version_in(&mut tx, brain_id, id, body, now(), false).await?;
     self.commit(tx).await?;
     Ok(memory)
   }
 
-  /// A new version written over the version named, within a transaction.
+  /// A new version written over the version named, within a transaction; `fixed` where the version itself is
+  /// written fixed, which no version takes from the row before it.
   pub(crate) async fn version_in(
     &self,
     tx: &mut PgConnection,
@@ -539,6 +547,7 @@ impl Store {
     id: i64,
     body: &MemoryVersion,
     at: i64,
+    fixed: bool,
   ) -> Held<Memory> {
     given("actorName", &body.actor_name)?;
     if let Some(words) = &body.text {
@@ -564,6 +573,7 @@ impl Store {
       )));
     }
     super::held::held(&old, "version")?;
+    super::held::fixed(&old, "version")?;
     let marks = Marks::set(
       &brain,
       Given {
@@ -626,9 +636,9 @@ impl Store {
     let new_id: i64 = sqlx::query_scalar(
       "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
        recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-       actor_name, labels, created_at, locked, internal_only, shared) \
+       actor_name, labels, created_at, locked, internal_only, shared, fixed) \
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, \
-       $22) RETURNING id",
+       $22, $23) RETURNING id",
     )
     .bind(brain_id)
     .bind(&old.key)
@@ -652,6 +662,7 @@ impl Store {
     .bind(marks.locked)
     .bind(marks.internal_only)
     .bind(marks.shared)
+    .bind(fixed)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("UPDATE memories SET superseded_by = $2, superseded_at = $3 WHERE id = $1")
@@ -709,6 +720,7 @@ impl Store {
         return Err(Fault::Conflict(format!("Memory {id} is {}; a merge takes live rows.", status.name())));
       }
       super::held::held(&row, "merge")?;
+      super::held::fixed(&row, "merge")?;
       merged.push(row);
     }
     if let Some(key) = &body.key {
@@ -900,7 +912,7 @@ impl Store {
           shared: None,
           standing: body.standing,
         };
-        let written = self.version_in(&mut tx, brain_id, id, &version, at).await?;
+        let written = self.version_in(&mut tx, brain_id, id, &version, at, false).await?;
         self.move_in(&mut tx, brain_id, written.id, body).await?
       }
     };
@@ -938,7 +950,7 @@ impl Store {
       standing: body.standing,
       ..MemoryVersion::default()
     };
-    self.version_in(&mut *tx, brain_id, id, &version, now()).await?;
+    self.version_in(&mut *tx, brain_id, id, &version, now(), false).await?;
     sqlx::query("UPDATE memories SET status = 'retracted', valid_to = $2, reason = $3 WHERE id = $1")
       .bind(id)
       .bind(at)
@@ -1058,6 +1070,10 @@ impl Store {
     let row = self.row_of(&mut *tx, brain_id, id, true).await?;
     super::held::held(&row, "move")?;
     let was = row.status()?;
+    // Approving a proposal closes nothing, so it is the one move a fixed row takes.
+    if !(was == MemoryStatus::Pending && body.status == MemoryStatus::Active) {
+      super::held::fixed(&row, "move")?;
+    }
     if was == body.status {
       let memory = self.member_of(&mut *tx, brain_id, id).await?;
       return Ok(memory);

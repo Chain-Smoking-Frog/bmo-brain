@@ -268,6 +268,7 @@ fn memory(text: &str) -> NewMemory {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
   }
 }
 

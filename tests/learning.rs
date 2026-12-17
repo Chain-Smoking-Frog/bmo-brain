@@ -38,6 +38,7 @@ fn memory(kind: &str, text: &str, subjects: Vec<SubjectKey>) -> NewMemory {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
   }
 }
 
@@ -64,6 +65,7 @@ fn learning(kind: &str, text: &str, source: Source) -> Learning {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
     session_key: None,
     probe: None,
   }

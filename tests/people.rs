@@ -48,6 +48,7 @@ fn learned(text: &str) -> Learning {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
     session_key: None,
     probe: None,
   }

@@ -628,6 +628,7 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
             shared: None,
             locked: None,
             standing: None,
+            fixed: None,
           },
         )
         .await

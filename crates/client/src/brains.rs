@@ -557,6 +557,10 @@ pub struct Memory {
   /// writers wrote.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub held_by: Option<String>,
+  /// Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or
+  /// brain file's row of its key changes it.
+  #[serde(default)]
+  pub fixed: bool,
   pub created_at: i64,
 }
 
@@ -611,6 +615,10 @@ pub struct NewMemory {
   /// Who writes into an org brain; `member` where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub standing: Option<Standing>,
+  /// Whether the row may not be overwritten once written; false where none is given. In an org brain a head
+  /// alone fixes a row.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub fixed: Option<bool>,
 }
 
 /// A new version of a memory, superseding the version it is written over: only the fields given differ.
@@ -1281,6 +1289,10 @@ pub struct Learning {
   /// Who writes into an org brain; `member` where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub standing: Option<Standing>,
+  /// Whether the row written, a strengthening's new version too, may not be overwritten; false where none is
+  /// given. In an org brain a head alone fixes a row.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub fixed: Option<bool>,
 }
 
 /// What a learning came to.

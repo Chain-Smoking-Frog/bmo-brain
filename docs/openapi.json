@@ -1116,6 +1116,13 @@
             },
             "type": "array"
           },
+          "fixed": {
+            "description": "Whether the row written, a strengthening's new version too, may not be overwritten; false where none is\ngiven. In an org brain a head alone fixes a row.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "grounds": {
             "default": [],
             "description": "The episodes this rests on, linked as subjects of type `episode`.",
@@ -1289,6 +1296,11 @@
           "createdAt": {
             "format": "int64",
             "type": "integer"
+          },
+          "fixed": {
+            "default": false,
+            "description": "Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or\nbrain file's row of its key changes it.",
+            "type": "boolean"
           },
           "heldBy": {
             "description": "The key of the holder that left the row and may withdraw it alone; null for a row the brain's own\nwriters wrote.",
@@ -1477,6 +1489,7 @@
           "locked",
           "internalOnly",
           "shared",
+          "fixed",
           "createdAt"
         ],
         "type": "object"
@@ -1936,6 +1949,13 @@
         "properties": {
           "actorName": {
             "type": "string"
+          },
+          "fixed": {
+            "description": "Whether the row may not be overwritten once written; false where none is given. In an org brain a head\nalone fixes a row.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "importance": {
             "description": "1 to 10; 5 where none is given.",
@@ -3221,6 +3241,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "fixed": {
+            "default": false,
+            "description": "Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or\nbrain file's row of its key changes it.",
+            "type": "boolean"
+          },
           "gain": {
             "description": "Its importance × (1 + its novelty against the live rows about its subjects).",
             "format": "double",
@@ -3431,6 +3456,7 @@
           "locked",
           "internalOnly",
           "shared",
+          "fixed",
           "createdAt",
           "priority",
           "gain",
@@ -7844,6 +7870,13 @@
             "format": "int64",
             "type": "integer"
           },
+          "fixed": {
+            "description": "Whether the row may not be overwritten once written; false where none is given. In an org brain a head\nalone fixes a row.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "importance": {
             "description": "1 to 10; 5 where none is given.",
             "format": "int64",
@@ -8667,6 +8700,13 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "fixed": {
+            "description": "Whether the row written, a strengthening's new version too, may not be overwritten; false where none is\ngiven. In an org brain a head alone fixes a row.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "grounds": {
             "default": [],

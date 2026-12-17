@@ -43,6 +43,7 @@ async fn remember(client: &BrainClient, brain_id: i64, text: &str) {
         shared: None,
         locked: None,
         standing: None,
+        fixed: None,
       },
     )
     .await

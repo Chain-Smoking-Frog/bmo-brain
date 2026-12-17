@@ -765,10 +765,12 @@ impl Store {
     }
     let patterns: Vec<String> = asked.iter().map(|word| super::holding(word)).collect();
     // A row a holder left is never among these: only its holder's withdrawal ends it (docs/design.md,
-    // 「What a holder leaves」), and a turn that says its release condition is handed it all the same.
+    // 「What a holder leaves」), and a turn that says its release condition is handed it all the same. A fixed row
+    // is left standing the same way.
     let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
       "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' \
-       AND held_by IS NULL AND release_condition IS NOT NULL AND release_condition ILIKE ANY($2) ORDER BY id"
+       AND held_by IS NULL AND NOT fixed AND release_condition IS NOT NULL AND release_condition ILIKE ANY($2) \
+       ORDER BY id"
     ))
     .bind(brain_id)
     .bind(&patterns)

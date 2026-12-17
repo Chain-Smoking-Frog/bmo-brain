@@ -44,6 +44,7 @@ fn memory(kind: &str, text: &str) -> NewMemory {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
   }
 }
 
@@ -506,6 +507,7 @@ async fn no_write_takes_the_type_sheet() {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
     session_key: None,
     probe: None,
   };
@@ -588,6 +590,7 @@ async fn a_learning_is_dated_where_it_names_when_it_began() {
         shared: None,
         locked: None,
         standing: None,
+        fixed: None,
         session_key: None,
         probe: None,
       },

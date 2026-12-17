@@ -1228,6 +1228,11 @@ export interface components {
              */
             confirms: number[];
             /**
+             * @description Whether the row written, a strengthening's new version too, may not be overwritten; false where none is
+             *     given. In an org brain a head alone fixes a row.
+             */
+            fixed?: boolean | null;
+            /**
              * @description The episodes this rests on, linked as subjects of type `episode`.
              * @default []
              */
@@ -1294,6 +1299,12 @@ export interface components {
             consolidatedAt: number | null;
             /** Format: int64 */
             createdAt: number;
+            /**
+             * @description Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or
+             *     brain file's row of its key changes it.
+             * @default false
+             */
+            fixed: boolean;
             /**
              * @description The key of the holder that left the row and may withdraw it alone; null for a row the brain's own
              *     writers wrote.
@@ -1545,6 +1556,11 @@ export interface components {
         /** @description A memory to write as a first version. */
         NewMemory: {
             actorName: string;
+            /**
+             * @description Whether the row may not be overwritten once written; false where none is given. In an org brain a head
+             *     alone fixes a row.
+             */
+            fixed?: boolean | null;
             /**
              * Format: int64
              * @description 1 to 10; 5 where none is given.
@@ -2142,6 +2158,12 @@ export interface components {
             consolidatedAt: number | null;
             /** Format: int64 */
             createdAt: number;
+            /**
+             * @description Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or
+             *     brain file's row of its key changes it.
+             * @default false
+             */
+            fixed: boolean;
             /**
              * Format: double
              * @description Its importance × (1 + its novelty against the live rows about its subjects).

@@ -27,6 +27,7 @@ fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> N
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
   }
 }
 

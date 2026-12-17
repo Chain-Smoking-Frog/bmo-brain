@@ -42,6 +42,7 @@ fn memory(text: &str, subjects: &[SubjectKey]) -> NewMemory {
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
   }
 }
 

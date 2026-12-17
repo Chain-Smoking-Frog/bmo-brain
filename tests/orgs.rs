@@ -316,6 +316,7 @@ async fn the_person_a_shared_memory_is_about_writes_it_as_a_head_and_proposes_an
         internal_only: None,
         shared: Some(true),
         standing: Some(Standing::Person),
+        fixed: None,
         session_key: None,
         probe: None,
       },
@@ -371,6 +372,7 @@ async fn a_members_word_is_a_proposal_a_head_accepts_and_every_other_write_is_a_
         internal_only: None,
         shared: None,
         standing: Some(Standing::Member),
+        fixed: None,
         session_key: None,
         probe: None,
       },
@@ -404,6 +406,7 @@ async fn a_members_word_is_a_proposal_a_head_accepts_and_every_other_write_is_a_
     internal_only: None,
     shared: None,
     standing: None,
+    fixed: None,
     session_key: None,
     probe: None,
   };

@@ -62,6 +62,7 @@ async fn remember(
     shared: None,
     locked: None,
     standing: None,
+    fixed: None,
   };
   served.client.memory_add(brain_id, &body).await.unwrap().id
 }

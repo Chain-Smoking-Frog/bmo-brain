@@ -492,6 +492,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             shared: None,
             locked: None,
             standing: None,
+            fixed: None,
           },
         )
         .await
@@ -570,6 +571,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             shared: None,
             locked: None,
             standing: None,
+            fixed: None,
           },
         )
         .await

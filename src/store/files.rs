@@ -414,6 +414,7 @@ impl Store {
       };
       if let Some(old) = &holder {
         super::held::held(old, "a brain file's injection")?;
+        super::held::fixed(old, "a brain file's injection")?;
       }
       match holder {
         Some(old) => {

@@ -332,6 +332,7 @@ impl Store {
             standing: body.standing,
           },
           at,
+          body.fixed.unwrap_or(false),
         )
         .await?
     } else {
@@ -384,6 +385,7 @@ impl Store {
             internal_only: body.internal_only,
             shared: body.shared,
             standing: body.standing,
+            fixed: body.fixed,
           },
           at,
           behind,
