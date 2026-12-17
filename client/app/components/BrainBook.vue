@@ -3,7 +3,7 @@
        items in position order narrowed by the type, the subject, the status and the words, moved up and down as
        new versions. A layer holding persona items shows its prompt source, the very bytes the brain hands a
        system prompt, which no filter narrows; a layer is exported as a brain file. An org brain's pieces are read
-       alone: none is carried or moved. -->
+       alone: none is carried or moved, and neither is a held or a fixed piece. -->
   <div class="flex min-h-0 flex-1 flex-col">
     <BrainHeading v-bind="heading" :title="title" :count="current === undefined && layer !== 'unfiled' ? null : pieces.length" :notes="notes">
       <template #tools>
@@ -40,10 +40,12 @@
             <button type="button" class="min-w-0 flex-1 text-start text-sm whitespace-pre-wrap hover:text-primary" @click="emit('open', piece.id)">
               <span v-if="held(piece)" role="img" :aria-label="t('brain.label.held')" :title="t('brain.label.held')" class="me-1 inline-flex items-center align-text-bottom" data-held>
                 <UIcon name="i-material-symbols-lock-outline" class="size-4 text-muted" aria-hidden="true" />
+              </span><span v-if="piece.fixed" role="img" :aria-label="t('brain.label.fixed')" :title="t('brain.label.fixed')" class="me-1 inline-flex items-center align-text-bottom" data-fixed>
+                <UIcon name="i-material-symbols-shield-lock-outline" class="size-4 text-muted" aria-hidden="true" />
               </span>{{ reader.shown(piece.text) }}</button>
             <span class="shrink-0 text-sm text-muted">{{ typeName(t, te, piece.type) }}</span>
-            <!-- A place is made only where no held row would have to move for it, so the control never stands
-                 for an act the brain would refuse. -->
+            <!-- A place is made only where no held or fixed row would have to move for it, so the control never
+                 stands for an act the brain would refuse. -->
             <div v-if="movable(piece)" class="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
               <UTooltip :text="t('brain.action.up')">
                 <UButton size="xs" color="neutral" variant="ghost" icon="i-material-symbols-keyboard-arrow-up" :aria-label="t('brain.action.up')" :disabled="index === 0 || busy || !movable(pieces[index - 1]!)" @click="swap(index, index - 1)" />
@@ -97,14 +99,14 @@ const rendering = ref("");
 const reading = ref<"pieces" | "rendering">("pieces");
 const busy = ref(false);
 
-// A piece a service of the deployment left is read here and moved nowhere: only the service that left it ends
-// it, and no place is made that would move it (docs/design.md, 「What a holder leaves」).
+// A piece a service of the deployment left, or a fixed one, is read here and moved nowhere, and no place is made
+// that would move it (docs/design.md, 「What a holder leaves」 and 「Versions」).
 function held(piece: Memory): boolean {
   return piece.heldBy !== undefined && piece.heldBy !== null;
 }
 
 function movable(piece: Memory): boolean {
-  return !props.readOnly && !held(piece);
+  return !props.readOnly && !held(piece) && !piece.fixed;
 }
 
 // The layer shown: the one chosen in the index, the first where none is, and none for the unfiled.
@@ -224,6 +226,14 @@ async function dropped(event: DragEvent): Promise<void> {
 // Positions written as new versions, asked first where a persona item is among them.
 async function write(positions: { id: number; position: number }[]): Promise<void> {
   if (positions.length === 0 || props.readOnly) return;
+
+  // A drop that would push a kept piece on writes nothing, rather than part of the new order.
+  const kept = pieces.value.find((piece) => !movable(piece) && positions.some((one) => one.id === piece.id));
+
+  if (kept !== undefined) {
+    island.say({ tone: "warning", title: t(held(kept) ? "brain.error.held" : "brain.error.fixed") });
+    return;
+  }
 
   const persona = positions.some((one) => pieces.value.find((piece) => piece.id === one.id)?.type === "persona");
 

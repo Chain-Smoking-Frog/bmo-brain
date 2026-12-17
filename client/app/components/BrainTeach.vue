@@ -41,8 +41,8 @@
           </div>
           <ul v-if="candidates !== null && candidates.length > 0" class="flex flex-col divide-y divide-default rounded-md border border-default">
             <li v-for="candidate in candidates" :key="candidate.id" class="flex flex-col gap-2 p-2">
-              <p class="text-sm">{{ reader.shown(candidate.text) }} <span class="text-sm text-muted">#{{ candidate.id }} · {{ typeName(t, te, candidate.type) }}</span></p>
-              <ChoiceSelect v-model="judged[candidate.id]" :items="judgements" value-key="value" size="xs" class="w-48" />
+              <p class="text-sm">{{ reader.shown(candidate.text) }} <span class="text-sm text-muted">#{{ candidate.id }} · {{ typeName(t, te, candidate.type) }}<template v-if="candidate.fixed"> · {{ t("brain.label.fixed") }}</template></span></p>
+              <ChoiceSelect v-model="judged[candidate.id]" :items="candidate.fixed ? keeping : judgements" value-key="value" size="xs" class="w-48" />
             </li>
           </ul>
         </template>
@@ -104,6 +104,9 @@ const modes = computed(() => [
 const judgements = computed(() =>
   (["unrelated", "duplicate", "strengthens", "contradicts"] as const).map((value) => ({ value, label: t(`brain.judgement.${value}`) }))
 );
+
+// A fixed memory takes no strengthening and no contradiction (docs/design.md, 「Versions」).
+const keeping = computed(() => judgements.value.filter((judgement) => judgement.value === "unrelated" || judgement.value === "duplicate"));
 
 const layerItems = computed(() => props.layers.map((found) => ({ value: String(found.id), label: found.name })));
 

@@ -17,7 +17,9 @@ import type { Browser, Locator, Page, Route } from "playwright-core";
 // phone's: its card folded at the head of the memories, opened by a press, and its row opened from it, read in the
 // newest-first order the brain's grammar has, the stand-in refusing any other. And the memories read a page at a
 // time, at a wide window and a phone's: the next page read by the scroll alone, nothing to press and nothing under
-// the last page, and a page that fails keeping what was read and read again from its retry. The screen
+// the last page, and a page that fails keeping what was read and read again from its retry. And a fixed row, at a
+// wide window and a phone's: its mark, no edit and no move down until its fix is lifted, no carry that would write
+// it, and no teaching that would strengthen or contradict it. The screen
 // stands alone on the host under `host/`,
 // and the brain's routes are answered by a stand-in holding an agent's brain, which keeps every write, so what the
 // screen wrote is read back and the screen read again shows it, and the base beside it. Skipped where the browser
@@ -43,6 +45,8 @@ const WORDS = JSON.parse(readFileSync(new URL("../../i18n/locales/ko.json", impo
     hint: Record<string, string>;
     index: Record<string, string>;
     error: Record<string, string>;
+    field: Record<string, string>;
+    judgement: Record<string, string>;
   };
 };
 // The layer's words the host answers beside the screen's own (`host/i18n/`).
@@ -62,6 +66,7 @@ interface Row {
   // The key of the service that left the row, where a holder left it (the brain's `docs/design.md`,
   // 「What a holder leaves」).
   heldBy?: string;
+  fixed?: boolean;
   labels?: Record<string, string>;
 }
 
@@ -130,6 +135,7 @@ function seed(): void {
   reads = [];
   failNextPage = false;
   keptFrom = null;
+  fixedElsewhere = null;
   failNextSubjectPage = false;
 }
 
@@ -140,6 +146,7 @@ function memoryOf(row: Row): Record<string, unknown> {
     actorName: "writer-a",
     consolidatedAt: null,
     createdAt: AT,
+    fixed: row.fixed ?? false,
     importance: 5,
     key: null,
     labels: row.labels ?? {},
@@ -252,6 +259,10 @@ function refusal(route: Route, id: number): Promise<void> {
   });
 }
 
+// The row another writer fixes while the screen still shows it unfixed: its move is refused as the brain refuses a
+// fixed row's, and it answers `fixed` from then on.
+let fixedElsewhere: number | null = null;
+
 async function answer(route: Route): Promise<void> {
   const request = route.request();
   const url = new URL(request.url());
@@ -279,6 +290,28 @@ async function answer(route: Route): Promise<void> {
     const moved = /^\/brains\/1\/memories\/(\d+)$/.exec(path);
 
     if (method === "PATCH" && moved !== null && Number(moved[1]) === keptFrom) return refusal(route, Number(moved[1]));
+
+    if (method === "PATCH" && moved !== null && Number(moved[1]) === fixedElsewhere) {
+      rows.find((row) => row.id === fixedElsewhere)!.fixed = true;
+
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "conflict", error: `Memory ${fixedElsewhere} is fixed.` })
+      });
+    }
+
+    const fix = /^\/brains\/1\/memories\/(\d+)\/fixed$/.exec(path);
+
+    if ((method === "PUT" || method === "DELETE") && fix !== null) {
+      const row = rows.find((one) => one.id === Number(fix[1]))!;
+
+      row.fixed = method === "PUT";
+
+      return json(route, memoryOf(row));
+    }
+
+    if (method === "POST" && path === "/brains/1/similar") return json(route, rows.filter((row) => row.fixed).map(memoryOf));
 
     if (method === "PATCH" && layer !== null) {
       const changed = layers.find((one) => one.id === Number(layer[1]))!;
@@ -1213,6 +1246,113 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
       const approve = page.getByRole("button", { name: WORDS.brain.action.approve!, exact: true });
 
       expect(await approve.count(), "the move a held row no longer offers").toBe(0);
+    }, 90_000);
+  });
+
+  describe("a fixed memory is not overwritten from the screen", () => {
+    const FIXED_TEXT = "A rule of using the service stands as it is written.";
+    const ENDING = [WORDS.brain.action.done!, WORDS.brain.action.invalidate!, WORDS.brain.action.retract!];
+    const control = (name: string) => page.getByRole("button", { name, exact: true });
+    const notices = () => page.locator('[role="status"]').allInnerTexts().then((said) => said.join(" "));
+
+    beforeEach(seed);
+
+    for (const viewport of [WIDE, NARROW]) {
+      test(`at ${viewport.width} wide, the row carries its mark and offers no edit and no end until its fix is lifted`, async () => {
+        rows.push({ id: 92, type: "lore", text: FIXED_TEXT, layerId: null, position: 0, status: "active", fixed: true });
+
+        await page.setViewportSize(viewport);
+        await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
+
+        const line = page.locator(viewport === WIDE ? "tr" : "li", { hasText: FIXED_TEXT });
+        await line.first().waitFor();
+        expect(await line.locator("[data-fixed]").count()).toBe(1);
+
+        await page.getByText(FIXED_TEXT).first().click();
+        const note = page.locator("[data-fixed-note]");
+        await note.waitFor();
+        expect(await note.innerText()).toContain(WORDS.brain.hint.fixed!);
+
+        for (const name of [WORDS.brain.action.edit!, ...ENDING]) expect(await control(name).count(), name).toBe(0);
+
+        expect(await control(WORDS.brain.action.confirm!).count()).toBe(1);
+
+        const unfix = control(WORDS.brain.action.unfix!);
+        const box = (await unfix.boundingBox())!;
+
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+        await unfix.click();
+        await note.waitFor({ state: "detached" });
+        expect(writes.map((write) => [write.method, write.path])).toEqual([["DELETE", "/brains/1/memories/92/fixed"]]);
+
+        for (const name of [WORDS.brain.action.edit!, ...ENDING]) expect(await control(name).count(), name).toBe(1);
+
+        await control(WORDS.brain.action.fix!).click();
+        await note.waitFor();
+        expect(writes[1]).toEqual({ method: "PUT", path: "/brains/1/memories/92/fixed", body: { actorName: "screen" } });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      }, 90_000);
+    }
+
+    test("the layer view carries a fixed piece nowhere, and a drop that would write it writes nothing", async () => {
+      rows.find((row) => row.text === "lore two")!.fixed = true;
+
+      await page.setViewportSize(WIDE);
+      await open("?layer=2");
+
+      expect(await piece("lore two").locator("[data-fixed]").count()).toBe(1);
+      expect(await piece("lore two").getAttribute("draggable")).toBe("false");
+      expect(await piece("lore two").getByRole("button", { name: WORDS.brain.action.up!, exact: true }).count()).toBe(0);
+      expect(await piece("lore one").getByRole("button", { name: WORDS.brain.action.down!, exact: true }).isDisabled()).toBe(true);
+
+      await pick(piece("lore four"));
+      await bring(piece("lore two"), "upper");
+      await page.mouse.up();
+      await until(async () => (await notices()).includes(WORDS.brain.error.fixed!), "why nothing was written");
+      expect(writes).toEqual([]);
+    }, 60_000);
+
+    test("teaching offers a fixed memory no strengthening and no contradiction", async () => {
+      rows.find((row) => row.text === "lore two")!.fixed = true;
+
+      await page.setViewportSize(WIDE);
+      await open("?layer=2");
+      await page.keyboard.press("n");
+      await page.getByRole("menuitem", { name: WORDS.brain.action.teach! }).click();
+
+      const dialog = page.getByRole("dialog");
+
+      await dialog.getByRole("textbox", { name: WORDS.brain.field.text! }).fill("Lore two is told otherwise.");
+      await dialog.getByRole("button", { name: WORDS.brain.action.similar!, exact: true }).click();
+
+      const candidate = dialog.locator("li", { hasText: "lore two" });
+
+      await candidate.getByRole("button").click();
+      await page.getByRole("listbox").waitFor();
+      expect(await page.getByRole("option").allInnerTexts()).toEqual([
+        WORDS.brain.judgement.unrelated!,
+        WORDS.brain.judgement.duplicate!
+      ]);
+      await page.keyboard.press("Escape");
+    }, 60_000);
+
+    test("a row fixed by another writer refuses the move asked for, in the screen's own words", async () => {
+      rows.push({ id: 93, type: "lore", text: FIXED_TEXT, layerId: null, position: 0, status: "active" });
+      fixedElsewhere = 93;
+
+      await page.setViewportSize(WIDE);
+      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
+      await page.getByText(FIXED_TEXT).first().click();
+      await control(WORDS.brain.action.done!).click();
+
+      const dialog = page.getByRole("dialog");
+
+      await dialog.getByRole("button", { name: WORDS.brain.action.done!, exact: true }).click();
+      await until(async () => (await notices()).includes(WORDS.brain.error.fixed!), "the refusal in the screen's own words");
+      await dialog.waitFor({ state: "hidden" });
+      await page.locator("[data-fixed-note]").waitFor();
+      expect(await control(WORDS.brain.action.done!).count()).toBe(0);
     }, 90_000);
   });
 });

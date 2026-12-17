@@ -40,6 +40,14 @@
         </div>
       </div>
 
+      <div v-if="memory.fixed" class="flex items-center gap-2 border-b border-default px-4 py-2" data-fixed-note>
+        <UIcon name="i-material-symbols-shield-lock-outline" class="size-4 shrink-0 text-muted" aria-hidden="true" />
+        <div class="min-w-0 flex-1">
+          <UBadge color="neutral" variant="soft" size="sm">{{ t("brain.label.fixed") }}</UBadge>
+          <p class="mt-1 text-sm text-muted">{{ t("brain.hint.fixed") }}</p>
+        </div>
+      </div>
+
       <div class="flex flex-col gap-4 p-4">
         <div v-if="!editing">
           <BrainText :text="memory.text" text-class="text-base whitespace-pre-wrap select-text" />
@@ -81,10 +89,11 @@
           <!-- Recording a use is not a change of the row, so it stands for a held row as for any other. -->
           <UButton v-if="live && memory.id === live.id" size="sm" color="neutral" variant="outline" icon="i-material-symbols-thumb-up-outline" :label="t('brain.action.confirm')" :loading="busy" @click="confirm" />
           <template v-if="heldBy === null">
-            <UButton v-if="isLive" size="sm" color="neutral" variant="outline" icon="i-material-symbols-task-alt" :label="t('brain.action.done')" @click="askMove('done')" />
-            <UButton v-if="isLive" size="sm" color="error" variant="outline" icon="i-material-symbols-block" :label="t('brain.action.invalidate')" @click="askMove('invalidated')" />
-            <UButton v-if="isLive" size="sm" color="error" variant="outline" icon="i-material-symbols-undo" :label="t('brain.action.retract')" @click="askMove('retracted')" />
+            <UButton v-if="closable" size="sm" color="neutral" variant="outline" icon="i-material-symbols-task-alt" :label="t('brain.action.done')" @click="askMove('done')" />
+            <UButton v-if="closable" size="sm" color="error" variant="outline" icon="i-material-symbols-block" :label="t('brain.action.invalidate')" @click="askMove('invalidated')" />
+            <UButton v-if="closable" size="sm" color="error" variant="outline" icon="i-material-symbols-undo" :label="t('brain.action.retract')" @click="askMove('retracted')" />
             <UButton v-if="restorable" size="sm" color="neutral" variant="outline" icon="i-material-symbols-undo" :label="t('brain.action.restore')" :loading="busy" @click="restore" />
+            <UButton v-if="isLive" size="sm" color="neutral" variant="outline" :icon="memory.fixed ? 'i-material-symbols-lock-open-outline' : 'i-material-symbols-shield-lock-outline'" :label="t(memory.fixed ? 'brain.action.unfix' : 'brain.action.fix')" :loading="fixing" :disabled="busy" data-fix @click="setFixed(!memory.fixed)" />
           </template>
         </div>
 
@@ -223,6 +232,7 @@ const memory = ref<Memory | null>(null);
 const versions = ref<Memory[]>([]);
 const failure = ref("");
 const busy = ref(false);
+const fixing = ref(false);
 const editing = ref(false);
 const moving = ref(false);
 const moveTo = ref<MemoryStatus>("done");
@@ -272,7 +282,9 @@ const isLive = computed(() => memory.value?.status === "active" || memory.value?
 // What a service of the deployment left standing in this brain: the screen reads it and ends none of it
 // (docs/design.md, 「What a holder leaves」). Recording its use is the one act here a held row takes.
 const heldBy = computed(() => memory.value?.heldBy ?? null);
-const editable = computed(() => isLive.value && !props.readOnly && heldBy.value === null);
+// A fixed row is neither edited nor closed until its fix is lifted (docs/design.md, 「Versions」).
+const closable = computed(() => isLive.value && memory.value?.fixed !== true);
+const editable = computed(() => closable.value && !props.readOnly && heldBy.value === null);
 const restorable = computed(
   () =>
     memory.value !== null &&
@@ -436,19 +448,19 @@ function askMove(status: MemoryStatus): void {
 
 // The one place a write from this row answers the brain's refusal of it. Every write whose row no longer
 // stands as the screen took it is refused under one code, so whose row it has become is read off the row
-// itself rather than from the failure: a row a service of the deployment left is kept from here, and one
-// another writer moved is shown as it now stands. Where the failure refuses nothing about this row, nothing
-// is said here and the caller tells it as a failure to save.
-async function refuse(error: unknown): Promise<"held" | "moved" | null> {
+// itself rather than from the failure: a row a service of the deployment left is kept from here, a fixed one
+// until its fix is lifted, and one another writer moved is shown as it now stands. Where the failure refuses
+// nothing about this row, nothing is said here and the caller tells it as a failure to save.
+async function refuse(error: unknown): Promise<"held" | "fixed" | "moved" | null> {
   if (api.refusalCode(error) !== "conflict") return null;
 
   await read();
 
-  const held = heldBy.value !== null;
+  const why = heldBy.value !== null ? "held" : memory.value?.fixed === true ? "fixed" : "moved";
 
-  island.say({ tone: "warning", title: t(held ? "brain.error.held" : "brain.error.conflict") });
+  island.say({ tone: "warning", title: t(why === "moved" ? "brain.error.conflict" : `brain.error.${why}`) });
 
-  return held ? "held" : "moved";
+  return why;
 }
 
 async function move(status: MemoryStatus): Promise<void> {
@@ -474,11 +486,11 @@ async function move(status: MemoryStatus): Promise<void> {
     if (moved.id !== found.id) emit("open", moved.id);
     else await read();
   } catch (error) {
-    // A row a service keeps is moved by nothing here, so the ask for the move goes with the refusal that found
-    // it. A row another writer moved keeps the ask open over the version now shown.
+    // A row a service keeps, or a fixed one, is moved by nothing here, so the ask for the move goes with the
+    // refusal that found it. A row another writer moved keeps the ask open over the version now shown.
     const refusal = await refuse(error);
 
-    if (refusal === "held") moving.value = false;
+    if (refusal === "held" || refusal === "fixed") moving.value = false;
     else if (refusal === null) island.fail(error, t("brain.error.save"));
   } finally {
     busy.value = false;
@@ -501,6 +513,24 @@ async function restore(): Promise<void> {
     if ((await refuse(error)) === null) island.fail(error, t("brain.error.save"));
   } finally {
     busy.value = false;
+  }
+}
+
+async function setFixed(fixed: boolean): Promise<void> {
+  const found = memory.value;
+
+  if (found === null) return;
+
+  fixing.value = true;
+
+  try {
+    await api.fixMemory(props.brainId, found.id, fixed);
+    emit("changed");
+    await read();
+  } catch (error) {
+    if ((await refuse(error)) === null) island.fail(error, t("brain.error.save"));
+  } finally {
+    fixing.value = false;
   }
 }
 

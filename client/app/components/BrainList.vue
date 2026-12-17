@@ -35,6 +35,9 @@
           <span v-if="row.original.heldBy" role="img" :aria-label="t('brain.label.held')" :title="t('brain.label.held')" class="me-1 inline-flex items-center" data-held>
             <UIcon name="i-material-symbols-lock-outline" class="size-4 text-muted" aria-hidden="true" />
           </span>
+          <span v-if="row.original.fixed" role="img" :aria-label="t('brain.label.fixed')" :title="t('brain.label.fixed')" class="me-1 inline-flex items-center" data-fixed>
+            <UIcon name="i-material-symbols-shield-lock-outline" class="size-4 text-muted" aria-hidden="true" />
+          </span>
           <span :title="reader.of(row.original.text) === undefined ? undefined : row.original.text">{{ reader.shown(row.original.text) }}</span>
         </template>
         <template #layer-cell="{ row }">{{ layerName(row.original.layerId) }}</template>
@@ -63,6 +66,9 @@
                 <BrainStatus :status="memory.status" />
                 <span v-if="memory.heldBy" role="img" :aria-label="t('brain.label.held')" :title="t('brain.label.held')" class="inline-flex items-center" data-held>
                   <UIcon name="i-material-symbols-lock-outline" class="size-4 text-muted" aria-hidden="true" />
+                </span>
+                <span v-if="memory.fixed" role="img" :aria-label="t('brain.label.fixed')" :title="t('brain.label.fixed')" class="inline-flex items-center" data-fixed>
+                  <UIcon name="i-material-symbols-shield-lock-outline" class="size-4 text-muted" aria-hidden="true" />
                 </span>
                 <span class="ms-auto tabular-nums">{{ day(memory.validFrom) }}</span>
               </div>

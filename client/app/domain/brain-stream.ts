@@ -5,7 +5,7 @@ import { brainAddress } from "./brain-api";
 // stream the brain refused is opened afresh after a pause, and `onChange` is called then too, since what
 // happened in between is not known.
 
-const KINDS = ["memory.written", "memory.moved", "layer.changed", "subject.created", "subject.changed"];
+const KINDS = ["memory.written", "memory.moved", "memory.marked", "layer.changed", "subject.created", "subject.changed"];
 const GATHER_MS = 400;
 const REOPEN_MS = 3_000;
 

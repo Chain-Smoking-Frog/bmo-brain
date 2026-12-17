@@ -990,6 +990,10 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   (which version it is, the versions before and after it, the row that superseded it), the use (how often, when
   last, the importance), the moment of its consolidation, its writer and its labels. A superseded
   version opens under a band leading to the live one.
+- **A fixed row** (「Versions」) carries its mark in the list, the layer view and the row view, and offers no
+  edit, no move down and no carry: a pending one is still approved, and any is still confirmed. The row view fixes
+  a live row no holder left and lifts its fix. A layer's move that would have to write a fixed or a held row
+  writes nothing and says why, and teaching offers no strengthening or contradiction of a fixed memory.
 - **Moves.** Only the moves the status table allows stand as buttons: an `active` row is done or
   invalidated, a `pending` row is approved to `active`, done or invalidated, a `done` or `invalidated`
   lineage is restored, a superseded row has none. A move down asks for its reason; a move to `done` may take

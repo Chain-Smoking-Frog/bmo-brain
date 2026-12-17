@@ -184,6 +184,10 @@ export function moveMemory(
   });
 }
 
+export function fixMemory(brainId: number, id: number, fixed: boolean): Promise<Memory> {
+  return $fetch<Memory>(under(brainId, `/memories/${id}/fixed`), fixed ? { method: "PUT", body: { actorName: SCREEN_ACTOR } } : { method: "DELETE" });
+}
+
 export function restoreMemory(brainId: number, id: number, text: string | null): Promise<Memory> {
   return $fetch<Memory>(under(brainId, `/memories/${id}/restorations`), {
     method: "POST",
