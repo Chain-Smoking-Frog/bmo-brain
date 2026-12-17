@@ -193,6 +193,30 @@ async fn no_write_changes_or_closes_a_fixed_row() {
         )
         .await,
     ),
+    refusal_of(
+      client
+        .learn(
+          brain,
+          &Learning {
+            source: Source::Inferred,
+            replaces: vec![kept.id],
+            ..learning("The gate is open.")
+          },
+        )
+        .await,
+    ),
+    refusal_of(
+      client
+        .learn(
+          brain,
+          &Learning {
+            source: Source::Told,
+            replaces: vec![kept.id],
+            ..learning("The gate is open.")
+          },
+        )
+        .await,
+    ),
   ];
   for answer in answers {
     assert!(answer.contains(&format!("Memory {} is fixed", kept.id)), "{answer}");
@@ -206,6 +230,27 @@ async fn no_write_changes_or_closes_a_fixed_row() {
     assert_eq!(row.status, MemoryStatus::Active, "{row:?}");
   }
   assert_eq!(client.memory(brain, kept.id).await.unwrap().text, "The gate stays shut.");
+}
+
+#[tokio::test]
+async fn a_members_proposal_replaces_no_fixed_row() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let unit = brain(client, BrainKind::Org, "company-a", "unit-a").await;
+  let kept = NewMemory {
+    standing: Some(Standing::Head),
+    ..fixed_memory("Badges are worn.")
+  };
+  let kept = client.memory_add(unit, &kept).await.unwrap();
+
+  let proposal = Learning {
+    standing: Some(Standing::Member),
+    replaces: vec![kept.id],
+    ..learning("Badges are optional.")
+  };
+  let answer = refusal_of(client.learn(unit, &proposal).await);
+  assert!(answer.contains(&format!("Memory {} is fixed", kept.id)), "{answer}");
+  assert_eq!(every_row(client, unit).await.len(), 1);
 }
 
 #[tokio::test]

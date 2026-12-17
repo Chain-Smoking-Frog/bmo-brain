@@ -291,6 +291,20 @@ impl Store {
       }
     }
 
+    // A heard learning closes nothing, yet naming a fixed row among what it replaces is refused all the same.
+    if behind.is_none() {
+      let fixed: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM memories WHERE brain_id = $1 AND id = ANY($2) AND fixed ORDER BY id LIMIT 1",
+      )
+      .bind(brain_id)
+      .bind(&body.replaces)
+      .fetch_optional(&mut *tx)
+      .await?;
+      if let Some(id) = fixed {
+        super::held::fixed(&self.row_of(&mut tx, brain_id, id, false).await?, "learning")?;
+      }
+    }
+
     let memory = if let Some(id) = body.strengthens.filter(|_| behind.is_none()) {
       // The version keeps the row's concepts where the learning names none, and its other subjects likewise.
       let carried: Vec<(i64, bool)> = sqlx::query_as(
