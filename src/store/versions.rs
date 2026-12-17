@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use bmo_brain_client::{
-  Confirmations, Hits, Labels, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion,
-  NewMemory, Page, Restoration, SubjectKey, SubjectRef, TypeCount, TypesQuery,
+  Confirmations, Hits, Labels, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
+  MemoryVersion, NewMemory, Page, Restoration, SubjectKey, SubjectRef, TypeCount, TypesQuery,
 };
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
@@ -1052,6 +1052,53 @@ impl Store {
     let memory = self.member_of(&mut tx, brain_id, new_id).await?;
     publish(&mut tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
     self.commit(tx).await?;
+    Ok(memory)
+  }
+
+  /// A live memory fixed where it stands, with no version written (docs/design.md, 「Versions」).
+  pub async fn memory_fix(&self, brain_id: i64, id: i64, body: &MemoryFix) -> Held<Memory> {
+    given("actorName", &body.actor_name)?;
+    let mut tx = self.begin().await?;
+    let brain = brain_of(&mut tx, brain_id).await?;
+    let row = self.row_of(&mut tx, brain_id, id, true).await?;
+    let about = about_row(&mut tx, &row).await?;
+    heads_only(&brain, judged(body.standing, &[&about]), "fix")?;
+    let memory = self.fix_in(&mut tx, &row, true).await?;
+    self.commit(tx).await?;
+    Ok(memory)
+  }
+
+  /// A live memory's fix lifted. The route lets the console's caller alone reach this.
+  pub async fn memory_unfix(&self, brain_id: i64, id: i64) -> Held<Memory> {
+    let mut tx = self.begin().await?;
+    let row = self.row_of(&mut tx, brain_id, id, true).await?;
+    let memory = self.fix_in(&mut tx, &row, false).await?;
+    self.commit(tx).await?;
+    Ok(memory)
+  }
+
+  /// A live row's flag set where it differs, publishing `memory.marked` then alone.
+  async fn fix_in(&self, tx: &mut PgConnection, row: &MemoryRow, fixed: bool) -> Held<Memory> {
+    super::held::held(row, "fix")?;
+    let status = row.status()?;
+    if !status.is_live() {
+      return Err(Fault::Conflict(format!(
+        "Memory {id} is {status}; a fix is set and lifted on a live row.",
+        id = row.id,
+        status = status.name()
+      )));
+    }
+    if row.fixed != fixed {
+      sqlx::query("UPDATE memories SET fixed = $2 WHERE id = $1")
+        .bind(row.id)
+        .bind(fixed)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let memory = self.member_of(&mut *tx, row.brain_id, row.id).await?;
+    if row.fixed != fixed {
+      publish(&mut *tx, "memory.marked", Some(&event_scope(row.brain_id)), &memory).await?;
+    }
     Ok(memory)
   }
 

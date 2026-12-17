@@ -1,14 +1,15 @@
 //! A fixed row (docs/design.md, 「Versions」): no version, merge, status move, learning or brain file's row of
 //! its key changes or closes it, and no turn's words end it, while it is still handed out, confirmed and
-//! approved.
+//! approved. Any writer fixes a live row and the console's caller alone lifts the fix; a brain file carries it.
 
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, BrainKind, ClientFailure, Confirmations, ExportQuery, Learning, MemoriesQuery, Memory,
-  MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewMemory, RecallAsk, Source, Standing,
+  BrainClient, BrainKind, ClientFailure, Confirmations, Declaration, DeclaredMemory, ExportQuery, Learning,
+  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain,
+  NewMemory, RecallAsk, Source, Standing,
 };
-use support::{Served, labels, refused};
+use support::{Account, CONSOLE_TOKEN, Served, labels, refused};
 
 fn memory(text: &str) -> NewMemory {
   NewMemory {
@@ -72,6 +73,25 @@ fn moved_to(status: MemoryStatus, text: Option<&str>) -> MemoryMove {
     text: text.map(str::to_owned),
     standing: None,
   }
+}
+
+fn by(standing: Option<Standing>) -> MemoryFix {
+  MemoryFix {
+    actor_name: "writer-a".to_owned(),
+    standing,
+  }
+}
+
+/// A client calling as the console relays an administrator's screen: the console's token and the role.
+fn console(served: &Served) -> BrainClient {
+  let mut headers = reqwest::header::HeaderMap::new();
+  headers.insert("Owner-Role", reqwest::header::HeaderValue::from_static("administrator"));
+  let http = reqwest::Client::builder().default_headers(headers).build().unwrap();
+  served.with_token(CONSOLE_TOKEN).with_http(http)
+}
+
+async fn marked(served: &Served) -> usize {
+  served.event_kinds().await.iter().filter(|kind| *kind == "memory.marked").count()
 }
 
 async fn brain(client: &BrainClient, kind: BrainKind, account: &str, agent: &str) -> i64 {
@@ -349,4 +369,125 @@ async fn an_org_brain_takes_a_fix_from_a_head_alone() {
   let member = client.memory_add(unit, &asked(Standing::Member)).await;
   assert_eq!(refused(member), (403, "forbidden".to_owned()));
   assert!(client.memory_add(unit, &asked(Standing::Head)).await.unwrap().fixed);
+
+  let loose = NewMemory {
+    standing: Some(Standing::Head),
+    ..memory("Lights go out.")
+  };
+  let loose = client.memory_add(unit, &loose).await.unwrap();
+  let member = client.memory_fix(unit, loose.id, &by(Some(Standing::Member))).await;
+  assert_eq!(refused(member), (403, "forbidden".to_owned()));
+  assert!(client.memory_fix(unit, loose.id, &by(Some(Standing::Head))).await.unwrap().fixed);
+}
+
+#[tokio::test]
+async fn any_writer_fixes_a_row_where_it_stands_and_the_consoles_caller_alone_lifts_the_fix() {
+  let account = Account::new().await;
+  let served = Served::keyed(&account.address).await;
+  let client = &served.client;
+  let brain = brain(client, BrainKind::Agent, "account-a", "agent-a").await;
+  account.knows("key-a", "unit-a", &[&format!("editor brain/brain:{brain}")]);
+  let key = served.with_token("key-a");
+  let row = client.memory_add(brain, &memory("The gate stays shut.")).await.unwrap();
+
+  let fixed = key.memory_fix(brain, row.id, &by(None)).await.unwrap();
+  assert_eq!((fixed.id, fixed.fixed), (row.id, true));
+  // A fix already standing is answered as it stands, by the service's token and the console's alike.
+  assert!(client.memory_fix(brain, row.id, &by(None)).await.unwrap().fixed);
+  assert!(console(&served).memory_fix(brain, row.id, &by(None)).await.unwrap().fixed);
+  assert_eq!(marked(&served).await, 1);
+  refusal_of(client.memory_version(brain, row.id, &version("The gate is open.")).await);
+
+  let forbidden = (403, "forbidden".to_owned());
+  assert_eq!(refused(client.memory_unfix(brain, row.id).await), forbidden);
+  assert_eq!(refused(key.memory_unfix(brain, row.id).await), forbidden);
+  assert_eq!(refused(served.with_token(CONSOLE_TOKEN).memory_unfix(brain, row.id).await), forbidden);
+  assert!(client.memory(brain, row.id).await.unwrap().fixed);
+
+  let freed = console(&served).memory_unfix(brain, row.id).await.unwrap();
+  assert_eq!((freed.id, freed.fixed), (row.id, false));
+  assert_eq!(marked(&served).await, 2);
+  assert_eq!(every_row(client, brain).await.len(), 1);
+  client.memory_version(brain, row.id, &version("The gate is open.")).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_closed_row_and_a_held_row_take_no_fix() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain(client, BrainKind::Agent, "account-a", "agent-a").await;
+  let closed = client.memory_add(brain, &memory("Water the plants.")).await.unwrap();
+  client.memory_move(brain, closed.id, &moved_to(MemoryStatus::Done, None)).await.unwrap();
+  let answer = refusal_of(client.memory_fix(brain, closed.id, &by(None)).await);
+  assert!(answer.contains("is done"), "{answer}");
+  refusal_of(console(&served).memory_unfix(brain, closed.id).await);
+
+  client
+    .declare(&Declaration {
+      within: None,
+      held_by: "holder-a".to_owned(),
+      memories: vec![DeclaredMemory {
+        key: "when".to_owned(),
+        kind: "tip".to_owned(),
+        text: "Use it so.".to_owned(),
+        ..DeclaredMemory::default()
+      }],
+    })
+    .await
+    .unwrap();
+  let held = every_row(client, brain).await.into_iter().find(|row| row.held_by.is_some()).unwrap();
+  let answer = refusal_of(client.memory_fix(brain, held.id, &by(None)).await);
+  assert!(answer.contains("holder-a"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_brain_file_carries_a_fix_and_a_file_of_an_older_shape_reads_unfixed() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let source = brain(client, BrainKind::Agent, "account-a", "agent-a").await;
+  let keyed = |text: &str| NewMemory {
+    key: Some("rules:gate".to_owned()),
+    ..memory(text)
+  };
+  let kept = NewMemory {
+    fixed: Some(true),
+    ..keyed("The gate stays shut.")
+  };
+  client.memory_add(source, &kept).await.unwrap();
+  client.memory_add(source, &memory("A row of no fix.")).await.unwrap();
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+
+  let empty = brain(client, BrainKind::Agent, "account-a", "agent-b").await;
+  client.inject(empty, file.clone()).await.unwrap();
+  let fixes = |rows: Vec<Memory>| rows.into_iter().map(|row| (row.text, row.fixed)).collect::<Vec<_>>();
+  assert_eq!(
+    fixes(every_row(client, empty).await),
+    [("The gate stays shut.".to_owned(), true), ("A row of no fix.".to_owned(), false)]
+  );
+
+  // Over a live row of the same words and no fix, the file's fixed row is a version of its own.
+  let same = brain(client, BrainKind::Agent, "account-a", "agent-c").await;
+  let loose = client.memory_add(same, &keyed("The gate stays shut.")).await.unwrap();
+  assert_eq!(client.inject(same, file.clone()).await.unwrap().memories_superseded, 1);
+  let rows = every_row(client, same).await;
+  let live = rows.iter().find(|row| row.status == MemoryStatus::Active && row.key.is_some()).unwrap();
+  assert!(live.fixed && live.supersedes == [loose.id], "{live:?}");
+
+  let older = brain(client, BrainKind::Agent, "account-a", "agent-d").await;
+  client.inject(older, of_shape_five(&file)).await.unwrap();
+  assert!(every_row(client, older).await.iter().all(|row| !row.fixed));
+}
+
+/// The file as a shape-5 brain wrote it: no `fixed` column.
+fn of_shape_five(file: &[u8]) -> Vec<u8> {
+  let path = std::env::temp_dir().join(format!("brain-shape-five-{}.sqlite", std::process::id()));
+  std::fs::write(&path, file).unwrap();
+  let database = rusqlite::Connection::open(&path).unwrap();
+  database
+    .execute_batch("ALTER TABLE memories DROP COLUMN fixed; UPDATE brain_file SET shape = 5;")
+    .unwrap();
+  database.close().unwrap();
+  let older = std::fs::read(&path).unwrap();
+  std::fs::remove_file(&path).unwrap();
+  older
 }

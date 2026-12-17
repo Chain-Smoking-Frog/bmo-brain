@@ -316,6 +316,24 @@ export interface paths {
         patch: operations["moveMemory"];
         trace?: never;
     };
+    "/brains/{brainId}/memories/{memoryId}/fixed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Fix a live memory, so that it may not be overwritten. */
+        put: operations["fixMemory"];
+        post?: never;
+        /** Lift a live memory's fix; the console's token alone lifts it. */
+        delete: operations["unfixMemory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/memories/{memoryId}/restorations": {
         parameters: {
             query?: never;
@@ -1400,6 +1418,12 @@ export interface components {
             validFrom: number;
             /** Format: int64 */
             validTo: number | null;
+        };
+        /** @description A live memory fixed, so that it may not be overwritten. */
+        MemoryFix: {
+            actorName: string;
+            /** @description Who writes into an org brain; `member` where none is given. A head alone fixes a row. */
+            standing?: components["schemas"]["Standing"] | null;
         };
         /**
          * @description One row written over several live rows about the same thing: the new row starts a lineage, and each
@@ -3101,6 +3125,66 @@ export interface operations {
                 "application/json": components["schemas"]["MemoryMove"];
             };
         };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    fixMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                memoryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryFix"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    unfixMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                memoryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Answered. */
             200: {

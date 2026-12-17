@@ -6,6 +6,7 @@ mod brains;
 mod client;
 mod wire;
 
+pub use brains::MemoryFix;
 pub use brains::{
   Audience, Brain, BrainKind, BrainsQuery, Confirmations, Consolidated, ExportQuery, Fold, Folded, Hits,
   Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge,

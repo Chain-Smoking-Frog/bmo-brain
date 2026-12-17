@@ -22,6 +22,7 @@ export type Layer = Schemas["Layer"];
 export type LayerChange = Schemas["LayerChange"];
 export type LayerPage = Schemas["LayerPage"];
 export type Memory = Schemas["Memory"];
+export type MemoryFix = Schemas["MemoryFix"];
 export type MemoryMove = Schemas["MemoryMove"];
 export type MemoryPage = Schemas["MemoryPage"];
 export type MemoryVersion = Schemas["MemoryVersion"];

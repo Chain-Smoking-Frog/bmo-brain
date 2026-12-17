@@ -116,6 +116,7 @@ events as a page instead.
 | `layer.changed` | a layer is added or changed | the layer |
 | `memory.written` | a version of a memory is written, first or superseding | the memory, its `supersedes` naming the rows it replaced; each replaced row's `memory.moved`, with its words and its `supersededBy`, stands just before it in the same transaction, so a reader sees the old and the new words without reading either row |
 | `memory.moved` | a memory's status moves | the memory |
+| `memory.marked` | a live memory's fix is set or lifted where it stands (「Memories」) | the memory |
 
 ## Brains
 
@@ -305,7 +306,7 @@ injected), `type`, `text`, `layerId` (or null), `position`, `subjects` (each `id
 10), `useCount` (how often it was used: handed out, reported used, confirmed or read explicitly), `lastUsedAt`
 (its latest use, or null), `lastConfirmedAt`, `consolidatedAt`, `actorName`, `reason` (why its status was moved,
 as the mover said, or null), `labels`, `locked`, `internalOnly`, `shared`, `heldBy` (the key of the holder that
-left it, or null; 「Declarations and holders」) and `createdAt`.
+left it, or null; 「Declarations and holders」), `fixed` (whether it may not be overwritten) and `createdAt`.
 
 `locked`, `internalOnly` and `shared` are an org memory's marks (`docs/design.md`, 「Org brains」): no lower unit
 overrides its topic; it is kept from a room where someone outside the company sits; and it is a memory about a
@@ -322,13 +323,22 @@ clears or changes it. While such a row stands, every write that would change or 
 `conflict` naming its holder, and only its holder's next declaration or a withdrawal of its key ends it. Its
 use is recorded as any other row's is, and a recall hands it out as 「Recall」 states.
 
+`fixed` is whether the row may not be overwritten (`docs/design.md`, 「Versions」). A first version and a
+learning take it, false where none is given, and `PUT /memories/{memoryId}/fixed` sets it on a live row. While a
+row is fixed, a version, a merge, a move but a pending row's approval, a
+learning that strengthens or replaces it and a brain file holding a live row of its key are answered 409
+`conflict` naming the row, with nothing of the call written, and a recall's release words leave it standing. Its
+use and confirmations are recorded as any other row's are. `DELETE /memories/{memoryId}/fixed` lifts the fix, for
+the console's token alone: the service's token and a key are 403 `forbidden`. A restored version is not fixed.
+
 `standing` is who writes into an org brain, as the caller checked it: `head`, a head of the unit or a holder
 of its grant to write org memory; `person`, the person the memory is about; or `member`, which a write that
-names none is. A first version, a version, a merge, a move, a restoration and a learning take it. `person` is
+names none is. A first version, a version, a merge, a move, a restoration, a fix and a learning take it. `person` is
 taken as `head` where the memory written, or the row moved or restored, is `shared` and links one subject of
 type `person` alone, and as `member` otherwise. A member's first version or learning is a proposal, written as a
 `rumor` whatever its `type`, closing nothing: a learning's `replaces` closes nothing and its `strengthens` is
-answered 403 `forbidden`, as a member's version, merge, move and restoration are. An agent's brain reads no
+answered 403 `forbidden`, as a member's version, merge, move, restoration and fix are, a fix asked by a first
+version or a learning among them. An agent's brain reads no
 standing.
 
 `recallCondition` is the situation in which the memory is needed and `releaseCondition` the situation that ends
@@ -355,12 +365,14 @@ moves a caller's word may make:
 | Route | Does | Answers |
 |---|---|---|
 | `GET /memories` | lists by `type` and `status` (each one value or several, comma-separated), `excludeTypes` (comma-separated), `layerId`, `unfiled` (true for the rows in no layer), `subjectId`, `key`, `lineageId`, `ids` (comma-separated), `supersededBy` (comma-separated: the rows superseded by these), `held` (true for the rows a holder left, false for the brain's own), `label` (`key` or `key=value`), `q` (words the text holds), `situation` (words the `recallCondition` holds; a first page by `q` with no `asOf` also takes the `vector_candidates` live rows that pass the other filters nearest the words in meaning, the two lists fused by Reciprocal Rank Fusion and the page cut at `limit`) and `asOf` (a moment: the rows that held then, `validFrom` at or before it and `validTo` after it or, with none, `supersededAt` after it or null, whatever their status now, never a `retracted` row), in the order `order` names; a list by `key`, `subjectId`, `type`, `q` or `situation` is an explicit read, which records a use of each live row of the page it answers unless `record` is false (true where none is given) | 200, a page |
-| `POST /memories` | writes a first version: `type`, `text`, `actorName` required; `key`, `layerId`, `position`, `subjectIds`, `subjects` (each `type` and `key`, made where none stands), `importance` (5 where none), `validFrom` (now where none), `status` (`active` where none, or `pending`), `recallCondition`, `releaseCondition`, `labels`, `locked`, `internalOnly`, `standing`; where a live row holds the key and the new `validFrom` is earlier than its own, the row is written already superseded by it in its lineage, `validTo` its `validFrom`, with the reason `earlier-than-live` | 201, the memory; 409 `conflict` where a live row holds the key and the new `validFrom` is not earlier than its own |
+| `POST /memories` | writes a first version: `type`, `text`, `actorName` required; `key`, `layerId`, `position`, `subjectIds`, `subjects` (each `type` and `key`, made where none stands), `importance` (5 where none), `validFrom` (now where none), `status` (`active` where none, or `pending`), `recallCondition`, `releaseCondition`, `labels`, `locked`, `internalOnly`, `fixed`, `standing`; where a live row holds the key and the new `validFrom` is earlier than its own, the row is written already superseded by it in its lineage, `validTo` its `validFrom`, with the reason `earlier-than-live` | 201, the memory; 409 `conflict` where a live row holds the key and the new `validFrom` is not earlier than its own |
 | `GET /memories/{memoryId}` | reads one | 200; 404 |
 | `PATCH /memories/{memoryId}` | moves its status: `status`, `actorName`, `standing`, `at` (when it stopped holding, now where none), `reason` (kept on the row moved), `text` (for a move to `done`: the words it ended on, written as a new version that is then moved; for a move to `retracted`: what the speaker meant instead, written as a new active version, the row named retracted and pointing at it; each in one transaction); the row moved records the moment of the move as its `supersededAt` | 200, the row moved (for a retraction with `text`, the retracted row); 400 for `text` on another move; 404; 409 for a move the table does not allow |
 | `POST /memories/{memoryId}/restorations` | restores a closed lineage: the row named is the newest of a `done` or `invalidated` lineage, never a `retracted` one; `actorName` required, `standing`, `text` (the closed row's where none) and `labels` (the closed row's where none, replacing them whole); a new `active` version is written in the lineage, holding from now with no reason, and the closed row stays as it was, its reason, `validTo` and `supersededAt` with it | 201, the new version; 404; 409 where the row is not the newest of its lineage, is not `done` or `invalidated`, or a live row holds its key |
 | `POST /memories/{memoryId}/versions` | writes a new version over a live one: `actorName` required; `text`, `type`, `layerId` (a null takes it out of every layer), `position` (after the last of the layer it moves into, or of the unfiled, where it moves and none is given), `subjectIds` or `subjects` (replacing the subjects whole), `importance`, `validFrom`, `recallCondition`, `releaseCondition` (a null clears one), `labels`, `locked`, `internalOnly`, each taken from the old version where not given, and `standing` | 201, the new version; the old is `superseded` with `validTo` the new one's `validFrom`; 409 over a row that is not live |
 | `POST /merges` | writes one row over several: `memoryIds` (two or more live rows), `type`, `text`, `actorName` required; `key`, `layerId`, `position`, `subjectIds` or `subjects` (the union of the merged rows' subjects where none is given), `importance` (the highest merged where none), `validFrom` (now where none), `recallCondition` and `releaseCondition` (the one the merged rows share where none is given), `labels`, `locked` and `internalOnly` (set where any merged row carries it, where none is given), `standing`; each merged row becomes `superseded` pointing at the new one | 201, the new row; 400; 404; 409 for a row that is not live |
+| `PUT /memories/{memoryId}/fixed` | fixes a live row where it stands, writing no version: `actorName` required, `standing` | 200, the memory, as it stands where it is fixed already; 404; 409 for a row that is not live or one a holder left |
+| `DELETE /memories/{memoryId}/fixed` | lifts a live row's fix, for the console's token alone | 200, the memory, as it stands where it is not fixed; 403; 404; 409 for a row that is not live or one a holder left |
 | `GET /lineages/{lineageId}` | every version of a lineage, oldest first | 200, a list; 404 |
 | `POST /hits` | records a hand-out, or the rows the agent used: `memoryIds`, `actorName`, `sessionKey` (which marks the rows for that session), `at`; a use of each row | 201, `recordedCount` |
 | `POST /confirmations` | records confirmations: `memoryIds`, `actorName`, `at`; a use of each row and its `lastConfirmedAt` set, nothing else | 201, `recordedCount` |
@@ -436,7 +448,7 @@ material and its mechanics.
 | Route | Does | Answers |
 |---|---|---|
 | `POST /similar` | `text`, `subjects` (each `type` and `key`), `limit` (10 where none, at most 50), `asOf` (a moment: the rows that held then, as `GET /memories` reads it, in place of the live ones, searched by words alone): the live memories most like the candidate, neither an `episode` nor a `persona`: those about one of its subjects or holding one of its stems, ranked by the relevance recall reckons with the candidate's stems and subjects as the cues, and the `vector_candidates` nearest its text in meaning, the two lists fused by Reciprocal Rank Fusion and ordered by the fused score, then by `id`, highest first | 200, a list |
-| `POST /learnings` | a learning applied whole in one transaction: `type`, `text`, `subjects`, `importance`, `source` (`own`, `owner`, `told`, `inferred`), `confirms` (ids confirmed), `strengthens` (an id given a new version with the text), `replaces` (ids invalidated, unless the source is heard), `grounds` (episode ids linked as subjects of type `episode`), `concepts` (phrases, each linked as a subject of type `concept`; 400 for one holding no word to key it by; a strengthening that names none keeps its row's), `validFrom` (when it began holding; now where none), `key`, `layerId`, `recallCondition`, `releaseCondition`, `sessionKey` (the row written is marked as handed to it), `probe` (words asked of the brain once the row stands: a recall by stems and subjects alone that ends, uses and counts nothing), `actorName`, `labels`, `locked`, `internalOnly`, `standing`; where the new row's `validFrom` is earlier than that of every row it would close, the one it strengthens or all it replaces, it closes none and is written already superseded by the one of them that began first, `validTo` that row's `validFrom`, with the reason `earlier-than-live` | 201: `confirmedCount`, `invalidatedIds`, `written` (the version written, or null where the learning only confirms), `versioned`, `probe` (`found`, and `rank`, the row's place from one among those chosen; null where none was asked or no row written; a probe that fails leaves the learning written and answered, `found` false with `error` saying why, and is logged); 400 for a ground that is no episode; 409 where `strengthens` names a row that is not live |
+| `POST /learnings` | a learning applied whole in one transaction: `type`, `text`, `subjects`, `importance`, `source` (`own`, `owner`, `told`, `inferred`), `confirms` (ids confirmed), `strengthens` (an id given a new version with the text), `replaces` (ids invalidated, unless the source is heard), `grounds` (episode ids linked as subjects of type `episode`), `concepts` (phrases, each linked as a subject of type `concept`; 400 for one holding no word to key it by; a strengthening that names none keeps its row's), `validFrom` (when it began holding; now where none), `key`, `layerId`, `recallCondition`, `releaseCondition`, `fixed` (of the row written), `sessionKey` (the row written is marked as handed to it), `probe` (words asked of the brain once the row stands: a recall by stems and subjects alone that ends, uses and counts nothing), `actorName`, `labels`, `locked`, `internalOnly`, `standing`; where the new row's `validFrom` is earlier than that of every row it would close, the one it strengthens or all it replaces, it closes none and is written already superseded by the one of them that began first, `validTo` that row's `validFrom`, with the reason `earlier-than-live` | 201: `confirmedCount`, `invalidatedIds`, `written` (the version written, or null where the learning only confirms), `versioned`, `probe` (`found`, and `rank`, the row's place from one among those chosen; null where none was asked or no row written; a probe that fails leaves the learning written and answered, `found` false with `error` saying why, and is logged); 400 for a ground that is no episode; 409 where `strengthens` names a row that is not live, or `strengthens` or `replaces` a fixed one |
 | `GET /unconsolidated` | the active `episode` rows not yet consolidated, in priority order (`docs/design.md`, 「Consolidation」), the first `limit` of them (60 where none, at most 500); each the memory with `priority` (gain × (1 + need)), `gain` (importance × (1 + novelty), novelty one less the greatest share of the episode's stems a live row of its subjects holds), `need` and `taggedBy` (the tag it was read out after, or null) beside it | 200, a list |
 | `GET /consolidation` | the consolidation state, the same numbers a recall answers reckoned the same way, nothing recorded: `unconsolidatedImportance` (the sum of the importance of the unconsolidated episodes), `unconsolidatedCount` (how many they are), `threshold` (the rules' `consolidation_threshold`) and `consolidationDue` (whether the sum has reached it); asked with `since` (a moment), also `writtenSince`, how many rows of the brain, of any type and status, were written after it | 200; 400 for a `since` that is no moment; 404 |
 | `POST /consolidated` | `episodeIds`: marks them consolidated | 200, `recordedCount` |
@@ -482,12 +494,14 @@ takes the base layer alone; a named layer that does not stand is 404.
 | Route | Does | Answers |
 |---|---|---|
 | `GET /export` | the brain, or the layers `layers` names (comma-separated) with the subjects and live rows they hold, as a brain file; the held rows a holder left are not written into it | 200, `application/vnd.sqlite3`; 404 for a layer that does not stand |
-| `POST /injections` | reads the brain file in the body (`application/vnd.sqlite3`) into the brain: a layer is reused by its name, a subject by its type and key, a live row whose key a live row of the brain holds supersedes it unless it is the same, every other live row is added; nothing is overwritten | 201, `subjectsAdded`, `layersAdded`, `memoriesAdded`, `memoriesSuperseded`; 400 for a body that is no brain file, of another shape, holding a live row whose key is no key or whose type is `sheet`, or, read into an org brain, holding a live row that links a subject of type `person` and is not shared, or is shared and links none; nothing of such a file is read in; 409 `conflict` where a live row of the brain holds a key a row of the file holds and is held by a holder, naming that holder; nothing of such a file is read in |
+| `POST /injections` | reads the brain file in the body (`application/vnd.sqlite3`) into the brain: a layer is reused by its name, a subject by its type and key, a live row whose key a live row of the brain holds supersedes it unless it is the same, every other live row is added; nothing is overwritten | 201, `subjectsAdded`, `layersAdded`, `memoriesAdded`, `memoriesSuperseded`; 400 for a body that is no brain file, of another shape, holding a live row whose key is no key or whose type is `sheet`, or, read into an org brain, holding a live row that links a subject of type `person` and is not shared, or is shared and links none; nothing of such a file is read in; 409 `conflict` where a live row of the brain holds a key a row of the file holds and is held by a holder, naming that holder, or is fixed; nothing of such a file is read in |
 
 The file is a SQLite database of the tables `brain_file` (`shape`, `exported_at`, `name`), `subjects`,
-`layers`, `memories` and `memory_subjects`, its ids local to the file; this brain writes shape 5 and reads
-shapes 1 to 5, a shape-1 file's rows carrying no condition, a file of shape 1 or 2 a storage strength, which
-is not read, a file of shape 1 to 3 no mark and a file of shape 4 no `shared` mark. Read into an agent's brain,
+`layers`, `memories` and `memory_subjects`, its ids local to the file; this brain writes shape 6 and reads
+shapes 1 to 6, a shape-1 file's rows carrying no condition, a file of shape 1 or 2 a storage strength, which
+is not read, a file of shape 1 to 3 no mark, a file of shape 4 no `shared` mark and a file of shape 1 to 5 no
+`fixed` flag, its rows read unfixed. A fixed row of a file is fixed in either kind of brain, and supersedes an
+unfixed live row of its key even where the two are otherwise the same. Read into an agent's brain,
 a row's marks are false; read into an org brain, a row of a file with no marks is internal-only, not locked and
 not shared, and a row of a shape-4 file is not shared.
 
@@ -531,7 +545,7 @@ layer's own bundle build.
   the routes the service's token does not reach with `x-console-only`.
 - **The routes the screen uses:** `GET /brains` and `GET /brains/{brainId}`; under a brain, the reads of subjects
   and a subject's sheet, layers, memories, lineages, types and tallies, the persona and the export; the writes of
-  subjects, layers, memories, versions, moves, restorations, confirmations and learnings, and the similar ask,
+  subjects, layers, memories, versions, moves, restorations, fixes and their lifting, confirmations and learnings, and the similar ask,
   each in an agent's brain alone, since the screen shows an org brain read-only (`docs/design.md`, 「The
   screen」); and `GET /events`.
 
@@ -551,6 +565,8 @@ layer's own bundle build.
   `/room-moves`, `brain/person:*` for `/person-joins`, `brain/declaration:*` for `/declarations` and `/holders`,
   `brain/stream:events` for `/events`, `brain/console:bundle` for the console bundle's files and `brain/health:root`
   for `/health`.
+- **No key lifts a memory's fix:** `DELETE /brains/{brainId}/memories/{memoryId}/fixed` is 403 `forbidden` to
+  every key and to the service's token (「Memories」).
 - **A key declares its own unit's set alone:** `POST /declarations` with another `heldBy`, and `DELETE
   /holders/{holderKey}` for another key, are 403 `forbidden`. The `holder` commands present the key of the holder's
   own unit where the data root holds one, else the token of `env/brain.env`.
@@ -747,6 +763,7 @@ reads what a turn should know with `brain_recall`, writes what it learns with `b
 | `brain_memory_merge` | `POST /brains/{brainId}/merges` |
 | `brain_memory_version` | `POST /brains/{brainId}/memories/{memoryId}/versions` |
 | `brain_memory_move` | `PATCH /brains/{brainId}/memories/{memoryId}` |
+| `brain_memory_fix` | `PUT /brains/{brainId}/memories/{memoryId}/fixed` |
 | `brain_hits` | `POST /brains/{brainId}/hits` |
 | `brain_confirmations` | `POST /brains/{brainId}/confirmations` |
 | `brain_types` | `GET /brains/{brainId}/types` |

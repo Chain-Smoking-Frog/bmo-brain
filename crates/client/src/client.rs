@@ -7,6 +7,7 @@ use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::brains::MemoryFix;
 use crate::brains::{
   Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState,
   DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected, Layer, LayerChange,
@@ -374,6 +375,18 @@ impl BrainClient {
   pub async fn memory_restore(&self, brain_id: i64, memory_id: i64, body: &Restoration) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "restorations"];
     self.answered(self.send(Method::POST, &path, body)).await
+  }
+
+  /// `PUT /brains/{brainId}/memories/{memoryId}/fixed`
+  pub async fn memory_fix(&self, brain_id: i64, memory_id: i64, body: &MemoryFix) -> Answer<Memory> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "fixed"];
+    self.answered(self.send(Method::PUT, &path, body)).await
+  }
+
+  /// `DELETE /brains/{brainId}/memories/{memoryId}/fixed`, which the console's token alone is answered.
+  pub async fn memory_unfix(&self, brain_id: i64, memory_id: i64) -> Answer<Memory> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "fixed"];
+    self.answered(self.request(Method::DELETE, &path)).await
   }
 
   /// `GET /brains/{brainId}/lineages/{lineageId}`

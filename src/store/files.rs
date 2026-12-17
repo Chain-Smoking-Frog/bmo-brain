@@ -14,14 +14,18 @@ use super::{Fault, Held, Store, now, publish};
 
 /// The version of the file's shape, written in every file and checked on every read; a shape-1 file holds no
 /// memory condition, its rows carrying none, a file of shape 1 or 2 holds a storage strength, which is not
-/// read, a file of shape 1 to 3 holds no org memory's marks and a file of shape 4 no `shared` mark.
-pub const SHAPE: i64 = 5;
+/// read, a file of shape 1 to 3 holds no org memory's marks, a file of shape 4 no `shared` mark and a file of
+/// shape 1 to 5 no `fixed` flag, its rows read unfixed.
+pub const SHAPE: i64 = 6;
 
 /// The first shape holding an org memory's marks.
 const MARKED_SHAPE: i64 = 4;
 
 /// The first shape holding the `shared` mark.
 const SHARED_SHAPE: i64 = 5;
+
+/// The first shape holding the `fixed` flag.
+const FIXED_SHAPE: i64 = 6;
 
 /// The oldest shape this brain still reads.
 const OLDEST_SHAPE: i64 = 1;
@@ -35,7 +39,7 @@ CREATE TABLE memories (id INTEGER PRIMARY KEY, key TEXT, type TEXT NOT NULL, tex
   valid_from INTEGER NOT NULL, valid_to INTEGER, importance INTEGER NOT NULL, hits INTEGER NOT NULL, \
   last_hit_at INTEGER, last_confirmed_at INTEGER, actor_name TEXT NOT NULL, \
   labels TEXT NOT NULL, recall_condition TEXT, release_condition TEXT, created_at INTEGER NOT NULL, \
-  locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL);
+  locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL);
 CREATE TABLE memory_subjects (memory_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, PRIMARY KEY (memory_id, subject_id));
 ";
 
@@ -70,6 +74,7 @@ struct FileMemory {
   release_condition: Option<String>,
   /// The marks, where the file's shape holds them.
   marks: Option<Marks>,
+  fixed: bool,
   subject_ids: Vec<i64>,
 }
 
@@ -167,9 +172,9 @@ impl Store {
             .execute(
               "INSERT INTO memories (id, key, type, text, layer_id, position, status, lineage_id, superseded_by, \
                valid_from, valid_to, importance, hits, last_hit_at, last_confirmed_at, actor_name, labels, \
-               recall_condition, release_condition, created_at, locked, internal_only, shared) \
+               recall_condition, release_condition, created_at, locked, internal_only, shared, fixed) \
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, \
-               ?21, ?22, ?23)",
+               ?21, ?22, ?23, ?24)",
               params![
                 row.id,
                 row.key,
@@ -193,7 +198,8 @@ impl Store {
                 row.created_at,
                 row.locked,
                 row.internal_only,
-                row.shared
+                row.shared,
+                row.fixed
               ],
             )
             .map_err(failed)?;
@@ -265,10 +271,11 @@ impl Store {
           _ if shape >= MARKED_SHAPE => "locked, internal_only, NULL",
           _ => "NULL, NULL, NULL",
         };
+        let fixed = if shape >= FIXED_SHAPE { "fixed" } else { "0" };
         let memories = file
           .prepare(&format!(
             "SELECT id, key, type, text, layer_id, position, status, valid_from, importance, actor_name, labels, \
-             {conditions}, {marks} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
+             {conditions}, {marks}, {fixed} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
           ))
           .and_then(|mut s| {
             s.query_map([], |r| {
@@ -295,6 +302,7 @@ impl Store {
                   }),
                   _ => None,
                 },
+                fixed: r.get(16)?,
                 subject_ids: vec![],
               })
             })?
@@ -424,6 +432,7 @@ impl Store {
             && old.recall_condition == memory.recall_condition
             && old.release_condition == memory.release_condition
             && Marks::of(&old) == marks
+            && old.fixed == memory.fixed
           {
             continue;
           }
@@ -435,9 +444,9 @@ impl Store {
           let new_id: i64 = sqlx::query_scalar(
             "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
              recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-             actor_name, labels, created_at, locked, internal_only, shared) \
+             actor_name, labels, created_at, locked, internal_only, shared, fixed) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, \
-             $21, $22) RETURNING id",
+             $21, $22, $23) RETURNING id",
           )
           .bind(brain_id)
           .bind(&old.key)
@@ -461,6 +470,7 @@ impl Store {
           .bind(marks.locked)
           .bind(marks.internal_only)
           .bind(marks.shared)
+          .bind(memory.fixed)
           .fetch_one(&mut *tx)
           .await?;
           sqlx::query("UPDATE memories SET superseded_by = $2, superseded_at = $3 WHERE id = $1")
@@ -476,8 +486,8 @@ impl Store {
           let id: i64 = sqlx::query_scalar(
             "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
              recall_condition, release_condition, importance, actor_name, labels, created_at, locked, internal_only, \
-             shared) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id",
+             shared, fixed) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id",
           )
           .bind(brain_id)
           .bind(&memory.key)
@@ -496,6 +506,7 @@ impl Store {
           .bind(marks.locked)
           .bind(marks.internal_only)
           .bind(marks.shared)
+          .bind(memory.fixed)
           .fetch_one(&mut *tx)
           .await?;
           sqlx::query("UPDATE memories SET lineage_id = id WHERE id = $1")

@@ -930,6 +930,16 @@ pub struct Confirmations {
   pub at: Option<i64>,
 }
 
+/// A live memory fixed, so that it may not be overwritten.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryFix {
+  pub actor_name: String,
+  /// Who writes into an org brain; `member` where none is given. A head alone fixes a row.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub standing: Option<Standing>,
+}
+
 /// How many rows a recording reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

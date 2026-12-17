@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use bmo_brain_client::{
   Brain as BrainMember, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState,
   DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected, Layer, LayerChange,
@@ -18,7 +18,7 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
-use bmo_brain_client::{ErrorCode, PersonJoin, PersonJoined, RoomMove, RoomMoved};
+use bmo_brain_client::{ErrorCode, MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
 
 use super::{Answer, ApiError, Body, Brain, Caller, Key, Query};
 
@@ -288,6 +288,29 @@ async fn hits(
   Ok(created(Recorded { recorded_count }))
 }
 
+async fn memory_fix(
+  State(brain): State<Brain>,
+  Key((id, memory)): Key<(i64, i64)>,
+  Body(body): Body<MemoryFix>,
+) -> Answer<Json<Memory>> {
+  Ok(Json(brain.store.memory_fix(id, memory, &body).await?))
+}
+
+// A fix is what keeps a writer's tool off a row, so no token or key a tool calls with lifts it.
+async fn memory_unfix(
+  State(brain): State<Brain>,
+  Extension(caller): Extension<Caller>,
+  Key((id, memory)): Key<(i64, i64)>,
+) -> Answer<Json<Memory>> {
+  if caller != Caller::Console {
+    return Err(ApiError::new(
+      ErrorCode::Forbidden,
+      "A person at the console alone lifts a memory's fix.",
+    ));
+  }
+  Ok(Json(brain.store.memory_unfix(id, memory).await?))
+}
+
 async fn confirmations(
   State(brain): State<Brain>,
   Key(id): Key<i64>,
@@ -453,6 +476,7 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/memories/{memoryId}", get(memory).patch(memory_move))
     .route("/brains/{brainId}/memories/{memoryId}/versions", post(memory_version))
     .route("/brains/{brainId}/memories/{memoryId}/restorations", post(memory_restore))
+    .route("/brains/{brainId}/memories/{memoryId}/fixed", put(memory_fix).delete(memory_unfix))
     .route("/brains/{brainId}/merges", post(memory_merge))
     .route("/brains/{brainId}/lineages/{lineageId}", get(lineage))
     .route("/brains/{brainId}/hits", post(hits))

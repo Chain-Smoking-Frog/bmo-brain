@@ -8,7 +8,7 @@ use bmo_brain::openapi::{openapi, openapi_json};
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The routes docs/boundary-api.md states, by method and path.
-const ROUTES: [&str; 54] = [
+const ROUTES: [&str; 56] = [
   "get /health",
   "get /events",
   "get /discipline",
@@ -42,6 +42,8 @@ const ROUTES: [&str; 54] = [
   "patch /brains/{brainId}/memories/{memoryId}",
   "post /brains/{brainId}/memories/{memoryId}/versions",
   "post /brains/{brainId}/memories/{memoryId}/restorations",
+  "put /brains/{brainId}/memories/{memoryId}/fixed",
+  "delete /brains/{brainId}/memories/{memoryId}/fixed",
   "post /brains/{brainId}/merges",
   "get /brains/{brainId}/lineages/{lineageId}",
   "post /brains/{brainId}/hits",
@@ -66,7 +68,7 @@ const ROUTES: [&str; 54] = [
 ];
 
 /// The harness plugin's tools.
-pub const TOOLS: [&str; 24] = [
+pub const TOOLS: [&str; 25] = [
   "brain_brains",
   "brain_brain_add",
   "brain_subjects",
@@ -79,6 +81,7 @@ pub const TOOLS: [&str; 24] = [
   "brain_memory_merge",
   "brain_memory_version",
   "brain_memory_move",
+  "brain_memory_fix",
   "brain_hits",
   "brain_confirmations",
   "brain_types",

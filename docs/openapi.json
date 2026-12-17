@@ -1494,6 +1494,29 @@
         ],
         "type": "object"
       },
+      "MemoryFix": {
+        "description": "A live memory fixed, so that it may not be overwritten.",
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given. A head alone fixes a row."
+          }
+        },
+        "required": [
+          "actorName"
+        ],
+        "type": "object"
+      },
       "MemoryMerge": {
         "description": "One row written over several live rows about the same thing: the new row starts a lineage, and each\nmerged row is superseded by it. Where no subjects are given, the new row is about the union of theirs;\nwhere no importance is given, the highest of theirs.",
         "properties": {
@@ -5270,6 +5293,142 @@
         "x-console": "screen"
       }
     },
+    "/brains/{brainId}/memories/{memoryId}/fixed": {
+      "delete": {
+        "operationId": "unfixMemory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "memoryId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Lift a live memory's fix; the console's token alone lifts it.",
+        "tags": [
+          "brain-memories"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      },
+      "put": {
+        "operationId": "fixMemory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "memoryId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryFix"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Fix a live memory, so that it may not be overwritten.",
+        "tags": [
+          "brain-memories"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      }
+    },
     "/brains/{brainId}/memories/{memoryId}/restorations": {
       "post": {
         "operationId": "restoreMemory",
@@ -7427,7 +7586,8 @@
     "subject.changed",
     "layer.changed",
     "memory.written",
-    "memory.moved"
+    "memory.moved",
+    "memory.marked"
   ],
   "x-harness": {
     "entry": "A harness finds or makes its brain with brain_brains and brain_brain_add, reads what a turn should know with brain_recall, and writes what it learns with brain_memory_write and brain_memory_version.",
@@ -8409,6 +8569,47 @@
         "$ref": "#/components/schemas/Memory"
       },
       "route": "PATCH /brains/{brainId}/memories/{memoryId}"
+    },
+    {
+      "description": "Fix a memory, so that no version, merge or move overwrites it; a person alone lifts the fix.",
+      "input": {
+        "description": "A memory of a brain and who fixes it.",
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given. A head alone fixes a row."
+          }
+        },
+        "required": [
+          "brainId",
+          "memoryId",
+          "actorName"
+        ],
+        "type": "object"
+      },
+      "name": "brain_memory_fix",
+      "output": {
+        "$ref": "#/components/schemas/Memory"
+      },
+      "route": "PUT /brains/{brainId}/memories/{memoryId}/fixed"
     },
     {
       "description": "Record a hand-out or the rows used: a use of each, marked for the session named.",

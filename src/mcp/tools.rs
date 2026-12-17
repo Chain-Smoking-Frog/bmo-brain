@@ -10,7 +10,9 @@ use bmo_brain_client::{
   MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewSubject, PersonaQuery,
   RecallAsk, SheetQuery, SubjectsQuery, TypesQuery,
 };
-use bmo_brain_client::{Consolidated, DuplicatesQuery, Learning, SimilarAsk, UnconsolidatedQuery};
+use bmo_brain_client::{
+  Consolidated, DuplicatesQuery, Learning, MemoryFix, SimilarAsk, UnconsolidatedQuery,
+};
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema};
 use serde::de::DeserializeOwned;
@@ -165,6 +167,16 @@ struct MoveOf {
   change: MemoryMove,
 }
 
+/// A memory of a brain and who fixes it.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct FixOf {
+  brain_id: i64,
+  memory_id: i64,
+  #[serde(flatten)]
+  fix: MemoryFix,
+}
+
 /// A subject of a brain whose sheet is rendered, and the room it takes in.
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -282,6 +294,17 @@ pub fn tools() -> Vec<BrainTool> {
          memory_id,
          change,
        }| async move { client.memory_move(brain_id, memory_id, &change).await },
+    ),
+    tool(
+      "brain_memory_fix",
+      "Fix a memory, so that no version, merge or move overwrites it; a person alone lifts the fix.",
+      "PUT /brains/{brainId}/memories/{memoryId}/fixed",
+      |client,
+       FixOf {
+         brain_id,
+         memory_id,
+         fix,
+       }| async move { client.memory_fix(brain_id, memory_id, &fix).await },
     ),
     tool(
       "brain_hits",

@@ -1,5 +1,5 @@
 //! The harness plugin: `bmo-brain mcp --brain <url>` starts an MCP server on standard input and output that
-//! lists exactly the plugin's twenty-one tools, and each call reaches the served brain through its client. The
+//! lists exactly the plugin's tools, and each call reaches the served brain through its client. The
 //! command runs as its own process, spoken to over its pipes, and is taken down before each test ends.
 
 use crate::support;
@@ -16,7 +16,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The tools the plugin offers.
-const TOOLS: [&str; 24] = [
+const TOOLS: [&str; 25] = [
   "brain_brains",
   "brain_brain_add",
   "brain_subjects",
@@ -29,6 +29,7 @@ const TOOLS: [&str; 24] = [
   "brain_memory_merge",
   "brain_memory_version",
   "brain_memory_move",
+  "brain_memory_fix",
   "brain_hits",
   "brain_confirmations",
   "brain_types",
@@ -180,6 +181,28 @@ async fn a_call_reaches_the_brain_and_a_refusal_comes_back_as_a_tool_error() {
   assert_eq!(moved["structuredContent"]["status"], "done");
   let listed = server.call("brain_memories_list", json!({ "brainId": brain })).await;
   assert_eq!(listed["structuredContent"]["items"][0]["id"], json!(id));
+
+  let kept = server
+    .call(
+      "brain_memory_write",
+      json!({ "brainId": brain, "type": "rule", "text": "Shut the gate.", "actorName": "writer-a" }),
+    )
+    .await;
+  let kept = kept["structuredContent"]["id"].as_i64().unwrap();
+  let fixed = server
+    .call(
+      "brain_memory_fix",
+      json!({ "brainId": brain, "memoryId": kept, "actorName": "writer-a" }),
+    )
+    .await;
+  assert_eq!(fixed["structuredContent"]["fixed"], json!(true), "{fixed}");
+  let closing = server
+    .call(
+      "brain_memory_move",
+      json!({ "brainId": brain, "memoryId": kept, "status": "done", "actorName": "writer-a" }),
+    )
+    .await;
+  assert_eq!(closing["isError"], json!(true), "{closing}");
 
   let conditioned = server
     .call(

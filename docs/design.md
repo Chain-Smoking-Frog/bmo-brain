@@ -130,6 +130,7 @@ One row is one thing the agent remembers, in one version.
 | `internalOnly` | in an org brain, whether it is kept from a room where someone outside the company sits; off in an agent's brain |
 | `shared` | in an org brain, whether it is a memory about a person that may be known inside the organisation (「Org brains」); off in an agent's brain |
 | `heldBy` | the key of the holder that left the row and may withdraw it alone (「What a holder leaves」); null for a row the brain's own writers wrote |
+| `fixed` | whether the row may not be overwritten (「Versions」) |
 | `createdAt` | when this version was written |
 
 The two conditions are optional. A memory that carries neither is a permanent one: no situation has to be
@@ -208,6 +209,12 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
   memory as `pending` because it has one source (「Writing」), and it does not offer common knowledge for
   approval either: what members bring to the shared knowledge the agent collects and keeps on its own, as a
   fact or a rumor by the rule below. A `pending` row is one a person asked to be approved.
+- **A fixed row may not be overwritten.** A memory that must not change, such as a rule of a service's use,
+  carries `fixed`, given as it is written or set on a live row later. No version, merge, status move but a
+  pending row's approval, learning or brain file's row of its key changes or closes it, each refused whole, and
+  no turn's release words end it. Any writer fixes a row, a head alone in an org brain. Lifting a fix is a
+  person's act at the console, so no tool an agent writes with lifts it. Setting and lifting a fix change the
+  flag where the row stands and write no version.
 - **No row is deleted.** Letting a brain go, by its owner, is the one removal, and it removes the brain
   whole.
   Within a brain, hiding is a status.
@@ -577,7 +584,8 @@ judged on the brain's own record.
 
 - **The brain file** is a brain, or part of one, as a SQLite database holding the three tables and the
   memory-subject links in the brain's own shape, each memory with its marks (「Org brains」), with the ids
-  local to the file. It carries the version of the shape it was written in. Read into an agent's brain, a
+  local to the file. It carries the version of the shape it was written in. A row carries its `fixed` flag into
+  whichever brain reads it, and a row of a file older than the flag is not fixed. Read into an agent's brain, a
   row's marks are left off; read into an org brain from a file older than the marks, a row is internal-only,
   not locked and not shared, as a write that names none is, and a file older than the `shared` mark reads its
   rows unshared.

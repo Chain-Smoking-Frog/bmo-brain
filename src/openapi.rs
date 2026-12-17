@@ -18,8 +18,8 @@ use bmo_brain_client::{
   Tally, UnconsolidatedEpisode, UnconsolidatedQuery,
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
+use bmo_brain_client::{MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
 use bmo_brain_client::{OrgUnitQuery, RemovalCounts, Removed};
-use bmo_brain_client::{PersonJoin, PersonJoined, RoomMove, RoomMoved};
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
@@ -42,7 +42,7 @@ const ENTRY: &str = "A harness finds or makes its brain with brain_brains and br
   should know with brain_recall, and writes what it learns with brain_memory_write and brain_memory_version.";
 
 /// The events the brain publishes.
-pub const EVENTS: [&str; 8] = [
+pub const EVENTS: [&str; 9] = [
   "brain.created",
   "brain.deleted",
   "brain.injected",
@@ -51,6 +51,7 @@ pub const EVENTS: [&str; 8] = [
   "layer.changed",
   "memory.written",
   "memory.moved",
+  "memory.marked",
 ];
 
 /// One route as the document states it.
@@ -602,6 +603,30 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       body: body::<Restoration>(g),
       raw_body: None,
       answers: vec![(201, json_answer::<Memory>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+    },
+    Route {
+      method: "put",
+      path: "/brains/{brainId}/memories/{memoryId}/fixed",
+      id: "fixMemory",
+      tag: "brain-memories",
+      summary: "Fix a live memory, so that it may not be overwritten.",
+      parameters: under(g, "memoryId"),
+      body: body::<MemoryFix>(g),
+      raw_body: None,
+      answers: vec![(200, json_answer::<Memory>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+    },
+    Route {
+      method: "delete",
+      path: "/brains/{brainId}/memories/{memoryId}/fixed",
+      id: "unfixMemory",
+      tag: "brain-memories",
+      summary: "Lift a live memory's fix; the console's token alone lifts it.",
+      parameters: under(g, "memoryId"),
+      body: None,
+      raw_body: None,
+      answers: vec![(200, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
     },
     Route {
