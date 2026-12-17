@@ -193,6 +193,9 @@ fn each_route_asks_the_object_of_its_kind() {
     (Method::GET, "/org-topics", "viewer", "brain/brain:*"),
     (Method::POST, "/brains/7/recall", "editor", "brain/brain:7"),
     (Method::GET, "/brains/7/memories", "viewer", "brain/brain:7"),
+    (Method::PUT, "/brains/7/memories/9/fixed", "editor", "brain/brain:7"),
+    (Method::DELETE, "/brains/7/memories/9/fixed", "viewer", "brain/console:bundle"),
+    (Method::DELETE, "/holders/fixed", "editor", "brain/declaration:*"),
   ];
 
   for (method, path, relation, object) in asks {

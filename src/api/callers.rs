@@ -19,7 +19,15 @@ fn relation(method: &Method) -> &'static str {
 /// What the call at this method and path asks of the account service. A brain's own routes name it, the other kinds
 /// of route stand for their whole kind.
 pub fn asked(method: &Method, path: &str) -> Asked {
-  let mut parts = path.trim_matches('/').split('/');
+  // A person at the console lifts a memory's fix, so a key is asked for what the console's own alone holds.
+  let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+  if method == Method::DELETE && matches!(segments[..], ["brains", _, "memories", _, "fixed"]) {
+    return Asked {
+      relation: "viewer",
+      object: "brain/console:bundle".to_owned(),
+    };
+  }
+  let mut parts = segments.into_iter();
   let object = match (parts.next(), parts.next()) {
     (Some("health"), _) => "brain/health:root".to_owned(),
     (Some("events"), _) => "brain/stream:events".to_owned(),

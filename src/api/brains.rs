@@ -296,13 +296,14 @@ async fn memory_fix(
   Ok(Json(brain.store.memory_fix(id, memory, &body).await?))
 }
 
-// A fix is what keeps a writer's tool off a row, so no token or key a tool calls with lifts it.
+// A fix is what keeps a writer's tool off a row, so no token or key a tool calls with lifts it: a key that
+// reaches here holds what `callers::asked` asks of this route, which is the console's own.
 async fn memory_unfix(
   State(brain): State<Brain>,
   Extension(caller): Extension<Caller>,
   Key((id, memory)): Key<(i64, i64)>,
 ) -> Answer<Json<Memory>> {
-  if caller != Caller::Console {
+  if caller == Caller::Service {
     return Err(ApiError::new(
       ErrorCode::Forbidden,
       "A person at the console alone lifts a memory's fix.",

@@ -329,7 +329,8 @@ row is fixed, a version, a merge, a move but a pending row's approval, a
 learning that strengthens or replaces it and a brain file holding a live row of its key are answered 409
 `conflict` naming the row, with nothing of the call written, and a recall's release words leave it standing. Its
 use and confirmations are recorded as any other row's are. `DELETE /memories/{memoryId}/fixed` lifts the fix, for
-the console's token alone: the service's token and a key are 403 `forbidden`. A restored version is not fixed.
+the console alone, by its token or its own key (「Who may call」): the service's token and any other key are 403
+`forbidden`. A restored version is not fixed.
 
 `standing` is who writes into an org brain, as the caller checked it: `head`, a head of the unit or a holder
 of its grant to write org memory; `person`, the person the memory is about; or `member`, which a write that
@@ -372,7 +373,7 @@ moves a caller's word may make:
 | `POST /memories/{memoryId}/versions` | writes a new version over a live one: `actorName` required; `text`, `type`, `layerId` (a null takes it out of every layer), `position` (after the last of the layer it moves into, or of the unfiled, where it moves and none is given), `subjectIds` or `subjects` (replacing the subjects whole), `importance`, `validFrom`, `recallCondition`, `releaseCondition` (a null clears one), `labels`, `locked`, `internalOnly`, each taken from the old version where not given, and `standing` | 201, the new version; the old is `superseded` with `validTo` the new one's `validFrom`; 409 over a row that is not live |
 | `POST /merges` | writes one row over several: `memoryIds` (two or more live rows), `type`, `text`, `actorName` required; `key`, `layerId`, `position`, `subjectIds` or `subjects` (the union of the merged rows' subjects where none is given), `importance` (the highest merged where none), `validFrom` (now where none), `recallCondition` and `releaseCondition` (the one the merged rows share where none is given), `labels`, `locked` and `internalOnly` (set where any merged row carries it, where none is given), `standing`; each merged row becomes `superseded` pointing at the new one | 201, the new row; 400; 404; 409 for a row that is not live |
 | `PUT /memories/{memoryId}/fixed` | fixes a live row where it stands, writing no version: `actorName` required, `standing` | 200, the memory, as it stands where it is fixed already; 404; 409 for a row that is not live or one a holder left |
-| `DELETE /memories/{memoryId}/fixed` | lifts a live row's fix, for the console's token alone | 200, the memory, as it stands where it is not fixed; 403; 404; 409 for a row that is not live or one a holder left |
+| `DELETE /memories/{memoryId}/fixed` | lifts a live row's fix, for the console alone | 200, the memory, as it stands where it is not fixed; 403; 404; 409 for a row that is not live or one a holder left |
 | `GET /lineages/{lineageId}` | every version of a lineage, oldest first | 200, a list; 404 |
 | `POST /hits` | records a hand-out, or the rows the agent used: `memoryIds`, `actorName`, `sessionKey` (which marks the rows for that session), `at`; a use of each row | 201, `recordedCount` |
 | `POST /confirmations` | records confirmations: `memoryIds`, `actorName`, `at`; a use of each row and its `lastConfirmedAt` set, nothing else | 201, `recordedCount` |
@@ -565,8 +566,9 @@ layer's own bundle build.
   `/room-moves`, `brain/person:*` for `/person-joins`, `brain/declaration:*` for `/declarations` and `/holders`,
   `brain/stream:events` for `/events`, `brain/console:bundle` for the console bundle's files and `brain/health:root`
   for `/health`.
-- **No key lifts a memory's fix:** `DELETE /brains/{brainId}/memories/{memoryId}/fixed` is 403 `forbidden` to
-  every key and to the service's token (「Memories」).
+- **The console alone lifts a memory's fix:** `DELETE /brains/{brainId}/memories/{memoryId}/fixed` asks a key
+  `viewer` on `brain/console:bundle`, which the console's own key holds, and is 403 `forbidden` to every other
+  key and to the service's token (「Memories」).
 - **A key declares its own unit's set alone:** `POST /declarations` with another `heldBy`, and `DELETE
   /holders/{holderKey}` for another key, are 403 `forbidden`. The `holder` commands present the key of the holder's
   own unit where the data root holds one, else the token of `env/brain.env`.

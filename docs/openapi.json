@@ -5343,7 +5343,7 @@
             "$ref": "#/components/responses/Conflict"
           }
         },
-        "summary": "Lift a live memory's fix; the console's token alone lifts it.",
+        "summary": "Lift a live memory's fix; the console alone lifts it.",
         "tags": [
           "brain-memories"
         ],

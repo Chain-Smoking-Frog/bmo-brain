@@ -622,7 +622,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       path: "/brains/{brainId}/memories/{memoryId}/fixed",
       id: "unfixMemory",
       tag: "brain-memories",
-      summary: "Lift a live memory's fix; the console's token alone lifts it.",
+      summary: "Lift a live memory's fix; the console alone lifts it.",
       parameters: under(g, "memoryId"),
       body: None,
       raw_body: None,

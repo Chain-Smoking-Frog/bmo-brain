@@ -327,7 +327,7 @@ export interface paths {
         /** Fix a live memory, so that it may not be overwritten. */
         put: operations["fixMemory"];
         post?: never;
-        /** Lift a live memory's fix; the console's token alone lifts it. */
+        /** Lift a live memory's fix; the console alone lifts it. */
         delete: operations["unfixMemory"];
         options?: never;
         head?: never;

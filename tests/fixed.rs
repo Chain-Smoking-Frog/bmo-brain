@@ -407,6 +407,11 @@ async fn any_writer_fixes_a_row_where_it_stands_and_the_consoles_caller_alone_li
   let freed = console(&served).memory_unfix(brain, row.id).await.unwrap();
   assert_eq!((freed.id, freed.fixed), (row.id, false));
   assert_eq!(marked(&served).await, 2);
+
+  // The console relays the screen under its own key, which holds the console bundle as no tool's key does.
+  account.knows("key-web", "web", &["viewer brain/console:bundle"]);
+  client.memory_fix(brain, row.id, &by(None)).await.unwrap();
+  assert!(!served.with_token("key-web").memory_unfix(brain, row.id).await.unwrap().fixed);
   assert_eq!(every_row(client, brain).await.len(), 1);
   client.memory_version(brain, row.id, &version("The gate is open.")).await.unwrap();
 }

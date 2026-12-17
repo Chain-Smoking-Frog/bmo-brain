@@ -383,7 +383,7 @@ impl BrainClient {
     self.answered(self.send(Method::PUT, &path, body)).await
   }
 
-  /// `DELETE /brains/{brainId}/memories/{memoryId}/fixed`, which the console's token alone is answered.
+  /// `DELETE /brains/{brainId}/memories/{memoryId}/fixed`, which the console alone is answered.
   pub async fn memory_unfix(&self, brain_id: i64, memory_id: i64) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "fixed"];
     self.answered(self.request(Method::DELETE, &path)).await
