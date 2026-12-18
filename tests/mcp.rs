@@ -249,8 +249,9 @@ fn assert_only_used_definitions(schema: &Value, what: &str) {
       let name = reference
         .strip_prefix("#/$defs/")
         .unwrap_or_else(|| panic!("{what}: {reference} is not a definition of the schema"));
-      let definition =
-        definitions.get(name).unwrap_or_else(|| panic!("{what}: {name} is referred to but not defined"));
+      let definition = definitions
+        .get(name)
+        .unwrap_or_else(|| panic!("{what}: {name} is referred to but not defined"));
       if !reached.iter().any(|known| known == name) {
         reached.push(name.to_owned());
         pending.push(definition.clone());
@@ -260,7 +261,11 @@ fn assert_only_used_definitions(schema: &Value, what: &str) {
   let mut defined: Vec<&String> = definitions.keys().collect();
   defined.sort();
   reached.sort();
-  assert_eq!(defined, reached.iter().collect::<Vec<_>>(), "{what}: its definitions are not exactly the ones it uses");
+  assert_eq!(
+    defined,
+    reached.iter().collect::<Vec<_>>(),
+    "{what}: its definitions are not exactly the ones it uses"
+  );
 }
 
 fn collect_references(value: &Value, found: &mut Vec<String>) {
