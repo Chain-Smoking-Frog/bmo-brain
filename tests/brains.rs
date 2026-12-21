@@ -1173,7 +1173,7 @@ async fn a_merge_writes_one_row_over_several_and_supersedes_each() {
 }
 
 #[tokio::test]
-async fn recall_core_carries_no_rule_and_a_rule_is_found_by_search_when_its_words_match() {
+async fn recall_core_carries_no_rule_and_the_rooms_rules_are_owed_in_the_searched_part() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client, "agent-a").await;
@@ -1245,18 +1245,17 @@ async fn recall_core_carries_no_rule_and_a_rule_is_found_by_search_when_its_word
 
   let neutral = client.recall(brain, &ask("good morning", None)).await.unwrap();
   assert_eq!(core_of(&neutral), [situation, fact]);
-  assert!(neutral.token_count <= neutral.budget_tokens);
   assert_eq!(neutral.token_count, neutral.chosen.iter().map(|c| c.token_count).sum::<i64>());
 
-  let asked = client.recall(brain, &ask("what are the harvest prices", None)).await.unwrap();
-  assert!(!core_of(&asked).iter().any(|id| rules.contains(id)), "{:?}", asked.chosen);
-  assert!(
-    asked.chosen.iter().any(|c| c.memory_id == harvest && c.part == RecallPart::Searched),
-    "a rule reaches the turn through the searched part when its words do: {:?}",
-    asked.chosen
-  );
+  let owed: Vec<i64> = neutral.chosen.iter().filter(|c| c.must).map(|c| c.memory_id).collect();
+  assert_eq!(owed.len(), rules.len(), "{:?}", neutral.chosen);
+  assert!(rules.iter().all(|id| owed.contains(id)), "{:?}", neutral.chosen);
+  assert!(neutral.chosen.iter().filter(|c| c.must).all(|c| c.part == RecallPart::Searched));
+
+  // The budget leaves no rule of the room out.
   let tight = client.recall(brain, &ask("what are the harvest prices", Some(30))).await.unwrap();
-  assert!(tight.token_count <= 30, "{} tokens", tight.token_count);
+  assert!(tight.chosen.iter().any(|c| c.memory_id == harvest && c.must), "{:?}", tight.chosen);
+  assert_eq!(tight.chosen.iter().filter(|c| c.must).count(), rules.len(), "{:?}", tight.chosen);
 }
 
 #[tokio::test]

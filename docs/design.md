@@ -381,11 +381,9 @@ The brain answers a block and a list of what it chose.
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
   spoke, and what a holder left), and the searched part, chosen by activation. No line of either part runs
-  past the budget, a marked one no more than another, but for what is owed to a named item.
-- **No rule of the room stands in the core.** A room's rules reach a turn through selection, never by
-  standing: each is a candidate of the searched part like any other row, chosen when the turn's words or
-  subjects call for it, and a caller that selects a turn's reference picks among them as it picks any
-  reference.
+  past the budget, a marked one no more than another, but for what is owed (below).
+- **No rule of the room stands in the core.** A room's rules reach a turn that names the room as what is owed
+  to it (below), in the searched part.
 - **The core carries the head of each speaker's sheet:** the first of their facts in the sheet's order
   (「Rooms, people and rules」), at most the core's cap per speaker, eight where the configuration names
   none. A person's sheet can hold hundreds of facts and a turn has room for a few; the rest of a speaker's
@@ -464,9 +462,11 @@ The brain answers a block and a list of what it chose.
   ranked or cut by it. With no reranker named, no words, or an ask it refuses or does not answer within its
   wait, the threshold alone stands over every row, and the health answer counts the recalls ranked and those
   not.
-- **What is owed to a named item always stands.** Every live `followup`, `promise`, `check` and `state` row
-  about an `item` subject the turn names is handed out first in the searched part, whatever its activation, the
-  budget and the selection say.
+- **What is owed always stands.** Every live `followup`, `promise`, `check` and `state` row about an `item`
+  subject the turn names, and every live `rule` about a `room` or `person` subject it names, its room and its
+  speakers among them, is handed out first in the searched part, whatever its activation, the budget and the
+  selection say. A rule about a room is owed only to a turn that names one of its rooms, so what a person was
+  granted in one room is not owed in another.
 - **The order** of the searched part is activation, highest first; between equal ones importance, highest
   first; then the latest use, a row never used after the used ones.
 - **Selection is Maximal Marginal Relevance** (Carbonell and Goldstein 1998) over that order, the activation

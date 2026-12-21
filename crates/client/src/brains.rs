@@ -1044,7 +1044,7 @@ pub struct RecallChoice {
   /// The score the reranker gave it; null where it was not reranked.
   #[serde(default)]
   pub rerank_score: Option<f64>,
-  /// Owed to a named item, so handed out whatever its activation and the budget say.
+  /// Owed to a named subject, so handed out whatever its activation and the budget say.
   #[serde(default)]
   pub must: bool,
   /// Handed to this session before in this version, so the block carries its mark and not its text.

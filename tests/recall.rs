@@ -408,6 +408,70 @@ async fn what_is_owed_to_a_named_item_is_handed_out_past_the_threshold_and_the_b
 }
 
 #[tokio::test]
+async fn the_rules_of_a_named_room_and_person_are_owed_and_a_step_hands_them_once() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let room = subject("room", "room:a");
+  let other = subject("room", "room:b");
+  let person = subject("person", "writer-b");
+  let rule = |text: &str, subjects: &[SubjectKey]| NewMemory {
+    kind: "rule".to_owned(),
+    ..memory(text, 5, subjects)
+  };
+  let mut ids = Vec::new();
+  for body in [
+    rule("Members of this room may ask about the orchard.", std::slice::from_ref(&room)),
+    rule("Writer-b sends the report.", std::slice::from_ref(&person)),
+    rule("Writer-b may open the shed here.", &[other.clone(), person.clone()]),
+  ] {
+    let row = client.memory_add(brain, &body).await.unwrap();
+    age(&served, row.id, 400).await;
+    ids.push(row.id);
+  }
+  let [of_room, of_person, elsewhere] = ids[..] else {
+    panic!("three rules");
+  };
+  let standing = NewMemory {
+    kind: "situation".to_owned(),
+    ..memory("Answer briefly here.", 9, std::slice::from_ref(&room))
+  };
+  let standing = client.memory_add(brain, &standing).await.unwrap().id;
+  let handed = |recall: &Recall| {
+    let mut ids = searched(recall);
+    ids.sort_unstable();
+    ids
+  };
+
+  let turn = RecallAsk {
+    room: Some(room.clone()),
+    subjects: vec![person.clone()],
+    ..ask(&[], "", Some(20))
+  };
+  let recall = client.recall(brain, &turn).await.unwrap();
+  assert_eq!(recall.chosen[0].memory_id, standing, "{:?}", recall.chosen);
+  assert_eq!(handed(&recall), [of_room, of_person], "{:?}", recall.chosen);
+  assert!(recall.chosen.iter().filter(|c| c.part == RecallPart::Searched).all(|c| c.must));
+  assert!(recall.token_count > recall.budget_tokens);
+
+  let step = RecallAsk {
+    subjects: vec![room, person.clone()],
+    session_key: Some("run-a".to_owned()),
+    record: None,
+    step: Some(true),
+    ..ask(&[], "", Some(1))
+  };
+  assert_eq!(handed(&client.recall(brain, &step).await.unwrap()), [of_room, of_person]);
+  assert!(client.recall(brain, &step).await.unwrap().chosen.is_empty());
+
+  let there = RecallAsk {
+    subjects: vec![other, person],
+    ..ask(&[], "", Some(1))
+  };
+  assert_eq!(handed(&client.recall(brain, &there).await.unwrap()), [of_person, elsewhere]);
+}
+
+#[tokio::test]
 async fn a_step_hands_a_session_only_what_it_was_not_handed_and_neither_core_nor_release() {
   let served = Served::new().await;
   let client = &served.client;

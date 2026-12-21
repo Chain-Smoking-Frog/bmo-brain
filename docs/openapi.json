@@ -2384,7 +2384,7 @@
           },
           "must": {
             "default": false,
-            "description": "Owed to a named item, so handed out whatever its activation and the budget say.",
+            "description": "Owed to a named subject, so handed out whatever its activation and the budget say.",
             "type": "boolean"
           },
           "part": {

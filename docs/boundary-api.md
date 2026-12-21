@@ -398,19 +398,21 @@ where none is given). It answers
 `block`, the text the turn is handed; `chosen`, each `memoryId`, `type`, `part` (`core` or `searched`), `score`
 (its relevance), `vectorSimilarity` (its cosine with the turn's words, or null where it was not among the
 nearest), `activation` (its ACT-R activation, null for a core row), `rerankScore` (the reranker's score of it,
-null where it was not reranked), `must` (owed to a named item), `marked` and `tokenCount`; `tokenCount` and `budgetTokens`; and
+null where it was not reranked), `must` (owed to a named subject), `marked` and `tokenCount`; `tokenCount` and `budgetTokens`; and
 `released`, the ids of the rows this recall ended.
 
 - **The core** is the room's active `situation` memories, the head of the sheet of everyone who spoke and the
   brain's live held rows (`heldBy` set): the first facts `GET /subjects/{subjectId}/sheet` renders for each
   speaker with the turn's room as `roomId`, in its order, at most the rules' `core_fact_cap` of them per
   speaker, each a line of the block, and every held row by its holder's key and then its own, ahead of them.
-  The room's `rule` memories and a speaker's other facts and names are rows like any other: they reach the
-  block only through the searched part.
+  The room's `rule` memories stand in the searched part (below); a speaker's other facts and names are rows
+  like any other, which reach the block only through it.
 - **Every line of either part keeps the budget,** a marked one as well: a line that would carry the block
-  past `budgetTokens` is left out, but for a row owed to a named item.
+  past `budgetTokens` is left out, but for a row owed to a named subject.
 - **The searched part** is first every active `followup`, `promise`, `check` and `state` row about a named
-  `item` subject, under no threshold and no budget; then the active rows whose activation is at least
+  `item` subject and every active `rule` about a named `room` or `person` subject, `room` and `speakers` among
+  them, a rule about a room only where one of its rooms is named, under no threshold and no budget; then the
+  active rows whose activation is at least
   `actr_threshold`, among those holding one of the turn's stems or about a subject or concept it names, the
   `vector_candidates` rows nearest the turn's words by meaning, and the rows a personalized PageRank from both
   reaches across shared subjects; ordered by activation, then importance, then the latest use; where a

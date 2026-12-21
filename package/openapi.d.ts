@@ -1754,7 +1754,7 @@ export interface components {
             /** Format: int64 */
             memoryId: number;
             /**
-             * @description Owed to a named item, so handed out whatever its activation and the budget say.
+             * @description Owed to a named subject, so handed out whatever its activation and the budget say.
              * @default false
              */
             must: boolean;

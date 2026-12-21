@@ -424,7 +424,8 @@ impl Store {
     standing.truncate(before_cliff(&ranked, self.rules.rerank_cliff));
   }
 
-  /// The live rows owed to the items among these subjects, outside the core.
+  /// The live rows owed to these subjects, outside the core: what is owed to an item among them, and the rules of
+  /// a room or a person among them, a rule about a room only where one of its rooms is among them.
   async fn owed(
     &self,
     conn: &mut PgConnection,
@@ -434,9 +435,12 @@ impl Store {
     core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<Memory>> {
     let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
-      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' AND type = ANY($2) \
+      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' \
        AND ($3::bigint IS NULL OR created_at <= $3) AND id IN (SELECT ms.memory_id FROM memory_subjects ms \
-       JOIN subjects s ON s.id = ms.subject_id WHERE s.type = 'item' AND s.id = ANY($4))"
+       JOIN subjects s ON s.id = ms.subject_id JOIN memories m ON m.id = ms.memory_id WHERE s.id = ANY($4) \
+       AND (s.type = 'item' AND m.type = ANY($2) OR m.type = 'rule' AND (s.type = 'room' \
+         OR s.type = 'person' AND NOT EXISTS (SELECT 1 FROM memory_subjects r JOIN subjects rs \
+           ON rs.id = r.subject_id WHERE r.memory_id = m.id AND rs.type = 'room'))))"
     ))
     .bind(brain_id)
     .bind(OWED.map(str::to_owned).to_vec())
@@ -614,7 +618,7 @@ impl Store {
         standing = self.reached(&mut tx, brain_id, opened_at, &cues, &asked, &core_ids).await?;
       }
     }
-    // What is owed to a named item is a candidate however the cap on candidates fell.
+    // What is owed to a named subject is a candidate however the cap on candidates fell.
     let owed = self.owed(&mut tx, brain_id, opened_at, &named, &core_ids).await?;
     let owed_ids: BTreeSet<i64> = owed.iter().map(|memory| memory.id).collect();
     for memory in owed {
@@ -664,7 +668,7 @@ impl Store {
       standing.retain(|weighed| !marked.contains(&weighed.memory.id));
     }
 
-    // The block: the core first, then what is owed to a named item, then the rest of the searched part by
+    // The block: the core first, then what is owed to a named subject, then the rest of the searched part by
     // Maximal Marginal Relevance over their order, under the budget, a row's relevance there being the reranker's
     // score where it was ranked again and its activation where not.
     let mut lines: Vec<String> = Vec::new();
