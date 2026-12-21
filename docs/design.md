@@ -612,8 +612,8 @@ judged on the brain's own record.
   a label's meaning, since the room is the same room and no memory's words changed. A person keyed by the same
   number is another subject and is left alone.
 - **A room's rules are memories of type `rule`** linked to the room's subject, each with its `key` the
-  caller's rule id and its grantee among its subjects. Revoking a rule invalidates it. A rule reaches a turn
-  when it is selected for it (「Recall」); none stands on every turn.
+  caller's rule id and its grantee among its subjects. Revoking a rule invalidates it. A turn that names the
+  room is owed its rules (「Recall」).
 - **A person is a subject** of type `person`, keyed by the id the caller knows them by. What is known about
   them is rows linked to them, a fact one row each, and a fact that holds only in one room is linked to that
   room as well.

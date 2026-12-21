@@ -1,6 +1,6 @@
 //! Recall (docs/design.md, 「Recall」): a turn's words reach a row by their stems and never by a stop word, a
 //! cue few rows share gives more than one many share, the situation's subjects and concepts reach rows the
-//! words never name, a row under the activation threshold is left out unless it is owed to a named item, the
+//! words never name, a row under the activation threshold is left out unless it is owed to a named subject, the
 //! order goes by activation, then importance, then the latest use, and Maximal Marginal Relevance puts a
 //! near-double behind a row unlike the ones in.
 
