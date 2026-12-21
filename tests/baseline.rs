@@ -1,7 +1,7 @@
 //! The schema's starting point (docs/design.md, 「The schema」): a blank database gets the baseline whole, an
 //! install holding the last record before 1.0.0 is taken as it stands, one holding part of it is refused, and the
 //! migrations after the baseline change no row beyond the imported closing labels and the word index of the
-//! rows carrying a recall condition, and end with `fixed`.
+//! rows carrying a recall condition, and end with `superseded by index`.
 
 use crate::support::Bare;
 
@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 7] = [
+const MIGRATED: [(i64, &str); 8] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -19,6 +19,7 @@ const MIGRATED: [(i64, &str); 7] = [
   (5, "subject keys"),
   (6, "condition words"),
   (7, "fixed"),
+  (8, "superseded by index"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -41,7 +42,7 @@ const BEFORE: &[(i64, &str)] = &[
 ];
 
 // What the migrations after the closing labels add to the laid schema: the holder's key on a memory row, its
-// fixed flag, the index that reads one holder's rows together, the table keeping each holder's reach, and the table of a
+// fixed flag, the indexes that read one holder's rows and the rows one row replaced, the table keeping each holder's reach, and the table of a
 // subject's further keys (the migrations state them). A database laid from the baseline alone, or installed
 // before it and left as it stands, is compared with those additions standing, because the migrations after them
 // are what every path ends with.
@@ -79,6 +80,11 @@ fn with_additions(laid: &str) -> String {
       "CREATE INDEX memories_by_layer",
       "CREATE INDEX memories_by_holder ON public.memories USING btree (held_by, brain_id, id) \
        WHERE (held_by IS NOT NULL), CREATE INDEX memories_by_layer",
+    )
+    .replace(
+      "CREATE INDEX memories_by_type",
+      "CREATE INDEX memories_by_superseded ON public.memories USING btree (superseded_by) \
+       WHERE (superseded_by IS NOT NULL), CREATE INDEX memories_by_type",
     )
 }
 
