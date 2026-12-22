@@ -282,7 +282,8 @@ async fn an_add_takes_agent_and_room_from_the_run_the_records_place_names() {
       "variables": {},
       "labels": { "place": place },
     });
-    let arguments = json!({ "type": "followup", "action": "Call the plumber.", "condition": "the leak returns" });
+    let arguments =
+      json!({ "type": "followup", "action": "Call the plumber.", "condition": "the leak returns" });
     let before = stand.calls().len();
     let answer = called_under(&base, "memory_add", arguments, session);
     assert_eq!(answer["isError"], json!(false), "{answer}");
@@ -295,7 +296,10 @@ async fn an_add_takes_agent_and_room_from_the_run_the_records_place_names() {
 
   let env = |room: &str| json!({ "BMO_RUN_AGENT": "agent-a", "BMO_RUN_CHAT": room });
 
-  assert_eq!(added(json!({ "env": env("7") })), ("agent-a".to_owned(), json!([{ "type": "room", "key": "7" }])));
+  assert_eq!(
+    added(json!({ "env": env("7") })),
+    ("agent-a".to_owned(), json!([{ "type": "room", "key": "7" }]))
+  );
   assert_eq!(added(json!({ "env": env("0") })), ("agent-a".to_owned(), json!([])));
   assert_eq!(added(json!({ "person": true, "env": env("7") })), ("holder-a".to_owned(), json!([])));
 

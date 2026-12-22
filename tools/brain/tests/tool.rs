@@ -566,7 +566,11 @@ async fn an_episode_lands_in_the_brain_and_room_of_the_run_the_records_place_nam
   assert_eq!(episode["isError"], json!(false), "{episode}");
   let id = episode["structuredContent"]["memoryId"].as_i64().unwrap();
   let written = served.client.memory(brain.id, id).await.unwrap();
-  assert!(written.subjects.iter().any(|s| s.kind == "room" && s.key == "7"), "{:?}", written.subjects);
+  assert!(
+    written.subjects.iter().any(|s| s.kind == "room" && s.key == "7"),
+    "{:?}",
+    written.subjects
+  );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
