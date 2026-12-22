@@ -28,6 +28,7 @@ mod rerank;
 mod road;
 mod rooms;
 mod screen;
+mod shared;
 mod sheets;
 mod sleep;
 mod spread;

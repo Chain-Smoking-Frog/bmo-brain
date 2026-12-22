@@ -27,6 +27,7 @@ pub mod rerank;
 pub mod rooms;
 mod rows;
 pub mod rules;
+pub(crate) mod shared;
 pub mod sheets;
 pub mod spread;
 mod subjects;

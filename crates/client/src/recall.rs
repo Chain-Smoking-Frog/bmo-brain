@@ -373,6 +373,27 @@ pub struct SimilarAsk {
   pub as_of: Option<i64>,
 }
 
+/// A candidate asked against the memories another agent's brain shares.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedSimilarAsk {
+  #[serde(flatten)]
+  pub ask: SimilarAsk,
+  /// The room's key, none for an ask in no room.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub room: Option<String>,
+}
+
+/// A turn asked of the memories another agent's brain shares.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedRecallAsk {
+  #[serde(flatten)]
+  pub ask: RecallAsk,
+  /// The brain of the agent whose turn it is, under which the session's hand-outs are marked.
+  pub reader_brain_id: i64,
+}
+
 /// Which episodes a consolidation reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

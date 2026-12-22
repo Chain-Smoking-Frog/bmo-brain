@@ -4,7 +4,7 @@ use bmo_brain_client::{MemoriesQuery, MemoryStatus};
 use sqlx::types::Json;
 use sqlx::{Postgres, QueryBuilder};
 
-use super::{Fault, Held, holding, listed};
+use super::{Fault, Held, holding, listed, shared};
 
 /// The rows that held at the moment `$AT` stands for, whatever their status now: their span covers it, or,
 /// with no end to their span, nothing closed them before it; a retracted row never held.
@@ -29,6 +29,8 @@ pub(crate) struct Filter {
   pub(super) words: Option<String>,
   situation: Option<String>,
   as_of: Option<i64>,
+  /// The room's key of a shared reading, empty where it is in none; none for a brain's own reading.
+  pub(super) sharing: Option<String>,
 }
 
 /// The ids a comma-separated list names, or why one does not read.
@@ -81,6 +83,7 @@ impl Filter {
       words: query.q.clone(),
       situation: query.situation.clone(),
       as_of: query.as_of,
+      sharing: None,
     })
   }
 
@@ -140,6 +143,9 @@ impl Filter {
     }
     if let Some(at) = self.as_of {
       sql.push(" AND ").push(HELD_AT.replace("$AT", &at.to_string()));
+    }
+    if let Some(room) = &self.sharing {
+      sql.push(" AND ").push(shared::head()).push_bind(room.clone()).push(shared::TAIL);
     }
   }
 }

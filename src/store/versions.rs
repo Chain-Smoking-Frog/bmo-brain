@@ -197,8 +197,30 @@ impl Store {
   /// A page of a brain's memories, under the filters and in the order the query names. A read by key,
   /// subject, type or words records a use of each live row it answers, unless the query says not to.
   pub async fn memories(&self, brain_id: i64, query: &MemoriesQuery) -> Held<Page<Memory>> {
+    self.memories_in(brain_id, query, Filter::of(query)?).await
+  }
+
+  /// A page of the rows this brain shares in `room`, under the query's filters, recording nothing.
+  pub async fn shared_memories(
+    &self,
+    brain_id: i64,
+    query: &MemoriesQuery,
+    room: Option<&str>,
+  ) -> Held<Page<Memory>> {
+    if query.as_of.is_some() {
+      return Err(Fault::BadRequest("A shared reading takes no asOf.".to_owned()));
+    }
+    let query = MemoriesQuery {
+      record: Some(false),
+      ..query.clone()
+    };
+    let mut filter = Filter::of(&query)?;
+    filter.sharing = Some(room.unwrap_or("").to_owned());
+    self.memories_in(brain_id, &query, filter).await
+  }
+
+  async fn memories_in(&self, brain_id: i64, query: &MemoriesQuery, filter: Filter) -> Held<Page<Memory>> {
     let limit = limit(query.limit)?;
-    let filter = Filter::of(query)?;
     let (field, descending) = order(query.order.as_deref())?;
     // A first page by words with no past moment is also searched by meaning: its words embedded before anything
     // of the brain is held.

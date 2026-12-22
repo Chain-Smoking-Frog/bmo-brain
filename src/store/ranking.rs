@@ -10,7 +10,6 @@ use sqlx::PgConnection;
 
 use super::cues::{Cues, holds};
 use super::reading::{Offering, Reading};
-use super::recall::UNSEARCHED;
 use super::rerank::{Turn, before_cliff};
 use super::rules::Rules;
 use super::spread::Walk;
@@ -173,7 +172,7 @@ impl Store {
     &self,
     conn: &mut PgConnection,
     reading: &Reading,
-    opened_at: Option<i64>,
+    offering: Offering<'_>,
     cues: &Cues,
     asked: &BTreeSet<String>,
     core_ids: &BTreeSet<i64>,
@@ -182,10 +181,7 @@ impl Store {
   ) -> Held<()> {
     let walk = Walk {
       seeds: cues.seeds(standing),
-      offering: Offering {
-        unsearched: &UNSEARCHED,
-        opened_at,
-      },
+      offering,
     };
     let ranks = self.pagerank(reading, walk);
     let ids: Vec<i64> = ranks.keys().copied().filter(|id| !core_ids.contains(id)).collect();

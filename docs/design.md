@@ -42,8 +42,9 @@ The common wire format and the API design rules are bmo-chat's `docs/conventions
   names one brain whatever its kind, and a caller finding an agent's brain asks for the kind `agent`, so an
   org brain never answers for an agent.
 - **One account sees its own brains alone.** A caller names the brain it reads or writes in the path, and
-  every member of that brain carries the brain's id. Two agents of one account have two brains that share
-  nothing; two accounts never see each other's.
+  every member of that brain carries the brain's id. Two agents of one account have two brains, each written by
+  its own agent alone and read by the other only where they are paired (「Shared reading」); no account lists or
+  writes another's.
 - **A caller reads an agent's memories from that agent's brain alone.** It finds the brain by the account that
   owns the agent and the agent's key, and never answers one agent, of any account, from another agent's brain.
   An agent's key that stands under more than one account names no brain until the account is given, and an agent
@@ -51,8 +52,8 @@ The common wire format and the API design rules are bmo-chat's `docs/conventions
   brain's. The one exception is the shared layers: a caller that selects a turn's reference for an agent reads,
   beside that agent's own brain, the org brains of the units the person the agent serves belongs to, and only
   what stands there for that person (「Org brains」), and the platform's base (「The base」), each where the
-  delegation chain lets that person read it (「The layers a reading takes」). No agent's brain is ever read for
-  another agent.
+  delegation chain lets that person read it (「The layers a reading takes」). Another agent's brain is read for
+  an agent only where the two are paired to share, and only by the shared reading (「Shared reading」).
 - **The brains stand in one store,** the service's own PostgreSQL database, every row keyed by its brain,
   so one set of migrations serves every brain. The unit a brain moves in, is backed up in and is let go in
   is the brain itself, and its portable form is the brain file (「Export and injection」).
@@ -801,7 +802,8 @@ caller gives, reads nothing in it, and lets that key alone, and nothing else, en
 
 A reading for an agent stands in three layers, the nearest first: the agent's own brain, the org brains of the
 units the person it serves belongs to, the nearest unit first, and the base. Where two layers hold a memory of
-one topic, the nearer one's stands, and a topic locked above is not overridden below (「Org brains」).
+one topic, the nearer one's stands, and a topic locked above is not overridden below (「Org brains」). The
+brains of the agents it is paired with are no layer: they are read beside its own (「Shared reading」).
 
 - **Whether a layer is read is the delegation chain's** (bmo-web's `docs/accounts.md`, 「The delegation
   chain」), on two kinds the brain's deployment declares under the unit name `brain`:
@@ -818,6 +820,23 @@ one topic, the nearer one's stands, and a topic locked above is not overridden b
   names only the layers the chain leaves on. An agent's own brain is always read.
 - **The declaration** is `bmo-brain --config <file> chain declare` (`docs/boundary-api.md`, 「Configuration」), a
   step of the deployment, so the kinds stand before any caller asks them.
+
+## Shared reading
+
+Two agents paired to share read each other's brain; the pairing is the caller's, who names the brain read, and
+the brain decides what of it is handed. Nothing is merged or copied, and each agent writes its own brain alone.
+
+- **What is handed** is a live row no holder left, of any type but `persona`, `lore`, `episode`, `reflection`,
+  `promise`, `followup` and `rule`: who an agent is, what it lived through and what was granted to or owed by it
+  stay its own.
+- **A row bound to a room stays in that room.** A row is bound by a `room` subject or by a label holding a
+  room's number (`room`, `chat_id`, `path`, `scope`). It is handed only to a reading in that room, and a row
+  that names a second room to none; a reading in no room is handed the rows bound to none.
+- **The routes are its own** (`docs/boundary-api.md`, 「Shared reading」): a list, the likes of a candidate and a
+  recall. The recall is the searched part alone, with no core, nothing owed, no replaced value and no release
+  condition ending a row, and the session's opening hides nothing, the reader having written none of it.
+- **The brain read keeps no trace:** no use of a row, no ask or miss counted. What a session was handed is
+  marked under the reader's brain, whose fold clears it.
 
 ## Raising a memory to the base
 
@@ -924,7 +943,7 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   disabled while no brain is chosen, and while an org brain is, its tooltip then saying where an org brain is
   written. Nothing else on the screen creates: no button in the index or the toolbar of the screen's own.
 - **One brain at a time.** The toolbar's first control, on a phone the index's, chooses the brain among those
-  `GET /brains` answers, each by its name. Two brains share nothing, so no list ever mixes them.
+  `GET /brains` answers, each by its name. The screen shows a brain's own rows, so no list ever mixes two brains.
 - **Three panes.** The index on the left, the view in the middle and the memory open on the right. The right
   pane stands only while a memory is open; with none open the view takes its room. On a phone the view is the
   body, the index rises from the bottom edge and a memory stands over the view.

@@ -359,6 +359,15 @@ pub struct Restoration {
   pub standing: Option<Standing>,
 }
 
+/// The room a shared list is read in; no row naming another room is answered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedRoomQuery {
+  /// The room's key, none for a reading in no room.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub room: Option<String>,
+}
+
 /// Which memories to list.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

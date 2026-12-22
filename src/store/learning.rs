@@ -14,6 +14,7 @@ use super::cues::{Cues, cue_order};
 use super::filter::HELD_AT;
 use super::misses::Asked;
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
+use super::shared;
 use super::sheets::written_type;
 use super::subjects::{subject_found_or_made, subject_id};
 use super::uses::mark;
@@ -65,6 +66,24 @@ impl Store {
   /// The live memories most like a candidate: about one of its subjects or holding one of its stems, ordered by
   /// the relevance recall reckons with the candidate's stems and subjects as the cues, at most the limit.
   pub async fn similar(&self, brain_id: i64, ask: &SimilarAsk) -> Held<Vec<Memory>> {
+    self.similar_in(brain_id, ask, None).await
+  }
+
+  /// The likes among the rows this brain shares in `room`, the ask counted nowhere.
+  pub async fn shared_similar(
+    &self,
+    brain_id: i64,
+    ask: &SimilarAsk,
+    room: Option<&str>,
+  ) -> Held<Vec<Memory>> {
+    if ask.as_of.is_some() {
+      return Err(Fault::BadRequest("A shared reading takes no asOf.".to_owned()));
+    }
+    self.similar_in(brain_id, ask, Some(room.unwrap_or(""))).await
+  }
+
+  /// The likes of a candidate, held to the sharing condition in the room given where one is.
+  async fn similar_in(&self, brain_id: i64, ask: &SimilarAsk, sharing: Option<&str>) -> Held<Vec<Memory>> {
     let limit = limit_within(ask.limit, SIMILAR, SIMILAR_MOST)?;
     let asked = stems(&ask.text);
     // The candidate's text embedded before anything of the brain is held; a reading as of a past moment is by
@@ -76,7 +95,9 @@ impl Store {
     subject_ids.sort_unstable();
     subject_ids.dedup();
     if asked.is_empty() && subject_ids.is_empty() && query.is_none() {
-      self.count_ask(&mut conn, brain_id, Asked::Similar, &ask.text, false).await?;
+      if sharing.is_none() {
+        self.count_ask(&mut conn, brain_id, Asked::Similar, &ask.text, false).await?;
+      }
       self.commit(conn).await?;
       return Ok(vec![]);
     }
@@ -86,7 +107,7 @@ impl Store {
       Some(at) => HELD_AT.replace("$AT", &at.to_string()),
       None => "status = 'active'".to_owned(),
     };
-    let scored = self.alike_by_words(&mut conn, brain_id, &held, &subject_ids, &asked).await?;
+    let scored = self.alike_by_words(&mut conn, brain_id, &held, sharing, &subject_ids, &asked).await?;
     let mut word_list: Vec<(i64, f64)> =
       scored.iter().map(|(relevance, memory)| (memory.id, *relevance)).collect();
     let mut rows_by_id: std::collections::HashMap<i64, Memory> =
@@ -98,15 +119,19 @@ impl Store {
       let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
       let near = self.nearest_live(&mut conn, brain_id, query, kept).await?;
       let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
-      let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
+      let held_to = sharing.map(|_| format!(" AND {}", shared::condition("$4"))).unwrap_or_default();
+      let sql = format!(
         "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND id = ANY($2) AND status = 'active' \
-         AND NOT (type = ANY($3))"
-      ))
-      .bind(brain_id)
-      .bind(&ids)
-      .bind(UNCOMPARED.map(str::to_owned).to_vec())
-      .fetch_all(&mut *conn)
-      .await?;
+         AND NOT (type = ANY($3)){held_to}"
+      );
+      let mut read = sqlx::query_as(&sql)
+        .bind(brain_id)
+        .bind(&ids)
+        .bind(UNCOMPARED.map(str::to_owned).to_vec());
+      if let Some(room) = sharing {
+        read = read.bind(room);
+      }
+      let rows: Vec<MemoryRow> = read.fetch_all(&mut *conn).await?;
       let found = self.members(&mut conn, rows).await?;
       let mut found: std::collections::HashMap<i64, Memory> =
         found.into_iter().map(|memory| (memory.id, memory)).collect();
@@ -126,7 +151,9 @@ impl Store {
       let wider = widened(&mut conn, brain_id, &asked).await?;
       if !wider.is_empty() {
         let cue_stems: BTreeSet<String> = asked.iter().cloned().chain(wider).collect();
-        let scored = self.alike_by_words(&mut conn, brain_id, &held, &subject_ids, &cue_stems).await?;
+        let scored = self
+          .alike_by_words(&mut conn, brain_id, &held, sharing, &subject_ids, &cue_stems)
+          .await?;
         word_list = scored.iter().map(|(relevance, memory)| (memory.id, *relevance)).collect();
         rows_by_id = scored.into_iter().map(|(_, memory)| (memory.id, memory)).collect();
       }
@@ -139,9 +166,11 @@ impl Store {
     ranked
       .sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(b.1.id.cmp(&a.1.id)));
     let found: Vec<Memory> = ranked.into_iter().take(limit as usize).map(|(_, memory)| memory).collect();
-    self
-      .count_ask(&mut conn, brain_id, Asked::Similar, &ask.text, !found.is_empty())
-      .await?;
+    if sharing.is_none() {
+      self
+        .count_ask(&mut conn, brain_id, Asked::Similar, &ask.text, !found.is_empty())
+        .await?;
+    }
     self.commit(conn).await?;
     Ok(found)
   }
@@ -153,26 +182,31 @@ impl Store {
     conn: &mut PgConnection,
     brain_id: i64,
     held: &str,
+    sharing: Option<&str>,
     subject_ids: &[i64],
     asked: &BTreeSet<String>,
   ) -> Held<Vec<(f64, Memory)>> {
     let cues = Cues::read(conn, brain_id, subject_ids, asked).await?;
     let (cue_stems, stem_weights) = cues.stem_weights();
     let (cue_subjects, subject_weights) = cues.subject_weights();
-    let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
+    let held_to = sharing.map(|_| format!(" AND {}", shared::condition("$7"))).unwrap_or_default();
+    let sql = format!(
       "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND {held} AND NOT (type = ANY($2)) \
-       AND (words && $3 OR id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = ANY($4))) \
+       AND (words && $3 OR id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = ANY($4))){held_to} \
        ORDER BY {} LIMIT {ALIKE_MOST}",
       cue_order(3, 5, 4, 6)
-    ))
-    .bind(brain_id)
-    .bind(UNCOMPARED.map(str::to_owned).to_vec())
-    .bind(&cue_stems)
-    .bind(&cue_subjects)
-    .bind(&stem_weights)
-    .bind(&subject_weights)
-    .fetch_all(&mut *conn)
-    .await?;
+    );
+    let mut read = sqlx::query_as(&sql)
+      .bind(brain_id)
+      .bind(UNCOMPARED.map(str::to_owned).to_vec())
+      .bind(&cue_stems)
+      .bind(&cue_subjects)
+      .bind(&stem_weights)
+      .bind(&subject_weights);
+    if let Some(room) = sharing {
+      read = read.bind(room);
+    }
+    let rows: Vec<MemoryRow> = read.fetch_all(&mut *conn).await?;
     let members = self.members(conn, rows).await?;
     let mut scored: Vec<(f64, Memory)> = members
       .into_iter()

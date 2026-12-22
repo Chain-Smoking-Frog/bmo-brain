@@ -436,6 +436,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/shared/memories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The memories this brain shares with another agent, under the list's filters, recording nothing. */
+        get: operations["listSharedMemories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brains/{brainId}/shared/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the turn of another agent is handed of this brain: the searched part of the rows it shares. */
+        post: operations["sharedRecall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brains/{brainId}/shared/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The shared memories most like a candidate. */
+        post: operations["sharedSimilar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/similar": {
         parameters: {
             query?: never;
@@ -2117,6 +2168,70 @@ export interface components {
             /** @description Whether anything stands past the last item. */
             more: boolean;
         };
+        /** @description A turn asked of the memories another agent's brain shares. */
+        SharedRecallAsk: {
+            /**
+             * Format: int64
+             * @description The brain's own budget where none is given.
+             */
+            budgetTokens?: number | null;
+            /**
+             * @description Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.
+             * @default []
+             */
+            concepts: string[];
+            /**
+             * Format: int64
+             * @description The brain of the agent whose turn it is, under which the session's hand-outs are marked.
+             */
+            readerBrainId: number;
+            /** @description Whether the hand-out is recorded as uses and marks; true where none is given. */
+            record?: boolean | null;
+            /** @description The room the turn is in. */
+            room?: components["schemas"]["SubjectKey"] | null;
+            /** @description The session the block goes to, whose marks and opening moment narrow it. */
+            sessionKey?: string | null;
+            /** Format: int64 */
+            sessionOpenedAt?: number | null;
+            /**
+             * @description Everyone who spoke this turn.
+             * @default []
+             */
+            speakers: components["schemas"]["SubjectKey"][];
+            /**
+             * @description Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was
+             *     handed, ending none; false where none is given.
+             */
+            step?: boolean | null;
+            /**
+             * @description What the situation is about beside the room and the speakers, such as its item and its repository.
+             * @default []
+             */
+            subjects: components["schemas"]["SubjectKey"][];
+            /**
+             * @description The words of the turn.
+             * @default
+             */
+            words: string;
+        };
+        /** @description A candidate asked against the memories another agent's brain shares. */
+        SharedSimilarAsk: {
+            /**
+             * Format: int64
+             * @description A moment: the rows that held then, in place of the live ones.
+             */
+            asOf?: number | null;
+            /**
+             * Format: int64
+             * @description Ten where none is given, at most fifty.
+             */
+            limit?: number | null;
+            /** @description The room's key, none for an ask in no room. */
+            room?: string | null;
+            /** @default [] */
+            subjects: components["schemas"]["SubjectKey"][];
+            text: string;
+        };
         /** @description The section of a console's sidebar a bundle's entry stands in, as bmo-ui's console bundle contract names it. */
         SidebarSection: "administration" | "application";
         /** @description A candidate memory, whose likes the write judgement reads. */
@@ -3441,6 +3556,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recall"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSharedMemories: {
+        parameters: {
+            query?: {
+                after?: number | null;
+                /**
+                 * @description A moment: the rows that held then, whatever their status now, in place of the filters' own; never a
+                 *     retracted row.
+                 */
+                asOf?: number | null;
+                /** @description Types left out, comma-separated. */
+                excludeTypes?: string | null;
+                /** @description True for the rows a holder left standing, false for the brain's own; both where none is given. */
+                held?: boolean | null;
+                /** @description The rows these ids name, comma-separated. */
+                ids?: string | null;
+                key?: string | null;
+                /** @description `key` for rows whose label is set, `key=value` for rows whose label has that value. */
+                label?: string | null;
+                layerId?: number | null;
+                limit?: number | null;
+                lineageId?: number | null;
+                /**
+                 * @description The field the list is ordered by: `id`, `position`, `validFrom`, `importance` or `useCount`, descending
+                 *     with a leading `-`; `id` where none is given.
+                 */
+                order?: string | null;
+                /** @description Words the text holds, in any case. */
+                q?: string | null;
+                /**
+                 * @description Whether a read by key, subject, type or words records a use of each live row it answers; true where none
+                 *     is given.
+                 */
+                record?: boolean | null;
+                /** @description Words the recall condition holds, in any case: the rows a situation calls for. */
+                situation?: string | null;
+                /** @description One status, or several, comma-separated. */
+                status?: string | null;
+                subjectId?: number | null;
+                /** @description The rows superseded by these, comma-separated ids. */
+                supersededBy?: string | null;
+                /** @description One type, or several, comma-separated. */
+                type?: string | null;
+                /** @description True for the rows in no layer. */
+                unfiled?: boolean | null;
+                /** @description The room's key, none for a reading in no room. */
+                room?: string | null;
+            };
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    sharedRecall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedRecallAsk"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recall"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    sharedSimilar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedSimilarAsk"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"][];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -469,6 +469,17 @@ short text saying to follow the recall and what a tool's first call hands, to lo
 hold, to write what it learns in the turn, and never to speak of the brain in a room. How each kind of memory is
 written is the tool's manual (「Its tool」), never the discipline.
 
+### Shared reading
+
+What an agent paired with this brain's agent is handed of it (`docs/design.md`, 「Shared reading」). `{brainId}`
+is the brain read; `room` is the room's key, left out in no room. Nothing is recorded in the brain read.
+
+| Route | Does | Answers |
+|---|---|---|
+| `GET /shared/memories` | `GET /memories` over the shared rows, with `room` beside its filters and `record` ignored | 200, a page; 400 for `asOf`; 404 |
+| `POST /shared/similar` | `POST /similar` over the shared rows, with `room` beside its fields | 200, a list; 400 for `asOf`; 404 |
+| `POST /shared/recall` | `POST /recall` over the shared rows, its `room` read from the ask, with `readerBrainId`, the brain of the agent whose turn it is: the searched part alone, a row already handed to the reader's `sessionKey` left out; with `record` true the rows are marked for that session under the reader, and no row's use is recorded | 200, as `POST /recall` with `released` empty, `unconsolidatedImportance` 0 and `consolidationDue` false; 404 for either brain |
+
 ### Sleep
 
 The agent's sleep (`docs/design.md`, 「Sleep」) reads the consolidation state with `since`, the unconsolidated

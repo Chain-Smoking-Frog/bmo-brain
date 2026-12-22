@@ -14,9 +14,9 @@ use crate::{
   Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
   MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewSubject, OrgTopic,
   OrgTopicsQuery, OrgUnitQuery, PersonJoin, PersonJoined, PersonaQuery, Recall, RecallAsk, Recorded,
-  RemovalCounts, Removed, Restoration, RoomMove, RoomMoved, SearchMiss, SheetQuery, SimilarAsk, Subject,
-  SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode,
-  UnconsolidatedQuery, WithdrawalCounts, Withdrawn,
+  RemovalCounts, Removed, Restoration, RoomMove, RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery,
+  SharedSimilarAsk, SheetQuery, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally,
+  TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, WithdrawalCounts, Withdrawn,
 };
 
 /// Whether the retry under the old token has been said once in this process.
@@ -332,6 +332,17 @@ impl BrainClient {
     self.answered(self.get(&["brains", &brain_id.to_string(), "memories"], query)).await
   }
 
+  /// `GET /brains/{brainId}/shared/memories`
+  pub async fn shared_memories(
+    &self,
+    brain_id: i64,
+    query: &MemoriesQuery,
+    room: &SharedRoomQuery,
+  ) -> Answer<Page<Memory>> {
+    let path = ["brains", &brain_id.to_string(), "shared", "memories"];
+    self.answered(self.request(Method::GET, &path).query(query).query(room)).await
+  }
+
   /// `POST /brains/{brainId}/memories`
   pub async fn memory_add(&self, brain_id: i64, body: &NewMemory) -> Answer<Memory> {
     self
@@ -454,6 +465,18 @@ impl BrainClient {
     self
       .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "learnings"], body))
       .await
+  }
+
+  /// `POST /brains/{brainId}/shared/recall`
+  pub async fn shared_recall(&self, brain_id: i64, body: &SharedRecallAsk) -> Answer<Recall> {
+    let path = ["brains", &brain_id.to_string(), "shared", "recall"];
+    self.answered(self.send(Method::POST, &path, body)).await
+  }
+
+  /// `POST /brains/{brainId}/shared/similar`
+  pub async fn shared_similar(&self, brain_id: i64, body: &SharedSimilarAsk) -> Answer<Vec<Memory>> {
+    let path = ["brains", &brain_id.to_string(), "shared", "similar"];
+    self.answered(self.send(Method::POST, &path, body)).await
   }
 
   /// `POST /brains/{brainId}/similar`

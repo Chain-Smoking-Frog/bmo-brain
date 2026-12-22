@@ -22,14 +22,14 @@ pub use holders::{
 };
 pub use memories::{
   Confirmations, Hits, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
-  MemoryVersion, NewMemory, Recorded, Restoration, SubjectRef, TalliesQuery, Tally, TallyBy, TypeCount,
-  TypesQuery,
+  MemoryVersion, NewMemory, Recorded, Restoration, SharedRoomQuery, SubjectRef, TalliesQuery, Tally,
+  TallyBy, TypeCount, TypesQuery,
 };
 pub use recall::{
   Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, Fold, Folded,
   Injected, Learned, Learning, MissesQuery, PersonaQuery, Probed, Recall, RecallAsk, RecallChoice,
-  RecallPart, Rules, SearchCount, SearchMiss, SheetQuery, SimilarAsk, Source, UnconsolidatedEpisode,
-  UnconsolidatedQuery,
+  RecallPart, Rules, SearchCount, SearchMiss, SharedRecallAsk, SharedSimilarAsk, SheetQuery, SimilarAsk,
+  Source, UnconsolidatedEpisode, UnconsolidatedQuery,
 };
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;

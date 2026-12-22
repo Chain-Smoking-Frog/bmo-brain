@@ -14,8 +14,8 @@ use axum::routing::post;
 use bmo_brain::store::Store;
 use bmo_brain::store::vectors::{EmbedFailure, EmbeddingConfig, says_the_model_is_unknown};
 use bmo_brain_client::{
-  BrainClient, DuplicatesQuery, MemoriesQuery, NewMemory, Recall, RecallAsk, RecallPart, RecallState,
-  Rules, SimilarAsk, SubjectKey,
+  BrainClient, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
+  RecallState, Rules, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, SubjectKey,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
@@ -378,6 +378,57 @@ async fn a_paraphrase_with_no_word_in_common_is_found_by_its_meaning() {
   assert_eq!(listed.items.iter().map(|m| m.id).collect::<Vec<_>>(), [parked.id]);
   let health = client.health().await.unwrap().embedding.unwrap();
   assert_eq!((health.vector_asks, health.vector_skipped), (3, 0));
+}
+
+#[tokio::test]
+async fn meaning_reaches_no_unshared_row_of_a_shared_reading() {
+  let gateway = Gateway::new().await;
+  let served = Served::embedding(gateway.config("stand-in")).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let reader = client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-b".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap()
+    .id;
+  let free = client.memory_add(brain, &memory("The automobile is parked outside.")).await.unwrap().id;
+  let mut elsewhere = memory("The vehicle of the second room.");
+  elsewhere.subjects = vec![SubjectKey {
+    kind: "room".to_owned(),
+    key: "r2".to_owned(),
+  }];
+  client.memory_add(brain, &elsewhere).await.unwrap();
+  served.store.embed_backlog().await.unwrap();
+
+  let ids = |rows: &[bmo_brain_client::Memory]| rows.iter().map(|row| row.id).collect::<Vec<_>>();
+  let turn = SharedRecallAsk {
+    ask: RecallAsk {
+      words: "where is my car".to_owned(),
+      ..RecallAsk::default()
+    },
+    reader_brain_id: reader,
+  };
+  let recall = client.shared_recall(brain, &turn).await.unwrap();
+  assert_eq!(recall.chosen.iter().map(|c| c.memory_id).collect::<Vec<_>>(), [free]);
+  let like = SharedSimilarAsk {
+    ask: SimilarAsk {
+      text: "my car".to_owned(),
+      ..SimilarAsk::default()
+    },
+    room: None,
+  };
+  assert_eq!(ids(&client.shared_similar(brain, &like).await.unwrap()), [free]);
+  let words = MemoriesQuery {
+    q: Some("car".to_owned()),
+    ..MemoriesQuery::default()
+  };
+  let listed = client.shared_memories(brain, &words, &SharedRoomQuery::default()).await.unwrap();
+  assert_eq!(ids(&listed.items), [free]);
 }
 
 #[tokio::test]

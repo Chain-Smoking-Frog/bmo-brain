@@ -14,8 +14,10 @@ use super::misses::Asked;
 use super::ranking::{Weighed, active_before};
 use super::reading::{Offering, Reading};
 use super::recalls::{Stage, Watch};
+use super::shared;
 use super::sheets::sheet_rows;
 use super::vectors::Query;
+use super::uses::mark;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, widened};
 use super::{Fault, Held, Store, now, publish};
@@ -55,6 +57,7 @@ struct TurnRead<'a> {
   reading: &'a Reading,
   situation: &'a Situation,
   core_ids: &'a BTreeSet<i64>,
+  offering: Offering<'a>,
 }
 
 /// What a recall's search came to: the cues it ended on, what is owed, the rest, and whether any row was reached.
@@ -65,12 +68,24 @@ struct Search {
   any: bool,
 }
 
-/// What a recall is for: a turn's opening, a step of a turn under way, or a learning's probe.
+/// What a recall is for: a turn's opening, a step of a turn under way, a learning's probe, or the turn of the
+/// agent of the brain named, which this brain shares with.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Purpose {
   Turn,
   Step,
   Probe,
+  Shared(i64),
+}
+
+impl Purpose {
+  /// The brain of the agent a shared reading is for.
+  fn reader(self) -> Option<i64> {
+    match self {
+      Self::Shared(reader) => Some(reader),
+      _ => None,
+    }
+  }
 }
 
 impl Store {
@@ -82,17 +97,13 @@ impl Store {
     &self,
     conn: &mut PgConnection,
     reading: &Reading,
-    opened_at: Option<i64>,
+    offering: Offering<'_>,
     cues: &Cues,
     asked: &BTreeSet<String>,
     core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<Weighed>> {
     let (cue_stems, stem_weights) = cues.stem_weights();
     let (cue_subjects, subject_weights) = cues.subject_weights();
-    let offering = Offering {
-      unsearched: &UNSEARCHED,
-      opened_at,
-    };
     let ids = reading.candidates(
       offering,
       (&cue_stems, &stem_weights),
@@ -145,6 +156,12 @@ impl Store {
   pub async fn recall(&self, brain_id: i64, ask: &RecallAsk) -> Held<Recall> {
     let purpose = if ask.step == Some(true) { Purpose::Step } else { Purpose::Turn };
     self.recall_for(brain_id, ask, purpose).await
+  }
+
+  /// What a turn of the agent of `reader` is handed of this brain: the searched part alone, of the rows this brain
+  /// shares in the turn's room, marked for the session under the reader and counted as no use of them.
+  pub async fn shared_recall(&self, brain_id: i64, reader: i64, ask: &RecallAsk) -> Held<Recall> {
+    self.recall_for(brain_id, ask, Purpose::Shared(reader)).await
   }
 
   /// Whether a recall by these words alone brings up a row, by stems and subjects and no vector, the row just
@@ -213,6 +230,10 @@ impl Store {
     let at = now();
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
+    let reader = purpose.reader();
+    if let Some(reader) = reader {
+      brain_of(&mut tx, reader).await?;
+    }
     let situation = Situation::read(&mut tx, brain_id, ask).await?;
 
     // The situations this turn holds, and with them the rows they end: a row whose release condition the turn
@@ -227,7 +248,19 @@ impl Store {
     // Read once the rows this turn ends are ended, so none of them is among it.
     let reading = Reading::of(&mut tx, &self.reading, brain_id).await?;
 
-    let core = self.core_rows(&mut tx, brain_id, &situation).await?;
+    // What a shared reading may stand on, its room read off the ask: this brain may hold no subject for it.
+    let allowed = match reader {
+      Some(_) => {
+        let room = ask.room.as_ref().filter(|room| room.kind == "room");
+        Some(shared::allowed(&mut tx, brain_id, room.map_or("", |room| room.key.as_str())).await?)
+      }
+      None => None,
+    };
+    // A shared reading is the searched part alone.
+    let core = match reader {
+      Some(_) => Vec::new(),
+      None => self.core_rows(&mut tx, brain_id, &situation).await?,
+    };
     let core_ids: BTreeSet<i64> = core.iter().map(|row| row.id).collect();
     // A step and a probe are the searched part alone: the core's rows are neither printed nor searched.
     let core = if purpose == Purpose::Turn { self.members(&mut tx, core).await? } else { Vec::new() };
@@ -240,6 +273,12 @@ impl Store {
       reading: &reading,
       situation: &situation,
       core_ids: &core_ids,
+      // The reader writes nothing into this brain, so nothing here is its session's own.
+      offering: Offering {
+        unsearched: &UNSEARCHED,
+        opened_at: ask.session_opened_at.filter(|_| reader.is_none()),
+        allowed: allowed.as_ref(),
+      },
     };
     let (mut tx, mut found) = self.search(tx, watch, embedding, &turn).await?;
 
@@ -274,7 +313,14 @@ impl Store {
     if ask.record.unwrap_or(true) {
       self.record(&mut tx, &turn, &block, found.any).await?;
     }
-    let unconsolidated_importance = self.unconsolidated_importance(&mut tx, brain_id).await?;
+    // Whether this brain's consolidation is due is its own agent's to hear.
+    let (unconsolidated_importance, consolidation_due) = match reader {
+      Some(_) => (0, false),
+      None => {
+        let importance = self.unconsolidated_importance(&mut tx, brain_id).await?;
+        (importance, importance >= self.rules.consolidation_threshold)
+      }
+    };
     self.commit(tx).await?;
     Ok(Recall {
       block: block.lines.join("\n"),
@@ -282,13 +328,13 @@ impl Store {
       token_count: block.spent,
       budget_tokens: budget,
       unconsolidated_importance,
-      consolidation_due: unconsolidated_importance >= self.rules.consolidation_threshold,
+      consolidation_due,
       released,
     })
   }
 
   /// The rows handed now used, and the turn's ask by words counted, kept as a miss where even the widened
-  /// search found nothing.
+  /// search found nothing. A shared reading only marks them for its reader's session.
   async fn record(
     &self,
     conn: &mut PgConnection,
@@ -297,6 +343,12 @@ impl Store {
     any: bool,
   ) -> Held<()> {
     let handed: Vec<i64> = block.chosen.iter().filter(|c| !c.marked).map(|c| c.memory_id).collect();
+    if let Some(reader) = turn.purpose.reader() {
+      if let Some(session) = turn.ask.session_key.as_deref().filter(|_| !handed.is_empty()) {
+        mark(conn, reader, session, &handed, turn.at).await?;
+      }
+      return Ok(());
+    }
     if !handed.is_empty() {
       self.hit(conn, turn.brain_id, &handed, turn.ask.session_key.as_deref(), turn.at).await?;
     }
@@ -360,11 +412,11 @@ impl Store {
       reading,
       situation,
       core_ids,
+      offering,
     } = *turn;
     let (asked, named) = (&situation.asked, &situation.named);
-    let opened_at = ask.session_opened_at;
     let mut cues = Cues::over(reading, named, &situation.stems);
-    let mut standing = self.reached(&mut tx, reading, opened_at, &cues, asked, core_ids).await?;
+    let mut standing = self.reached(&mut tx, reading, offering, &cues, asked, core_ids).await?;
 
     // The gateway is waited for with nothing of the database held: what the recall has written so far, the rows
     // it released among it, is committed first.
@@ -401,11 +453,14 @@ impl Store {
       if !wider.is_empty() {
         let cue_stems: BTreeSet<String> = situation.stems.iter().cloned().chain(wider).collect();
         cues = Cues::over(reading, named, &cue_stems);
-        standing = self.reached(&mut tx, reading, opened_at, &cues, asked, core_ids).await?;
+        standing = self.reached(&mut tx, reading, offering, &cues, asked, core_ids).await?;
       }
     }
     // What is owed to a named subject is a candidate however the cap on candidates fell.
-    let owed = self.owed(&mut tx, brain_id, opened_at, named, core_ids).await?;
+    let owed = match purpose.reader() {
+      Some(_) => Vec::new(),
+      None => self.owed(&mut tx, brain_id, offering.opened_at, named, core_ids).await?,
+    };
     let owed_ids: BTreeSet<i64> = owed.iter().map(|memory| memory.id).collect();
     for memory in owed {
       if !standing.iter().any(|weighed| weighed.memory.id == memory.id) {
@@ -414,7 +469,7 @@ impl Store {
     }
     let any = !standing.is_empty();
     self
-      .activate(&mut tx, reading, opened_at, &cues, asked, core_ids, &mut standing, at)
+      .activate(&mut tx, reading, offering, &cues, asked, core_ids, &mut standing, at)
       .await?;
 
     // What is owed stands first, under no threshold; every other row is at the threshold or above.
@@ -451,12 +506,12 @@ impl Store {
     .bind(turn.brain_id)
     .bind(&ids)
     .bind(UNSEARCHED.map(str::to_owned).to_vec())
-    .bind(turn.ask.session_opened_at)
+    .bind(turn.offering.opened_at)
     .fetch_all(&mut *conn)
     .await?;
     let cosine: BTreeMap<i64, f64> = near.into_iter().collect();
     let mut found = self.members(conn, rows).await?;
-    found.retain(|memory| !turn.core_ids.contains(&memory.id));
+    found.retain(|memory| !turn.core_ids.contains(&memory.id) && turn.offering.allows(memory.id));
     found.sort_by(|a, b| {
       let (x, y) = (cosine.get(&a.id).copied().unwrap_or(0.0), cosine.get(&b.id).copied().unwrap_or(0.0));
       y.partial_cmp(&x).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id))
@@ -473,7 +528,8 @@ impl Store {
     )
   }
 
-  /// The block chosen for the turn, a step's cut to what the session was not handed yet.
+  /// The block chosen for the turn, a step's and a shared reading's cut to what the session was not handed
+  /// yet.
   #[allow(clippy::too_many_arguments)]
   async fn choose(
     &self,
@@ -486,11 +542,15 @@ impl Store {
     cues: &Cues,
   ) -> Held<Block> {
     let session = &turn.ask.session_key;
-    // One step of a session at a time from here, so steps that run at once hand a row once. A whole recall takes
-    // no lock: it can still hold the rows it released, which a step holding the lock may wait for.
-    if let (Purpose::Step, Some(session)) = (turn.purpose, session) {
+    // One step or shared reading of a session at a time from here, so those that run at once hand a row once. A
+    // whole recall takes no lock: it can still hold the rows it released, which a step holding the lock may wait
+    // for.
+    let reader = turn.purpose.reader();
+    let once = turn.purpose == Purpose::Step || reader.is_some();
+    let marks_of = reader.unwrap_or(turn.brain_id);
+    if let (true, Some(session)) = (once, session) {
       sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
-        .bind(turn.brain_id.to_string())
+        .bind(marks_of.to_string())
         .bind(session)
         .execute(&mut *conn)
         .await?;
@@ -500,7 +560,7 @@ impl Store {
     let marked: BTreeSet<i64> = match session {
       Some(session) => {
         sqlx::query_scalar("SELECT memory_id FROM handouts WHERE brain_id = $1 AND session_key = $2")
-          .bind(turn.brain_id)
+          .bind(marks_of)
           .bind(session)
           .fetch_all(&mut *conn)
           .await?
@@ -510,8 +570,8 @@ impl Store {
       None => BTreeSet::new(),
     };
 
-    // A step hands only what the session was not handed yet, cut as the whole was.
-    if turn.purpose == Purpose::Step {
+    // A step and a shared reading hand only what the session was not handed yet, cut as the whole was.
+    if once {
       must.retain(|weighed| !marked.contains(&weighed.memory.id));
       standing.retain(|weighed| !marked.contains(&weighed.memory.id));
     }
@@ -528,6 +588,8 @@ impl Store {
       .filter(|memory| !marked.contains(&memory.id) && !memory.supersedes.is_empty())
       .map(|memory| memory.id)
       .collect();
+    // A replaced row's words were never held to the sharing condition.
+    let replacing = if reader.is_some() { Vec::new() } else { replacing };
     let before = self.previous_values(conn, &replacing, turn.at).await?;
     Ok(compose(&self.rules, budget, [&core, &must, &standing], &marked, &before))
   }

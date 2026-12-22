@@ -46,16 +46,22 @@ pub(crate) struct Reading {
 }
 
 /// Which rows a search or a walk may stand on: the active ones of a searched type, none written after the
-/// asking session opened.
+/// asking session opened, and for a shared reading only those it may be handed.
 #[derive(Clone, Copy)]
 pub(crate) struct Offering<'a> {
   pub unsearched: &'a [&'a str],
   pub opened_at: Option<i64>,
+  pub allowed: Option<&'a BTreeSet<i64>>,
 }
 
 impl Offering<'_> {
-  fn holds(&self, row: &Row) -> bool {
+  pub(crate) fn allows(&self, id: i64) -> bool {
+    self.allowed.is_none_or(|allowed| allowed.contains(&id))
+  }
+
+  fn holds(&self, id: i64, row: &Row) -> bool {
     row.active
+      && self.allows(id)
       && !self.unsearched.contains(&row.kind.as_str())
       && self.opened_at.is_none_or(|at| row.created_at <= at)
   }
@@ -209,7 +215,7 @@ impl Reading {
     };
     let (mut held_stems, mut held_subjects) = (Vec::new(), Vec::new());
     let mut found: Vec<(bool, f64, i16, i64)> = Vec::new();
-    for (id, row) in self.rows.iter().filter(|(_, row)| offering.holds(row)) {
+    for (id, row) in self.rows.iter().filter(|(id, row)| offering.holds(**id, row)) {
       held_stems.clear();
       held_stems.extend(row.fixed.stems.iter().filter_map(|stem| stem_at.get(stem.as_str()).copied()));
       held_subjects.clear();
@@ -238,7 +244,7 @@ impl Reading {
       .get(&subject)?
       .iter()
       .copied()
-      .filter(|id| self.rows.get(id).is_some_and(|row| offering.holds(row)))
+      .filter(|id| self.rows.get(id).is_some_and(|row| offering.holds(*id, row)))
       .take(most.saturating_add(1))
       .collect();
     (!rows.is_empty() && rows.len() <= most).then_some(rows)

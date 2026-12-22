@@ -19,6 +19,7 @@ use bmo_brain_client::{
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{ErrorCode, MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
+use bmo_brain_client::{SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk};
 
 use super::{Answer, ApiError, Body, Brain, Caller, Key, Query};
 
@@ -370,6 +371,31 @@ async fn similar(
   Ok(Json(brain.store.similar(id, &body).await?))
 }
 
+async fn shared_memories(
+  State(brain): State<Brain>,
+  Key(id): Key<i64>,
+  Query(query): Query<MemoriesQuery>,
+  Query(room): Query<SharedRoomQuery>,
+) -> Answer<Json<Page<Memory>>> {
+  Ok(Json(brain.store.shared_memories(id, &query, room.room.as_deref()).await?))
+}
+
+async fn shared_recall(
+  State(brain): State<Brain>,
+  Key(id): Key<i64>,
+  Body(body): Body<SharedRecallAsk>,
+) -> Answer<Json<Recall>> {
+  Ok(Json(brain.store.shared_recall(id, body.reader_brain_id, &body.ask).await?))
+}
+
+async fn shared_similar(
+  State(brain): State<Brain>,
+  Key(id): Key<i64>,
+  Body(body): Body<SharedSimilarAsk>,
+) -> Answer<Json<Vec<Memory>>> {
+  Ok(Json(brain.store.shared_similar(id, &body.ask, body.room.as_deref()).await?))
+}
+
 async fn unconsolidated(
   State(brain): State<Brain>,
   Key(id): Key<i64>,
@@ -488,6 +514,9 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/folds", post(fold))
     .route("/brains/{brainId}/learnings", post(learn))
     .route("/brains/{brainId}/similar", post(similar))
+    .route("/brains/{brainId}/shared/memories", get(shared_memories))
+    .route("/brains/{brainId}/shared/recall", post(shared_recall))
+    .route("/brains/{brainId}/shared/similar", post(shared_similar))
     .route("/brains/{brainId}/unconsolidated", get(unconsolidated))
     .route("/brains/{brainId}/consolidation", get(consolidation))
     .route("/brains/{brainId}/consolidated", post(consolidated))

@@ -3069,6 +3069,143 @@
         ],
         "type": "object"
       },
+      "SharedRecallAsk": {
+        "description": "A turn asked of the memories another agent's brain shares.",
+        "properties": {
+          "budgetTokens": {
+            "description": "The brain's own budget where none is given.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "concepts": {
+            "default": [],
+            "description": "Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "readerBrainId": {
+            "description": "The brain of the agent whose turn it is, under which the session's hand-outs are marked.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "record": {
+            "description": "Whether the hand-out is recorded as uses and marks; true where none is given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "room": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubjectKey"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The room the turn is in."
+          },
+          "sessionKey": {
+            "description": "The session the block goes to, whose marks and opening moment narrow it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sessionOpenedAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "speakers": {
+            "default": [],
+            "description": "Everyone who spoke this turn.",
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          },
+          "step": {
+            "description": "Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was\nhanded, ending none; false where none is given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "subjects": {
+            "default": [],
+            "description": "What the situation is about beside the room and the speakers, such as its item and its repository.",
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          },
+          "words": {
+            "default": "",
+            "description": "The words of the turn.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "speakers",
+          "words",
+          "subjects",
+          "concepts",
+          "readerBrainId"
+        ],
+        "type": "object"
+      },
+      "SharedSimilarAsk": {
+        "description": "A candidate asked against the memories another agent's brain shares.",
+        "properties": {
+          "asOf": {
+            "description": "A moment: the rows that held then, in place of the live ones.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Ten where none is given, at most fifty.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "room": {
+            "description": "The room's key, none for an ask in no room.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subjects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "subjects"
+        ],
+        "type": "object"
+      },
       "SidebarSection": {
         "description": "The section of a console's sidebar a bundle's entry stands in, as bmo-ui's console bundle contract names it.",
         "oneOf": [
@@ -5983,6 +6120,436 @@
         "x-console": "closed"
       }
     },
+    "/brains/{brainId}/shared/memories": {
+      "get": {
+        "operationId": "listSharedMemories",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "A moment: the rows that held then, whatever their status now, in place of the filters' own; never a\nretracted row.",
+            "in": "query",
+            "name": "asOf",
+            "required": false,
+            "schema": {
+              "description": "A moment: the rows that held then, whatever their status now, in place of the filters' own; never a\nretracted row.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Types left out, comma-separated.",
+            "in": "query",
+            "name": "excludeTypes",
+            "required": false,
+            "schema": {
+              "description": "Types left out, comma-separated.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "True for the rows a holder left standing, false for the brain's own; both where none is given.",
+            "in": "query",
+            "name": "held",
+            "required": false,
+            "schema": {
+              "description": "True for the rows a holder left standing, false for the brain's own; both where none is given.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The rows these ids name, comma-separated.",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "description": "The rows these ids name, comma-separated.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "`key` for rows whose label is set, `key=value` for rows whose label has that value.",
+            "in": "query",
+            "name": "label",
+            "required": false,
+            "schema": {
+              "description": "`key` for rows whose label is set, `key=value` for rows whose label has that value.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "layerId",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "lineageId",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The field the list is ordered by: `id`, `position`, `validFrom`, `importance` or `useCount`, descending\nwith a leading `-`; `id` where none is given.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "description": "The field the list is ordered by: `id`, `position`, `validFrom`, `importance` or `useCount`, descending\nwith a leading `-`; `id` where none is given.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Words the text holds, in any case.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "description": "Words the text holds, in any case.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Whether a read by key, subject, type or words records a use of each live row it answers; true where none\nis given.",
+            "in": "query",
+            "name": "record",
+            "required": false,
+            "schema": {
+              "description": "Whether a read by key, subject, type or words records a use of each live row it answers; true where none\nis given.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+            "in": "query",
+            "name": "situation",
+            "required": false,
+            "schema": {
+              "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "One status, or several, comma-separated.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "description": "One status, or several, comma-separated.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "subjectId",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The rows superseded by these, comma-separated ids.",
+            "in": "query",
+            "name": "supersededBy",
+            "required": false,
+            "schema": {
+              "description": "The rows superseded by these, comma-separated ids.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "One type, or several, comma-separated.",
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "description": "One type, or several, comma-separated.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "True for the rows in no layer.",
+            "in": "query",
+            "name": "unfiled",
+            "required": false,
+            "schema": {
+              "description": "True for the rows in no layer.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The room's key, none for a reading in no room.",
+            "in": "query",
+            "name": "room",
+            "required": false,
+            "schema": {
+              "description": "The room's key, none for a reading in no room.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryPage"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The memories this brain shares with another agent, under the list's filters, recording nothing.",
+        "tags": [
+          "shared"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
+      }
+    },
+    "/brains/{brainId}/shared/recall": {
+      "post": {
+        "operationId": "sharedRecall",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedRecallAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recall"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "What the turn of another agent is handed of this brain: the searched part of the rows it shares.",
+        "tags": [
+          "shared"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
+      }
+    },
+    "/brains/{brainId}/shared/similar": {
+      "post": {
+        "operationId": "sharedSimilar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedSimilarAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Memory"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The shared memories most like a candidate.",
+        "tags": [
+          "shared"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
+      }
+    },
     "/brains/{brainId}/similar": {
       "post": {
         "operationId": "similar",
@@ -7699,6 +8266,9 @@
     },
     {
       "name": "recall"
+    },
+    {
+      "name": "shared"
     },
     {
       "name": "persona"
