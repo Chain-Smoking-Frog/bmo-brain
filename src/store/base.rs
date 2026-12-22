@@ -132,7 +132,7 @@ impl Store {
       )));
     }
     let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
-      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' AND type = ANY($2) \
+      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' AND NOT node AND type = ANY($2) \
        ORDER BY id"
     ))
     .bind(from)

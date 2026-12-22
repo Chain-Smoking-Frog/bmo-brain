@@ -6,6 +6,7 @@ mod brains;
 mod client;
 mod holders;
 mod memories;
+mod nodes;
 mod recall;
 mod wire;
 
@@ -24,6 +25,10 @@ pub use memories::{
   Confirmations, Hits, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
   MemoryVersion, NewMemory, Recorded, Restoration, SharedRoomQuery, SubjectRef, TalliesQuery, Tally,
   TallyBy, TypeCount, TypesQuery,
+};
+pub use nodes::{
+  NewNode, NodeLink, NodeLinking, NodeRef, NodeWant, Phrasing, PhrasingQuery, Relation, Similar,
+  UnlinkQuery,
 };
 pub use recall::{
   Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, Fold, Folded,

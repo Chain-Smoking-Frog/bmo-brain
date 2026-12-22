@@ -71,6 +71,16 @@
         },
         "description": "`not-found`: nothing stands at the key the path names"
       },
+      "SimilarNode": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WireError"
+            }
+          }
+        },
+        "description": "`similar-node`: a node near the one a learning would make stands already"
+      },
       "Unauthorized": {
         "content": {
           "application/json": {
@@ -465,6 +475,13 @@
               "null"
             ]
           },
+          "always": {
+            "description": "True where it is to stand before every turn.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "importance": {
             "description": "1 to 10; 5 where none is given.",
             "format": "int64",
@@ -484,6 +501,16 @@
             "default": {},
             "type": "object"
           },
+          "matters": {
+            "description": "The matters that bring it to mind, each in a node's words.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "recallCondition": {
             "type": [
               "string",
@@ -493,6 +520,16 @@
           "releaseCondition": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "situations": {
+            "description": "The situations that bring it to mind, each in a node's words. A row giving none of `situations`,\n`matters` and `always` keeps the ties it has.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -1114,7 +1151,7 @@
           },
           "concepts": {
             "default": [],
-            "description": "What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none\nkeeps those its row carried.",
+            "description": "What it is about, a phrase each, tied to the matter node of that phrase; a strengthening that names none\nkeeps those its row carried.",
             "items": {
               "type": "string"
             },
@@ -1126,6 +1163,13 @@
             "items": {
               "format": "int64",
               "type": "integer"
+            },
+            "type": "array"
+          },
+          "ends": {
+            "description": "The situations whose coming about ends it.",
+            "items": {
+              "$ref": "#/components/schemas/NodeWant"
             },
             "type": "array"
           },
@@ -1186,6 +1230,13 @@
               "null"
             ]
           },
+          "matters": {
+            "description": "The matters that bring it to mind, beside those `concepts` names.",
+            "items": {
+              "$ref": "#/components/schemas/NodeWant"
+            },
+            "type": "array"
+          },
           "probe": {
             "description": "The words a later turn needing the row written is expected to say, asked of the brain at once.",
             "type": [
@@ -1229,6 +1280,13 @@
               "boolean",
               "null"
             ]
+          },
+          "situations": {
+            "description": "The situations that bring it to mind.",
+            "items": {
+              "$ref": "#/components/schemas/NodeWant"
+            },
+            "type": "array"
           },
           "source": {
             "$ref": "#/components/schemas/Source"
@@ -1381,6 +1439,19 @@
             "description": "In an org brain, whether no lower unit overrides its topic; false in an agent's brain.",
             "type": "boolean"
           },
+          "node": {
+            "default": false,
+            "description": "Whether the row is a node memories are tied to, a situation or a matter.",
+            "type": "boolean"
+          },
+          "nodes": {
+            "default": [],
+            "description": "The nodes the memory is tied to.",
+            "items": {
+              "$ref": "#/components/schemas/NodeLink"
+            },
+            "type": "array"
+          },
           "position": {
             "description": "Where it stands within its layer.",
             "format": "int64",
@@ -1503,6 +1574,8 @@
           "internalOnly",
           "shared",
           "fixed",
+          "node",
+          "nodes",
           "createdAt"
         ],
         "type": "object"
@@ -2127,6 +2200,46 @@
         ],
         "type": "object"
       },
+      "NewNode": {
+        "description": "A node to add.",
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "phrasings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given."
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "description": "`situation` or `matter`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text",
+          "phrasings",
+          "actorName"
+        ],
+        "type": "object"
+      },
       "NewSubject": {
         "description": "A subject to add.",
         "properties": {
@@ -2145,6 +2258,115 @@
           "type",
           "key",
           "description"
+        ],
+        "type": "object"
+      },
+      "NodeLink": {
+        "description": "A node a memory is tied to, as the memory lists it.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "text",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "NodeLinking": {
+        "description": "A memory to tie to a node.",
+        "properties": {
+          "nodeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given."
+          }
+        },
+        "required": [
+          "nodeId",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "NodeRef": {
+        "description": "A node as it is offered to a writer.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "text"
+        ],
+        "type": "object"
+      },
+      "NodeWant": {
+        "additionalProperties": false,
+        "description": "A node a learning ties its memory to: one that stands, by `id`, or one by its words.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "new": {
+            "default": false,
+            "description": "True where the writer has seen the similar nodes and this one is another.",
+            "type": "boolean"
+          },
+          "phrasings": {
+            "description": "Short ways the node is said, in the languages it is spoken of in.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "new"
         ],
         "type": "object"
       },
@@ -2206,6 +2428,29 @@
         },
         "required": [
           "joined"
+        ],
+        "type": "object"
+      },
+      "Phrasing": {
+        "description": "One way a node is said.",
+        "properties": {
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given."
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -2588,6 +2833,21 @@
         ],
         "type": "object"
       },
+      "Relation": {
+        "description": "How a memory is tied to a node.",
+        "oneOf": [
+          {
+            "const": "calls",
+            "description": "The node brings the memory to mind.",
+            "type": "string"
+          },
+          {
+            "const": "ends",
+            "description": "The node's coming about ends what the memory says.",
+            "type": "string"
+          }
+        ]
+      },
       "RemovalCounts": {
         "description": "What a removal would take now, nothing changed.",
         "properties": {
@@ -2875,6 +3135,12 @@
             "format": "double",
             "type": "number"
           },
+          "node_similarity": {
+            "default": 0.8,
+            "description": "The cosine at which a node's words and another's are near enough to be asked about before a second node is\nmade.",
+            "format": "double",
+            "type": "number"
+          },
           "ppr_epsilon": {
             "default": 0.0001,
             "description": "The residual per link below which recall's walk leaves a node unexpanded, above 0.",
@@ -2975,6 +3241,7 @@
           "misses_kept",
           "previous_value_days",
           "condition_share",
+          "node_similarity",
           "tag_importance",
           "consolidation_threshold",
           "rumor_fade_days",
@@ -3220,6 +3487,29 @@
             "type": "string"
           }
         ]
+      },
+      "Similar": {
+        "description": "The likes of a candidate memory, and the nodes near it that it may be tied to.",
+        "properties": {
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "memories",
+          "nodes"
+        ],
+        "type": "object"
       },
       "SimilarAsk": {
         "description": "A candidate memory, whose likes the write judgement reads.",
@@ -3621,6 +3911,19 @@
             "format": "double",
             "type": "number"
           },
+          "node": {
+            "default": false,
+            "description": "Whether the row is a node memories are tied to, a situation or a matter.",
+            "type": "boolean"
+          },
+          "nodes": {
+            "default": [],
+            "description": "The nodes the memory is tied to.",
+            "items": {
+              "$ref": "#/components/schemas/NodeLink"
+            },
+            "type": "array"
+          },
           "position": {
             "description": "Where it stands within its layer.",
             "format": "int64",
@@ -3756,6 +4059,8 @@
           "internalOnly",
           "shared",
           "fixed",
+          "node",
+          "nodes",
           "createdAt",
           "priority",
           "gain",
@@ -3774,6 +4079,13 @@
           "error": {
             "description": "What went wrong.",
             "type": "string"
+          },
+          "nodes": {
+            "description": "The nodes a `similar-node` refusal found.",
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -5221,6 +5533,33 @@
             }
           },
           {
+            "description": "True for the nodes alone; where not given, the nodes are left out.",
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "description": "True for the nodes alone; where not given, the nodes are left out.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The rows tied to this node.",
+            "in": "query",
+            "name": "nodeId",
+            "required": false,
+            "schema": {
+              "description": "The rows tied to this node.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "The field the list is ordered by: `id`, `position`, `validFrom`, `importance` or `useCount`, descending\nwith a leading `-`; `id` where none is given.",
             "in": "query",
             "name": "order",
@@ -5705,6 +6044,176 @@
         "x-console": "screen"
       }
     },
+    "/brains/{brainId}/memories/{memoryId}/nodes": {
+      "post": {
+        "operationId": "linkNode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "memoryId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeLinking"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Tie a memory to a node.",
+        "tags": [
+          "nodes"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      }
+    },
+    "/brains/{brainId}/memories/{memoryId}/nodes/{nodeId}": {
+      "delete": {
+        "operationId": "unlinkNode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "memoryId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "nodeId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "relation",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Relation"
+            }
+          },
+          {
+            "in": "query",
+            "name": "standing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Standing"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Untie a memory from a node.",
+        "tags": [
+          "nodes"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      }
+    },
     "/brains/{brainId}/memories/{memoryId}/restorations": {
       "post": {
         "operationId": "restoreMemory",
@@ -5995,6 +6504,297 @@
         "x-console": "closed"
       }
     },
+    "/brains/{brainId}/nodes": {
+      "post": {
+        "operationId": "createNode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Add a node, a situation or a matter; refused where one says its words already.",
+        "tags": [
+          "nodes"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      }
+    },
+    "/brains/{brainId}/nodes/{nodeId}/phrasings": {
+      "delete": {
+        "operationId": "removePhrasing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "nodeId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "standing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Standing"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Take a way of saying a node off it, and answer those left.",
+        "tags": [
+          "nodes"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      },
+      "get": {
+        "operationId": "listPhrasings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "nodeId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The ways a node is said.",
+        "tags": [
+          "nodes"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "screen"
+      },
+      "post": {
+        "operationId": "addPhrasing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "nodeId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Phrasing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Add a way a node is said, and answer them all.",
+        "tags": [
+          "nodes"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      }
+    },
     "/brains/{brainId}/persona": {
       "get": {
         "operationId": "renderPersona",
@@ -6251,6 +7051,33 @@
             "name": "lineageId",
             "required": false,
             "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "True for the nodes alone; where not given, the nodes are left out.",
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "description": "True for the nodes alone; where not given, the nodes are left out.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The rows tied to this node.",
+            "in": "query",
+            "name": "nodeId",
+            "required": false,
+            "schema": {
+              "description": "The rows tied to this node.",
               "format": "int64",
               "type": [
                 "integer",
@@ -6579,10 +7406,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/Memory"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/Similar"
                 }
               }
             },
@@ -7123,6 +7947,33 @@
             "name": "lineageId",
             "required": false,
             "schema": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "True for the nodes alone; where not given, the nodes are left out.",
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "description": "True for the nodes alone; where not given, the nodes are left out.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "The rows tied to this node.",
+            "in": "query",
+            "name": "nodeId",
+            "required": false,
+            "schema": {
+              "description": "The rows tied to this node.",
               "format": "int64",
               "type": [
                 "integer",
@@ -8268,6 +9119,9 @@
       "name": "recall"
     },
     {
+      "name": "nodes"
+    },
+    {
       "name": "shared"
     },
     {
@@ -8646,6 +9500,21 @@
             ]
           },
           "lineageId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "node": {
+            "description": "True for the nodes alone; where not given, the nodes are left out.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "nodeId": {
+            "description": "The rows tied to this node.",
             "format": "int64",
             "type": [
               "integer",
@@ -9596,7 +10465,7 @@
           },
           "concepts": {
             "default": [],
-            "description": "What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none\nkeeps those its row carried.",
+            "description": "What it is about, a phrase each, tied to the matter node of that phrase; a strengthening that names none\nkeeps those its row carried.",
             "items": {
               "type": "string"
             },
@@ -9608,6 +10477,13 @@
             "items": {
               "format": "int64",
               "type": "integer"
+            },
+            "type": "array"
+          },
+          "ends": {
+            "description": "The situations whose coming about ends it.",
+            "items": {
+              "$ref": "#/components/schemas/NodeWant"
             },
             "type": "array"
           },
@@ -9668,6 +10544,13 @@
               "null"
             ]
           },
+          "matters": {
+            "description": "The matters that bring it to mind, beside those `concepts` names.",
+            "items": {
+              "$ref": "#/components/schemas/NodeWant"
+            },
+            "type": "array"
+          },
           "probe": {
             "description": "The words a later turn needing the row written is expected to say, asked of the brain at once.",
             "type": [
@@ -9711,6 +10594,13 @@
               "boolean",
               "null"
             ]
+          },
+          "situations": {
+            "description": "The situations that bring it to mind.",
+            "items": {
+              "$ref": "#/components/schemas/NodeWant"
+            },
+            "type": "array"
           },
           "source": {
             "$ref": "#/components/schemas/Source"
@@ -9822,10 +10712,7 @@
       },
       "name": "brain_similar",
       "output": {
-        "items": {
-          "$ref": "#/components/schemas/Memory"
-        },
-        "type": "array"
+        "$ref": "#/components/schemas/Similar"
       },
       "route": "POST /brains/{brainId}/similar"
     },

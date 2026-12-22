@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bmo_brain_client::{
   Labels, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion,
-  NewMemory, Page, Restoration, SubjectKey, SubjectRef,
+  NewMemory, NodeLink, Page, Restoration, SubjectKey, SubjectRef,
 };
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
@@ -14,6 +14,7 @@ use super::brains::{brain_of, event_scope, given};
 use super::filter::{Filter, order, push_page};
 use super::layers::layer_of;
 use super::misses::Asked;
+use super::nodes::{Link, inherit, link, links_by_row, node_text, not_always, succeed, unlinked};
 use super::orgs::{
   About, Given, Marks, PROPOSAL, about_row, heads_only, judged, people_among, person_rule, proposes,
 };
@@ -26,7 +27,7 @@ use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
   superseded_by, superseded_at, valid_from, valid_to, recall_condition, release_condition, importance, hits, \
   hit_times, last_hit_at, last_confirmed_at, consolidated_at, actor_name, reason, labels, locked, internal_only, \
-  shared, held_by, fixed, created_at";
+  shared, held_by, fixed, node, created_at";
 
 #[derive(FromRow, Clone)]
 pub(crate) struct MemoryRow {
@@ -60,6 +61,7 @@ pub(crate) struct MemoryRow {
   pub shared: bool,
   pub held_by: Option<String>,
   pub fixed: bool,
+  pub node: bool,
   pub created_at: i64,
 }
 
@@ -69,7 +71,12 @@ impl MemoryRow {
       .ok_or_else(|| Fault::Failed(format!("Row {} holds no known status: {}.", self.id, self.status)))
   }
 
-  pub(crate) fn member(self, subjects: Vec<SubjectRef>, supersedes: Vec<i64>) -> Held<Memory> {
+  pub(crate) fn member(
+    self,
+    subjects: Vec<SubjectRef>,
+    supersedes: Vec<i64>,
+    nodes: Vec<NodeLink>,
+  ) -> Held<Memory> {
     let status = self.status()?;
     Ok(Memory {
       id: self.id,
@@ -102,6 +109,8 @@ impl MemoryRow {
       shared: self.shared,
       held_by: self.held_by,
       fixed: self.fixed,
+      node: self.node,
+      nodes,
       created_at: self.created_at,
     })
   }
@@ -163,12 +172,14 @@ impl Store {
     for (by, id) in replaced {
       supersedes.entry(by).or_default().push(id);
     }
+    let mut nodes = links_by_row(conn, &ids).await?;
     rows
       .into_iter()
       .map(|row| {
         let mine = subjects.remove(&row.id).unwrap_or_default();
         let replaced = supersedes.remove(&row.id).unwrap_or_default();
-        row.member(mine, replaced)
+        let tied = nodes.remove(&row.id).unwrap_or_default();
+        row.member(mine, replaced, tied)
       })
       .collect()
   }
@@ -216,7 +227,10 @@ impl Store {
     };
     let mut filter = Filter::of(&query)?;
     filter.sharing = Some(room.unwrap_or("").to_owned());
-    self.memories_in(brain_id, &query, filter).await
+    let mut page = self.memories_in(brain_id, &query, filter).await?;
+    // A node's words may come from a row that is not shared.
+    page.items.iter_mut().for_each(|memory| memory.nodes.clear());
+    Ok(page)
   }
 
   async fn memories_in(&self, brain_id: i64, query: &MemoriesQuery, filter: Filter) -> Held<Page<Memory>> {
@@ -375,12 +389,13 @@ impl Store {
     body: &NewMemory,
     at: i64,
   ) -> Held<Memory> {
-    self.write_in(tx, brain_id, body, at, None, None).await
+    self.write_in(tx, brain_id, body, at, None, None, &[]).await
   }
 
   /// A memory written as a first version, or, behind the live row named or the live row holding its key where
   /// it began earlier than that row, written already superseded by it (docs/design.md, 「Versions」). Only a
   /// declaration writes a row `held_by` (「What a holder leaves」); every other writer gives nothing there.
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn write_in(
     &self,
     tx: &mut PgConnection,
@@ -389,6 +404,7 @@ impl Store {
     at: i64,
     behind: Option<i64>,
     held_by: Option<&str>,
+    links: &[Link],
   ) -> Held<Memory> {
     written_type(&body.kind)?;
     text("text", &body.text, TEXT_MOST)?;
@@ -509,6 +525,7 @@ impl Store {
       .await?;
     }
     link_subjects(&mut *tx, id, &subject_ids).await?;
+    link(&mut *tx, id, links).await?;
     let memory = self.member_of(&mut *tx, brain_id, id).await?;
     publish(&mut *tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
     Ok(memory)
@@ -517,13 +534,14 @@ impl Store {
   /// A new version of a memory, superseding the version named.
   pub async fn memory_version(&self, brain_id: i64, id: i64, body: &MemoryVersion) -> Held<Memory> {
     let mut tx = self.begin().await?;
-    let memory = self.version_in(&mut tx, brain_id, id, body, now(), false).await?;
+    let memory = self.version_in(&mut tx, brain_id, id, body, now(), false, &[], &[]).await?;
     self.commit(tx).await?;
     Ok(memory)
   }
 
   /// A new version written over the version named, within a transaction; `fixed` where the version itself is
   /// written fixed, which no version takes from the row before it.
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn version_in(
     &self,
     tx: &mut PgConnection,
@@ -532,6 +550,8 @@ impl Store {
     body: &MemoryVersion,
     at: i64,
     fixed: bool,
+    added: &[Link],
+    dropped: &[String],
   ) -> Held<Memory> {
     given("actorName", &body.actor_name)?;
     if let Some(words) = &body.text {
@@ -558,6 +578,15 @@ impl Store {
     }
     super::held::held(&old, "version")?;
     super::held::fixed(&old, "version")?;
+    not_always(&old)?;
+    if old.node {
+      if body.kind.as_ref().is_some_and(|kind| *kind != old.kind) {
+        return Err(Fault::Conflict(format!("Node {id} keeps its type.")));
+      }
+      if let Some(words) = &body.text {
+        node_text("text", words)?;
+      }
+    }
     let marks = Marks::set(
       &brain,
       Given {
@@ -634,6 +663,7 @@ impl Store {
         created_at: at,
         marks,
         fixed,
+        node: old.node,
         ..Default::default()
       },
     )
@@ -645,6 +675,12 @@ impl Store {
       .execute(&mut *tx)
       .await?;
     link_subjects(&mut *tx, new_id, &subject_ids).await?;
+    if old.node {
+      succeed(&mut *tx, &[id], new_id).await?;
+    } else {
+      link(&mut *tx, new_id, added).await?;
+      inherit(&mut *tx, &[id], new_id, dropped).await?;
+    }
     let superseded = self.member_of(&mut *tx, brain_id, id).await?;
     publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &superseded).await?;
     let memory = self.member_of(&mut *tx, brain_id, new_id).await?;
@@ -694,7 +730,15 @@ impl Store {
       }
       super::held::held(&row, "merge")?;
       super::held::fixed(&row, "merge")?;
+      not_always(&row)?;
       merged.push(row);
+    }
+    let nodes = merged.iter().any(|row| row.node);
+    if nodes {
+      if merged.iter().any(|row| !row.node || row.kind != body.kind) {
+        return Err(Fault::Conflict("A node merges with nodes of its own type alone.".to_owned()));
+      }
+      node_text("text", &body.text)?;
     }
     if let Some(key) = &body.key {
       let holder = keyed_row(&mut *tx, brain_id, key, false).await?.map(|row| row.id);
@@ -801,6 +845,7 @@ impl Store {
         labels: Some(&labels),
         created_at: at,
         marks,
+        node: nodes,
         ..Default::default()
       },
     )
@@ -812,6 +857,11 @@ impl Store {
       .execute(&mut *tx)
       .await?;
     link_subjects(&mut *tx, new_id, &subject_ids).await?;
+    if nodes {
+      succeed(&mut *tx, &ids, new_id).await?;
+    } else {
+      inherit(&mut *tx, &ids, new_id, &[]).await?;
+    }
     for id in &ids {
       let superseded = self.member_of(&mut *tx, brain_id, *id).await?;
       publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &superseded).await?;
@@ -865,7 +915,7 @@ impl Store {
           shared: None,
           standing: body.standing,
         };
-        let written = self.version_in(&mut tx, brain_id, id, &version, at, false).await?;
+        let written = self.version_in(&mut tx, brain_id, id, &version, at, false, &[], &[]).await?;
         self.move_in(&mut tx, brain_id, written.id, body).await?
       }
     };
@@ -903,7 +953,7 @@ impl Store {
       standing: body.standing,
       ..MemoryVersion::default()
     };
-    self.version_in(&mut *tx, brain_id, id, &version, now(), false).await?;
+    self.version_in(&mut *tx, brain_id, id, &version, now(), false, &[], &[]).await?;
     sqlx::query("UPDATE memories SET status = 'retracted', valid_to = $2, reason = $3 WHERE id = $1")
       .bind(id)
       .bind(at)
@@ -985,11 +1035,17 @@ impl Store {
         labels: Some(body.labels.as_ref().unwrap_or(&closed.labels.0)),
         created_at: at,
         marks: Marks::of(&closed),
+        node: closed.node,
         ..Default::default()
       },
     )
     .await?;
     link_subjects(&mut tx, new_id, &subject_ids).await?;
+    if closed.node {
+      succeed(&mut tx, &[id], new_id).await?;
+    } else {
+      inherit(&mut tx, &[id], new_id, &[]).await?;
+    }
     let memory = self.member_of(&mut tx, brain_id, new_id).await?;
     publish(&mut tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
     self.commit(tx).await?;
@@ -1074,6 +1130,10 @@ impl Store {
       )));
     }
     let at = body.at.unwrap_or_else(now);
+    if row.node && !body.status.is_live() {
+      not_always(&row)?;
+      unlinked(&mut *tx, id).await?;
+    }
     // A closed row holds until the moment named and stopped being current at the moment of the move.
     let (valid_to, superseded_at) = match body.status {
       MemoryStatus::Done | MemoryStatus::Invalidated | MemoryStatus::Retracted => (Some(at), Some(now())),

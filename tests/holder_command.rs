@@ -26,6 +26,14 @@ type = "tip"
 recall_condition = "a situation of service a"
 text = "Use service a so."
 importance = 7
+
+[[memory]]
+key = "tied"
+type = "rule"
+text = "Close what you open."
+situations = ["A task was finished."]
+matters = ["service a"]
+always = true
 "#,
   )
   .unwrap();
@@ -33,7 +41,9 @@ importance = 7
   assert_eq!(
     held.declaration(),
     json!({ "heldBy": "service-a", "memories": [
-      { "key": "when", "type": "tip", "text": "Use service a so.", "recallCondition": "a situation of service a", "importance": 7 }
+      { "key": "when", "type": "tip", "text": "Use service a so.", "recallCondition": "a situation of service a", "importance": 7 },
+      { "key": "tied", "type": "rule", "text": "Close what you open.",
+        "situations": ["A task was finished."], "matters": ["service a"], "always": true }
     ] })
   );
 }

@@ -128,6 +128,16 @@ pub struct DeclaredMemory {
   pub release_condition: Option<String>,
   #[serde(default)]
   pub labels: Labels,
+  /// The situations that bring it to mind, each in a node's words. A row giving none of `situations`,
+  /// `matters` and `always` keeps the ties it has.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub situations: Option<Vec<String>>,
+  /// The matters that bring it to mind, each in a node's words.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub matters: Option<Vec<String>>,
+  /// True where it is to stand before every turn.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub always: Option<bool>,
 }
 
 /// A holder's whole standing set, declared in one call.

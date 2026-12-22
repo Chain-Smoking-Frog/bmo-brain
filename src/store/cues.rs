@@ -145,7 +145,7 @@ impl Cues {
     let mut by_stem: BTreeMap<String, i64> = asked.iter().map(|stem| (stem.clone(), 0)).collect();
     let fans: Vec<(String, i64)> = sqlx::query_as(
       "SELECT stem, COUNT(*) FROM memories, UNNEST(words) AS stem WHERE brain_id = $1 \
-       AND status IN ('active', 'pending') AND words && $2 AND stem = ANY($2) GROUP BY stem",
+       AND NOT node AND status IN ('active', 'pending') AND words && $2 AND stem = ANY($2) GROUP BY stem",
     )
     .bind(brain_id)
     .bind(&asked)
@@ -154,7 +154,7 @@ impl Cues {
     by_stem.extend(fans);
     let (live, mean_length): (i64, f64) = sqlx::query_as(
       "SELECT COUNT(*), COALESCE(AVG(COALESCE(cardinality(words), 0)), 0)::float8 FROM memories \
-       WHERE brain_id = $1 AND status IN ('active', 'pending')",
+       WHERE brain_id = $1 AND NOT node AND status IN ('active', 'pending')",
     )
     .bind(brain_id)
     .fetch_one(&mut *conn)

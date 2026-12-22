@@ -77,7 +77,7 @@ impl Reading {
   pub(crate) async fn of(conn: &mut PgConnection, kept: &Kept, brain_id: i64) -> Held<Self> {
     let found: Vec<(i64, String, String, i16, i64)> = sqlx::query_as(
       "SELECT id, type, status, importance, created_at FROM memories WHERE brain_id = $1 \
-       AND status IN ('active', 'pending')",
+       AND NOT node AND status IN ('active', 'pending')",
     )
     .bind(brain_id)
     .fetch_all(&mut *conn)

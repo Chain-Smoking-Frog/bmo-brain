@@ -26,8 +26,11 @@ pub struct HeldMemory {
   #[serde(rename = "type")]
   pub kind: String,
   pub text: String,
-  pub recall_condition: String,
+  pub recall_condition: Option<String>,
   pub importance: Option<i64>,
+  pub situations: Option<Vec<String>>,
+  pub matters: Option<Vec<String>>,
+  pub always: Option<bool>,
 }
 
 impl HolderFile {
@@ -41,8 +44,20 @@ impl HolderFile {
           "key": memory.key,
           "type": memory.kind,
           "text": memory.text,
-          "recallCondition": memory.recall_condition,
         });
+
+        if let Some(condition) = &memory.recall_condition {
+          row["recallCondition"] = json!(condition);
+        }
+        if let Some(situations) = &memory.situations {
+          row["situations"] = json!(situations);
+        }
+        if let Some(matters) = &memory.matters {
+          row["matters"] = json!(matters);
+        }
+        if let Some(always) = memory.always {
+          row["always"] = json!(always);
+        }
 
         if let Some(importance) = memory.importance {
           row["importance"] = importance.into();

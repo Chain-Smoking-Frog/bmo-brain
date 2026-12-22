@@ -221,13 +221,13 @@ answered 403 `forbidden`.
 
 | Route | Does | Answers |
 |---|---|---|
-| `POST /declarations` | stands a holder's whole set: `heldBy` and `memories` (1 to 100, each `key` (required, unique among the holder's), `type`, `text`, `actorName` (the holder's key where none), `subjects` (each `type` and `key`, made where none stands), `importance` (5 where none), `validFrom` (now where none), `recallCondition`, `releaseCondition`, `labels`), and `within` where it names a reach: `{"accountKey"}`, every brain of the kind `agent` that account owns, or `{"accountKey", "agentKey"}` with `kind` `org`, that one org brain; with no `within`, every brain of the kind `agent`. A reach naming no brain that stands is refused 409 `conflict`. A declaration naming another reach than the holder's last closes, as `holder-withdrawn`, the rows standing in a brain the new reach leaves out. What stands for the key is made to stand as declared: an equal row is left, a missing one is written, and one the call no longer carries or that stands with other words is closed `invalidated`, its reason `holder-replaced` for a row the call rewrites and `holder-withdrawn` for one it leaves out | 201, the standing set; 200 the same where every declared row already stood as declared; 400 for a body that is not the shape the route takes; 409 `conflict` where no brain of the kind `agent` stands to hold it |
+| `POST /declarations` | stands a holder's whole set: `heldBy` and `memories` (1 to 100, each `key` (required, unique among the holder's), `type`, `text`, `actorName` (the holder's key where none), `subjects` (each `type` and `key`, made where none stands), `importance` (5 where none), `validFrom` (now where none), `recallCondition`, `releaseCondition`, `situations` and `matters` (each node's words), `always`, `labels`), and `within` where it names a reach: `{"accountKey"}`, every brain of the kind `agent` that account owns, or `{"accountKey", "agentKey"}` with `kind` `org`, that one org brain; with no `within`, every brain of the kind `agent`. A reach naming no brain that stands is refused 409 `conflict`. A declaration naming another reach than the holder's last closes, as `holder-withdrawn`, the rows standing in a brain the new reach leaves out. What stands for the key is made to stand as declared: an equal row is left, a missing one is written, and one the call no longer carries or that stands with other words is closed `invalidated`, its reason `holder-replaced` for a row the call rewrites and `holder-withdrawn` for one it leaves out | 201, the standing set; 200 the same where every declared row already stood as declared; 400 for a body that is not the shape the route takes; 409 `conflict` where no brain of the kind `agent` stands to hold it |
 | `GET /declarations` | the holders that stand: each `heldBy`, `brains` (how many brains hold a live row of it) and `memories` (its live rows), by `q` (words the key holds), the key's own order | 200, a page |
 | `GET /holders/{holderKey}/removal` | counts what the withdrawal below would close now, changing nothing | 200, `{"counts": {"brains", "memories"}}` |
 | `DELETE /holders/{holderKey}` | withdraws the holder: every live row of that key in every brain is moved to `invalidated` with `validTo` and `supersededAt` the moment and the reason `holder-withdrawn`, and no other row is touched | 200, `{"closed": {"brains", "memories"}}`; 400 for a key that is no key; the same again where nothing stands |
 
 A declared row is equal to a standing one where its `key`, `type`, `text`, subjects, `importance`,
-`recallCondition`, `releaseCondition` and `labels` all match; `validFrom` and the writer's name are not asked,
+`recallCondition`, `releaseCondition` and `labels` all match and, where it names `situations`, `matters` or `always`, the nodes declared before are the ones those words name; `validFrom` and the writer's name are not asked,
 so a declaration repeated where nothing changed stands where it stands. The standing set the declaration
 answers is what `GET /declarations` answers for that key, and `GET /memories` with `held=true` reads a brain's
 held rows.
@@ -240,7 +240,7 @@ one that ends it.
 
 **A service declares its set from its own repository through the brain's command.** `bmo-brain holder declare
 <file>` reads a holder's set from a TOML file — `held_by`, the holder's key, and one `[[memory]]` table a row,
-each `key`, `type`, `text` and `recall_condition`, and `importance` where it is given; a key stands once in a
+each `key`, `type`, `text`, and where given `recall_condition`, `importance`, `situations`, `matters` and `always`; a key stands once in a
 brain across every holder, so a service keys its rows by its own name, `<service>.<word>` — and stands it with `POST
 /declarations`; `bmo-brain holder withdraw <key>` withdraws the holder with `DELETE /holders/{holderKey}`. Both
 reach the brain at the address and with the token the data root's `env/brain.env` holds, the file the tool reads
@@ -390,6 +390,22 @@ A version keeps the use and the confirmation moment of the version it supersedes
 the most used row it folds and the earliest confirmation; a new memory starts unused. Nothing fades: no
 answer carries a strength, and a memory ends only by an event (`docs/design.md`, 「Use」).
 
+### Nodes
+
+A node is a memory with `node` true, of type `situation` or `matter` (`docs/design.md`, 「Nodes」). Every memory
+answers `node` and `nodes`, the nodes it is tied to (each `id`, `type`, `text`, `relation`: `calls` or `ends`).
+`GET /memories` and `GET /tallies` leave nodes out; `node=true` lists the nodes alone, and `nodeId` the rows tied
+to one.
+
+| Route | Does | Answers |
+|---|---|---|
+| `POST /nodes` | adds a node: `type`, `text` (at most 300 characters), `phrasings`, `actorName`, `standing` | 201, the node; 409 `conflict` where a node of the type says those words |
+| `GET /nodes/{nodeId}/phrasings` | the ways a node is said | 200, a list of words |
+| `POST /nodes/{nodeId}/phrasings` | adds one: `text` | 200, them all |
+| `DELETE /nodes/{nodeId}/phrasings?text=` | takes one off; the node's own words stay | 200, those left |
+| `POST /memories/{memoryId}/nodes` | ties a memory to a node: `nodeId`, `relation`, `standing` | 200, the memory; 409 where it is tied so already, is a node, or is held or fixed |
+| `DELETE /memories/{memoryId}/nodes/{nodeId}?relation=` | unties it | 200, the memory; 404 where not tied so |
+
 ### Recall
 
 `POST /recall` takes the turn: `room` (a subject by `type` and `key`), `speakers` (subjects), `words`,
@@ -454,8 +470,8 @@ material and its mechanics.
 
 | Route | Does | Answers |
 |---|---|---|
-| `POST /similar` | `text`, `subjects` (each `type` and `key`), `limit` (10 where none, at most 50), `asOf` (a moment: the rows that held then, as `GET /memories` reads it, in place of the live ones, searched by words alone): the live memories most like the candidate, neither an `episode` nor a `persona`: those about one of its subjects or holding one of its stems, ranked by the relevance recall reckons with the candidate's stems and subjects as the cues, and the `vector_candidates` nearest its text in meaning, the two lists fused by Reciprocal Rank Fusion and ordered by the fused score, then by `id`, highest first | 200, a list |
-| `POST /learnings` | a learning applied whole in one transaction: `type`, `text`, `subjects`, `importance`, `source` (`own`, `owner`, `told`, `inferred`), `confirms` (ids confirmed), `strengthens` (an id given a new version with the text), `replaces` (ids invalidated, unless the source is heard), `grounds` (episode ids linked as subjects of type `episode`), `concepts` (phrases, each linked as a subject of type `concept`; 400 for one holding no word to key it by; a strengthening that names none keeps its row's), `validFrom` (when it began holding; now where none), `key`, `layerId`, `recallCondition`, `releaseCondition`, `fixed` (of the row written), `sessionKey` (the row written is marked as handed to it), `probe` (words asked of the brain once the row stands: a recall by stems and subjects alone that ends, uses and counts nothing), `actorName`, `labels`, `locked`, `internalOnly`, `standing`; where the new row's `validFrom` is earlier than that of every row it would close, the one it strengthens or all it replaces, it closes none and is written already superseded by the one of them that began first, `validTo` that row's `validFrom`, with the reason `earlier-than-live` | 201: `confirmedCount`, `invalidatedIds`, `written` (the version written, or null where the learning only confirms), `versioned`, `probe` (`found`, and `rank`, the row's place from one among those chosen; null where none was asked or no row written; a probe that fails leaves the learning written and answered, `found` false with `error` saying why, and is logged); 400 for a ground that is no episode; 409 where `strengthens` names a row that is not live, or `strengthens` or `replaces` a fixed one |
+| `POST /similar` | `text`, `subjects` (each `type` and `key`), `limit` (10 where none, at most 50), `asOf` (a moment: the rows that held then, as `GET /memories` reads it, in place of the live ones, searched by words alone): the live memories most like the candidate, neither an `episode` nor a `persona`: those about one of its subjects or holding one of its stems, ranked by the relevance recall reckons with the candidate's stems and subjects as the cues, and the `vector_candidates` nearest its text in meaning, the two lists fused by Reciprocal Rank Fusion and ordered by the fused score, then by `id`, highest first; beside them the nodes nearest the candidate, at most 8 | 200, `memories` and `nodes` (each `id`, `type`, `text`) |
+| `POST /learnings` | a learning applied whole in one transaction: `type`, `text`, `subjects`, `importance`, `source` (`own`, `owner`, `told`, `inferred`), `confirms` (ids confirmed), `strengthens` (an id given a new version with the text), `replaces` (ids invalidated, unless the source is heard), `grounds` (episode ids linked as subjects of type `episode`), `situations`, `matters`, `ends` (each a node: `id`, or `text` with `phrasings` and `new`), `concepts` (phrases, each a matter; 400 for one holding no word to key it by), a strengthening keeping the ties of each kind it names none of, `validFrom` (when it began holding; now where none), `key`, `layerId`, `recallCondition`, `releaseCondition`, `fixed` (of the row written), `sessionKey` (the row written is marked as handed to it), `probe` (words asked of the brain once the row stands: a recall by stems and subjects alone that ends, uses and counts nothing), `actorName`, `labels`, `locked`, `internalOnly`, `standing`; where the new row's `validFrom` is earlier than that of every row it would close, the one it strengthens or all it replaces, it closes none and is written already superseded by the one of them that began first, `validTo` that row's `validFrom`, with the reason `earlier-than-live` | 201: `confirmedCount`, `invalidatedIds`, `written` (the version written, or null where the learning only confirms), `versioned`, `probe` (`found`, and `rank`, the row's place from one among those chosen; null where none was asked or no row written; a probe that fails leaves the learning written and answered, `found` false with `error` saying why, and is logged); 400 for a ground that is no episode; 409 where `strengthens` names a row that is not live, or `strengthens` or `replaces` a fixed one; 409 `similar-node` with `nodes` where a node it would make is near one that stands and is not said to be `new`, nothing written |
 | `GET /unconsolidated` | the active `episode` rows not yet consolidated, in priority order (`docs/design.md`, 「Consolidation」), the first `limit` of them (60 where none, at most 500); each the memory with `priority` (gain × (1 + need)), `gain` (importance × (1 + novelty), novelty one less the greatest share of the episode's stems a live row of its subjects holds), `need` and `taggedBy` (the tag it was read out after, or null) beside it | 200, a list |
 | `GET /consolidation` | the consolidation state, the same numbers a recall answers reckoned the same way, nothing recorded: `unconsolidatedImportance` (the sum of the importance of the unconsolidated episodes), `unconsolidatedCount` (how many they are), `threshold` (the rules' `consolidation_threshold`) and `consolidationDue` (whether the sum has reached it); asked with `since` (a moment), also `writtenSince`, how many rows of the brain, of any type and status, were written after it | 200; 400 for a `since` that is no moment; 404 |
 | `POST /consolidated` | `episodeIds`: marks them consolidated | 200, `recordedCount` |
@@ -511,12 +527,12 @@ takes the base layer alone; a named layer that does not stand is 404.
 
 | Route | Does | Answers |
 |---|---|---|
-| `GET /export` | the brain, or the layers `layers` names (comma-separated) with the subjects and live rows they hold, as a brain file; the held rows a holder left are not written into it | 200, `application/vnd.sqlite3`; 404 for a layer that does not stand |
+| `GET /export` | the brain, or the layers `layers` names (comma-separated) with the subjects, live rows and nodes they hold or tie to, as a brain file; the held rows a holder left are not written into it | 200, `application/vnd.sqlite3`; 404 for a layer that does not stand |
 | `POST /injections` | reads the brain file in the body (`application/vnd.sqlite3`) into the brain: a layer is reused by its name, a subject by its type and key, a live row whose key a live row of the brain holds supersedes it unless it is the same, every other live row is added; nothing is overwritten | 201, `subjectsAdded`, `layersAdded`, `memoriesAdded`, `memoriesSuperseded`; 400 for a body that is no brain file, of another shape, holding a live row whose key is no key or whose type is `sheet`, or, read into an org brain, holding a live row that links a subject of type `person` and is not shared, or is shared and links none; nothing of such a file is read in; 409 `conflict` where a live row of the brain holds a key a row of the file holds and is held by a holder, naming that holder, or is fixed; nothing of such a file is read in |
 
 The file is a SQLite database of the tables `brain_file` (`shape`, `exported_at`, `name`), `subjects`,
-`layers`, `memories` and `memory_subjects`, its ids local to the file; this brain writes shape 6 and reads
-shapes 1 to 6, a shape-1 file's rows carrying no condition, a file of shape 1 or 2 a storage strength, which
+`layers`, `memories`, `memory_subjects`, `memory_links` and `node_phrasings`, its ids local to the file; this
+brain writes shape 7 and reads shapes 1 to 7, a file of shape 1 to 6 holding no node, a shape-1 file's rows carrying no condition, a file of shape 1 or 2 a storage strength, which
 is not read, a file of shape 1 to 3 no mark, a file of shape 4 no `shared` mark and a file of shape 1 to 5 no
 `fixed` flag, its rows read unfixed. A fixed row of a file is fixed in either kind of brain, and supersedes an
 unfixed live row of its key even where the two are otherwise the same. Read into an agent's brain,
@@ -806,6 +822,7 @@ Every failure is the common error shape, `code` and `error`.
 | 403 | `forbidden` | a key that holds nothing on the route's kind, or declares another unit's set; the console's token on a route the screen does not use, or without the role the screen needs; a write of a member's standing that an org brain takes from a head alone |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names |
+| 409 | `similar-node` | a learning would make a node near one that stands; `nodes` names those |
 | 409 | `conflict` | the member's state does not allow the change, which includes every write that would change or close a memory a holder left standing; the sentence names that holder, and only the holder's next declaration or a withdrawal of its key ends the member |
 | 410 | `gone` | an event stream resumed from before the oldest event kept |
 | 500 | `failed` | the service failed; the sentence is the failure |

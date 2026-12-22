@@ -126,6 +126,9 @@ async fn filled(client: &BrainClient, brain: i64) -> (Vec<i64>, Vec<i64>, Vec<i6
         valid_from: None,
         recall_condition: None,
         release_condition: None,
+        situations: None,
+        matters: None,
+        always: None,
         labels: labels(&[]),
       }],
     })

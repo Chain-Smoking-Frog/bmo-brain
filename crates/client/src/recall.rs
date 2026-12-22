@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::NodeWant;
 use crate::wire::Labels;
 use crate::{Memory, Standing, SubjectKey};
 
@@ -190,6 +191,9 @@ pub struct Rules {
   pub previous_value_days: i64,
   /// The share of a condition's words the turn must hold for the condition to match it.
   pub condition_share: f64,
+  /// The cosine at which a node's words and another's are near enough to be asked about before a second node is
+  /// made.
+  pub node_similarity: f64,
   /// The importance at which an unconsolidated episode tags its room's episodes written around it.
   pub tag_importance: i64,
   /// The sum of importance of unconsolidated episodes that triggers a consolidation.
@@ -229,6 +233,7 @@ impl Default for Rules {
       misses_kept: 5_000,
       previous_value_days: 30,
       condition_share: 0.5,
+      node_similarity: 0.8,
       tag_importance: 8,
       consolidation_threshold: 150,
       rumor_fade_days: 30,
@@ -285,7 +290,7 @@ pub struct Learning {
   /// The episodes this rests on, linked as subjects of type `episode`.
   #[serde(default)]
   pub grounds: Vec<i64>,
-  /// What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none
+  /// What it is about, a phrase each, tied to the matter node of that phrase; a strengthening that names none
   /// keeps those its row carried.
   #[serde(default)]
   pub concepts: Vec<String>,
@@ -298,6 +303,15 @@ pub struct Learning {
   /// The situation that ends it, in words.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub release_condition: Option<String>,
+  /// The situations that bring it to mind.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub situations: Vec<NodeWant>,
+  /// The matters that bring it to mind, beside those `concepts` names.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub matters: Vec<NodeWant>,
+  /// The situations whose coming about ends it.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub ends: Vec<NodeWant>,
   /// The session writing it, for which the row written is marked as handed out.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub session_key: Option<String>,

@@ -199,7 +199,7 @@ async fn base_liked(client: &BrainClient, brain: i64, ask: &SimilarAsk) -> Vec<V
     return vec![];
   };
   match client.similar(base, ask).await {
-    Ok(likes) => likes.iter().filter(|m| handed_from_base(m, brain)).map(liked_memory).collect(),
+    Ok(likes) => likes.memories.iter().filter(|m| handed_from_base(m, brain)).map(liked_memory).collect(),
     Err(_) => vec![],
   }
 }
@@ -465,7 +465,8 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           let base = if reads_base(session) { base_liked(&client, brain, &ask).await } else { vec![] };
           let partners = shared_brains(&client, session, &agent).await;
           Ok(json!({
-            "memories": likes.iter().map(liked_memory).collect::<Vec<_>>(),
+            "memories": likes.memories.iter().map(liked_memory).collect::<Vec<_>>(),
+            "nodes": likes.nodes,
             "base": base,
             "shared": shared_liked(&client, &partners, &ask, room_of(session)).await,
           }))
@@ -512,6 +513,9 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             replaces: integers(arguments, "replaces"),
             grounds: integers(arguments, "grounds"),
             concepts: strings(arguments, "concepts"),
+            situations: vec![],
+            matters: vec![],
+            ends: vec![],
             valid_from,
             recall_condition: string(arguments, "recallCondition"),
             release_condition: string(arguments, "releaseCondition"),

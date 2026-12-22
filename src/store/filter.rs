@@ -28,6 +28,9 @@ pub(crate) struct Filter {
   label: Option<String>,
   pub(super) words: Option<String>,
   situation: Option<String>,
+  /// The nodes alone where true; no node otherwise.
+  node: bool,
+  node_id: Option<i64>,
   as_of: Option<i64>,
   /// The room's key of a shared reading, empty where it is in none; none for a brain's own reading.
   pub(super) sharing: Option<String>,
@@ -82,6 +85,8 @@ impl Filter {
       label: query.label.clone(),
       words: query.q.clone(),
       situation: query.situation.clone(),
+      node: query.node.unwrap_or(false),
+      node_id: query.node_id,
       as_of: query.as_of,
       sharing: None,
     })
@@ -89,6 +94,13 @@ impl Filter {
 
   /// The conditions pushed onto a query over `memories` already narrowed to one brain.
   pub(crate) fn push(&self, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push(if self.node { " AND node" } else { " AND NOT node" });
+    if let Some(node) = self.node_id {
+      sql
+        .push(" AND id IN (SELECT memory_id FROM memory_links WHERE node_id = ")
+        .push_bind(node)
+        .push(")");
+    }
     if !self.kinds.is_empty() {
       sql.push(" AND type = ANY(").push_bind(self.kinds.clone()).push(")");
     }

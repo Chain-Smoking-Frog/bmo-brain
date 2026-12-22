@@ -209,8 +209,9 @@ export function writeMemory(brainId: number, memory: Omit<NewMemory, "actorName"
   });
 }
 
-export function similar(brainId: number, text: string, subjects: SubjectKey[]): Promise<Memory[]> {
-  return $fetch<Memory[]>(under(brainId, "/similar"), { method: "POST", body: { text, subjects, limit: 10 } });
+export async function similar(brainId: number, text: string, subjects: SubjectKey[]): Promise<Memory[]> {
+  const likes = await $fetch<{ memories: Memory[] }>(under(brainId, "/similar"), { method: "POST", body: { text, subjects, limit: 10 } });
+  return likes.memories;
 }
 
 export function learn(brainId: number, learning: Omit<Learning, "actorName" | "source">): Promise<Learned> {

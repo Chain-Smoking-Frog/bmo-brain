@@ -36,6 +36,9 @@ fn learning(kind: &str, text: &str, source: Source) -> Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    situations: vec![],
+    matters: vec![],
+    ends: vec![],
     key: None,
     layer_id: None,
     actor_name: "agent-session".to_owned(),
@@ -80,7 +83,8 @@ async fn the_likes_of_a_candidate_are_the_live_rows_about_its_subjects_or_holdin
       },
     )
     .await
-    .unwrap();
+    .unwrap()
+    .memories;
   let ids: Vec<i64> = likes.iter().map(|m| m.id).collect();
   assert!(ids.contains(&home.id) && ids.contains(&garden.id), "{ids:?}");
   assert!(!likes.iter().any(|m| m.kind == "episode" || m.text.contains("weather")), "{ids:?}");
@@ -95,7 +99,8 @@ async fn the_likes_of_a_candidate_are_the_live_rows_about_its_subjects_or_holdin
       },
     )
     .await
-    .unwrap();
+    .unwrap()
+    .memories;
   assert!(none.is_empty());
   assert_eq!(
     refused(
@@ -396,7 +401,7 @@ async fn a_promise_a_check_and_a_followup_carry_the_same_two_situations() {
 }
 
 #[tokio::test]
-async fn phrases_of_the_same_stems_name_one_concept_that_a_fuller_version_keeps() {
+async fn phrases_of_the_same_stems_name_one_matter_that_a_fuller_version_keeps() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
@@ -406,18 +411,17 @@ async fn phrases_of_the_same_stems_name_one_concept_that_a_fuller_version_keeps(
   };
   let concept_of = |written: &Memory| {
     written
-      .subjects
+      .nodes
       .iter()
-      .filter(|s| s.kind == "concept")
-      .map(|s| (s.id, s.key.clone()))
+      .filter(|node| node.kind == "matter")
+      .map(|node| (node.id, node.text.clone()))
       .collect::<Vec<_>>()
   };
   let first = client.learn(brain, &about("Ask before closing.", &["Live check"])).await.unwrap();
   let second = client.learn(brain, &about("Name what waits.", &["live checks"])).await.unwrap();
   let (first, second) = (first.written.unwrap(), second.written.unwrap());
   assert_eq!(concept_of(&first), concept_of(&second));
-  assert_eq!(concept_of(&first)[0].1, "check-live");
-  assert_eq!(client.subject(brain, concept_of(&first)[0].0).await.unwrap().description, "Live check");
+  assert_eq!(concept_of(&first)[0].1, "Live check");
 
   let fuller = |id: i64, concepts: &[&str], subjects: Vec<SubjectKey>| Learning {
     strengthens: Some(id),
@@ -431,7 +435,7 @@ async fn phrases_of_the_same_stems_name_one_concept_that_a_fuller_version_keeps(
 
   let renamed = client.learn(brain, &fuller(kept.id, &["closing a job"], vec![])).await.unwrap();
   let renamed = renamed.written.unwrap();
-  assert_eq!(concept_of(&renamed).iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["close-job"]);
+  assert_eq!(concept_of(&renamed).iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["closing a job"]);
   assert!(
     renamed.subjects.iter().any(|s| s.kind == "person" && s.key == "2"),
     "{:?}",
@@ -459,16 +463,13 @@ async fn a_learning_probes_for_its_row_and_marks_it_for_its_session() {
   let missed = missed.probe.unwrap();
   assert_eq!((missed.found, missed.rank), (false, None));
 
-  let learned = client
-    .learn(brain, &probed("Ask the owner before closing.", "checking it live"))
-    .await
-    .unwrap();
+  let learned = client.learn(brain, &probed("Ask the owner before closing.", "closing")).await.unwrap();
   assert!(learned.probe.unwrap().found);
   let written = learned.written.unwrap().id;
   assert_eq!(client.memory(brain, written).await.unwrap().use_count, 0);
 
   let step = |session: &str| RecallAsk {
-    words: "checking it live".to_owned(),
+    words: "closing".to_owned(),
     session_key: Some(session.to_owned()),
     step: Some(true),
     ..Default::default()

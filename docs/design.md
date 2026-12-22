@@ -84,11 +84,29 @@ place. It has no fixed shape.
   archive itself. The brain keeps no foreign reference.
 - **A memory's grounds are subjects too.** What a memory rests on, the episode it came from, the document it
   was read in, the person who said it, is linked as a subject like anything else it is about. No column for
-  evidence and no link table apart from the subject links exists.
-- **A concept is a subject** of type `concept`: a phrase naming what a memory is about. Its key is the
-  phrase's stems (「Recall」), sorted and joined by `-`, so phrases that differ only in a word's form or order
-  are one concept, and its description is the phrase that made it.
+  evidence exists.
+- **A concept subject** (type `concept`, keyed by a phrase's stems) is what older rows name their matter by;
+  a learning names matters as nodes (「Nodes」).
 - **Subjects carry no versions.** What changes about a subject is a memory about it.
+
+### Nodes
+
+A node is a memory row marked `node` that other memories are tied to: a `situation`, one broad frame such as
+"someone asked for something", which names no person and no thing, or a `matter`, what it is about. People,
+rooms and items are subjects, never nodes.
+
+- **A node is found by its phrasings,** short ways of saying it in the languages it is spoken of in, its own
+  words among them. Each is embedded apart.
+- **A tie is many to many** and either `calls`, the node brings the memory to mind, or `ends`, its coming about
+  ends what the memory says.
+- **A new row takes over the ties** of the row it versions, merges or restores; a node's new version or a merge
+  of nodes of one type takes the memories and the phrasings, the old words staying phrasings. A node with live
+  memories tied to it is not closed.
+- **A writer's words never make a second node beside a near one unasked:** the same words or stems name the
+  node that stands, near ones are answered back, and a new one is made where the writer says it is new.
+- **One node, keyed `node:always`,** holds what stands before every turn.
+- **Nodes stay out of the reads** of memories: lists, tallies, types, likes, duplicates, recall lines and shared
+  reading leave them out unless asked, and a shared reading carries no memory's ties.
 
 ### Layers
 
@@ -150,7 +168,8 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
 | `episode` | what happened, as it was said; the raw material consolidation reads; never deleted |
 | `fact` | a thing that is so, consolidated or stated outright |
 | `rumor` | something told second-hand or inferred; handed out as "heard", never overriding a fact |
-| `situation` | a rule for a situation: when, and what to do then |
+| `situation` | a rule for a situation: when, and what to do then. A node of this type is the frame itself (「Nodes」) |
+| `matter` | a node naming what memories are about |
 | `rule` | a rule granted in a room, linked to the room's subject |
 | `name` | what a subject is called |
 | `persona` | a piece of the agent's persona, rendered into its system prompt |
@@ -246,8 +265,9 @@ the brain's tools. It writes in two moments.
   message it was read in, or the date the speaker names), linked to the person, and linked to a room only
   where it holds in that room alone. Where the writer knows when the memory is needed and what ends it, it says
   so in the same call, as the situations `recallCondition` and `releaseCondition` (「Recall」); both may stand
-  empty, and what a memory knows is unchanged by them. The same call names its concepts (「Subjects」); a
-  strengthening that names none keeps those its row carried. Nothing gathers a person's facts into a row of
+  empty, and what a memory knows is unchanged by them. The same call ties it to the situations and matters that
+  bring it to mind and the situations that end it (「Nodes」), its concepts being matters; a strengthening keeps
+  the ties of each kind it names none of. Nothing gathers a person's facts into a row of
   its own; their sheet is rendered from these rows (「A person is a subject」).
 - **A learning is tried as it is written.** It may name its session, for which the row written is marked as
   handed out, and a `probe`, the words a later turn needing the row is expected to say. The brain recalls by
@@ -605,17 +625,17 @@ judged on the brain's own record.
 ## Export and injection
 
 - **The brain file** is a brain, or part of one, as a SQLite database holding the three tables and the
-  memory-subject links in the brain's own shape, each memory with its marks (「Org brains」), with the ids
+  memory-subject links in the brain's own shape, the ties to nodes and the nodes' phrasings, each memory with its marks (「Org brains」), with the ids
   local to the file. It carries the version of the shape it was written in. A row carries its `fixed` flag into
   whichever brain reads it, and a row of a file older than the flag is not fixed. Read into an agent's brain, a
   row's marks are left off; read into an org brain from a file older than the marks, a row is internal-only,
   not locked and not shared, as a write that names none is, and a file older than the `shared` mark reads its
   rows unshared.
 - **Export** writes a brain file from a brain: the whole brain, or the layers named, with the subjects and
-  the live rows those layers hold.
+  the live rows those layers hold, and the nodes they are tied to.
 - **Injection** reads a brain file into a brain it names. It overwrites nothing: a row whose `key` matches a
   live row supersedes it as a new version, a subject found by its type and key is reused, a layer found by
-  its name is reused, and the rest are added. The brain does not ask where the file came from.
+  its name is reused, a node found by its words is reused, and the rest are added. The brain does not ask where the file came from.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,
   and the injection is refused whole instead (「What a holder leaves」). What a holder stands for comes back
@@ -787,6 +807,9 @@ caller gives, reads nothing in it, and lets that key alone, and nothing else, en
   the brain hands them out, keeps them from change and withdraws them exactly as it does a one-line rule.
   Where a holder's instructions are long, the row carried into a turn says when to read the whole of them,
   and the whole stands in the same brain under the same key.
+- **A declaration ties its rows to nodes** where a row names `situations`, `matters` or `always`, each node
+  found by the holder's words or made; a row naming none keeps the ties it has. A rewritten row keeps what the
+  brain's own writers tied, and a brain made later is given the declared ties alone, never another brain's.
 - **They stand on every turn.** A recall carries every live held row in its core, ahead of the searched
   part and kept within the block's budget as every core line is (「Recall」). A caller that reads a brain directly
   lists what is held with the same reads that list any memory, by `held` where it wants the held rows or the

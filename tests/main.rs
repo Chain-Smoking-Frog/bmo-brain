@@ -19,6 +19,7 @@ mod keys;
 mod learning;
 mod mcp;
 mod misses;
+mod nodes;
 mod openapi;
 mod orgs;
 mod people;

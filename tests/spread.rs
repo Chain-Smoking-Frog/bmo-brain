@@ -146,7 +146,8 @@ async fn a_search_that_finds_nothing_is_widened_once_and_kept_as_a_miss_only_whe
       },
     )
     .await
-    .unwrap();
+    .unwrap()
+    .memories;
   assert_eq!(alike.iter().map(|memory| memory.id).collect::<Vec<_>>(), [minutes.id]);
   // Words sharing no beginning with any row's are widened to nothing, and the ask is kept as a miss.
   let nothing = client.recall(brain, &ask("Where are the garden tomatoes?", true)).await.unwrap();

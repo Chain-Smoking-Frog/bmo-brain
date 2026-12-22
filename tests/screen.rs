@@ -34,6 +34,8 @@ fn moved(status: MemoryStatus) -> MemoryMove {
 fn tallies(by: TallyBy) -> TalliesQuery {
   TalliesQuery {
     by,
+    node: None,
+    node_id: None,
     kind: None,
     status: None,
     exclude_types: None,

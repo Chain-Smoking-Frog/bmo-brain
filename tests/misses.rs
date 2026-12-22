@@ -44,10 +44,16 @@ async fn an_ask_that_finds_nothing_is_kept_as_a_miss_and_one_that_finds_a_row_is
       .similar(brain, &similar("Where are the garden tomatoes?", vec![]))
       .await
       .unwrap()
+      .memories
       .is_empty()
   );
   assert_eq!(
-    client.similar(brain, &similar("When does the kiln fire?", vec![])).await.unwrap().len(),
+    client
+      .similar(brain, &similar("When does the kiln fire?", vec![]))
+      .await
+      .unwrap()
+      .memories
+      .len(),
     1
   );
   assert!(client.memories(brain, &by_words("pottery", None)).await.unwrap().items.is_empty());

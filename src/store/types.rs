@@ -25,7 +25,7 @@ impl Store {
     let by_name = named_types(query.names.as_deref(), words.as_deref());
     let mut sql = QueryBuilder::<Postgres>::new("SELECT type, COUNT(*) FROM memories WHERE brain_id = ");
     sql.push_bind(brain_id);
-    sql.push(" AND status IN ('active', 'pending')");
+    sql.push(" AND NOT node AND status IN ('active', 'pending')");
     if let Some(words) = &words {
       sql.push(" AND (type ILIKE ").push_bind(holding(words));
       if !by_name.is_empty() {

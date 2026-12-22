@@ -83,7 +83,8 @@ async fn a_word_reaches_a_row_by_its_stem_and_a_stop_word_reaches_none() {
       },
     )
     .await
-    .unwrap();
+    .unwrap()
+    .memories;
   assert_eq!(likes.iter().map(|m| m.id).collect::<Vec<_>>(), [kiln.id]);
   let _ = well;
 }

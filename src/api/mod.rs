@@ -13,7 +13,7 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
-use bmo_brain_client::{ErrorCode, Health, Role, WireError};
+use bmo_brain_client::{ErrorCode, Health, NodeRef, Role, WireError};
 use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
@@ -73,6 +73,8 @@ const OWNER_ROLE: &str = "owner-role";
 pub struct ApiError {
   pub code: ErrorCode,
   pub error: String,
+  /// The nodes a `similar-node` refusal found.
+  pub nodes: Vec<NodeRef>,
 }
 
 impl ApiError {
@@ -80,6 +82,7 @@ impl ApiError {
     Self {
       code,
       error: error.into(),
+      nodes: vec![],
     }
   }
 }
@@ -91,10 +94,15 @@ impl From<Fault> for ApiError {
       Fault::Forbidden(_) => ErrorCode::Forbidden,
       Fault::NotFound(_) => ErrorCode::NotFound,
       Fault::Conflict(_) => ErrorCode::Conflict,
+      Fault::SimilarNode(..) => ErrorCode::SimilarNode,
       Fault::Gone(_) => ErrorCode::Gone,
       Fault::Failed(_) => ErrorCode::Failed,
     };
-    Self::new(code, fault.to_string())
+    let mut error = Self::new(code, fault.to_string());
+    if let Fault::SimilarNode(_, nodes) = fault {
+      error.nodes = nodes;
+    }
+    error
   }
 }
 
@@ -104,6 +112,7 @@ impl IntoResponse for ApiError {
     let body = WireError {
       code: self.code.name().to_owned(),
       error: self.error,
+      nodes: self.nodes,
     };
     (status, Json(body)).into_response()
   }

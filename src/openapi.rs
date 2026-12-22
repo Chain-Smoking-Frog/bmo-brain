@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use bmo_brain_client::{
   Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery, ExportQuery, Fold, Folded, Health,
   Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove,
-  MemoryVersion, NewBrain, NewLayer, NewMemory, NewSubject, OrgTopic, OrgTopicsQuery, Page, PersonaQuery,
-  Recall, RecallAsk, Recorded, SheetQuery, Subject, SubjectChange, SubjectsQuery, TypeCount, TypesQuery,
-  WireError,
+  MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery,
+  Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, SheetQuery, Similar, Subject,
+  SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
 };
 use bmo_brain_client::{
   ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,
@@ -714,8 +714,86 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "The live memories most like a candidate, the write judgement's material.",
       parameters: brain(g),
       body: body::<SimilarAsk>(g),
-      answers: vec![(200, json_answer::<Vec<Memory>>(g))],
+      answers: vec![(200, json_answer::<Similar>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/brains/{brainId}/nodes",
+      id: "createNode",
+      tag: "nodes",
+      summary: "Add a node, a situation or a matter; refused where one says its words already.",
+      parameters: brain(g),
+      body: body::<NewNode>(g),
+      answers: vec![(201, json_answer::<Memory>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/brains/{brainId}/nodes/{nodeId}/phrasings",
+      id: "listPhrasings",
+      tag: "nodes",
+      summary: "The ways a node is said.",
+      parameters: under(g, "nodeId"),
+      answers: vec![(200, json_answer::<Vec<String>>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/brains/{brainId}/nodes/{nodeId}/phrasings",
+      id: "addPhrasing",
+      tag: "nodes",
+      summary: "Add a way a node is said, and answer them all.",
+      parameters: under(g, "nodeId"),
+      body: body::<Phrasing>(g),
+      answers: vec![(200, json_answer::<Vec<String>>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "delete",
+      path: "/brains/{brainId}/nodes/{nodeId}/phrasings",
+      id: "removePhrasing",
+      tag: "nodes",
+      summary: "Take a way of saying a node off it, and answer those left.",
+      parameters: {
+        let mut parameters = under(g, "nodeId");
+        parameters.extend(query::<PhrasingQuery>(g));
+        parameters
+      },
+      answers: vec![(200, json_answer::<Vec<String>>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/brains/{brainId}/memories/{memoryId}/nodes",
+      id: "linkNode",
+      tag: "nodes",
+      summary: "Tie a memory to a node.",
+      parameters: under(g, "memoryId"),
+      body: body::<NodeLinking>(g),
+      answers: vec![(200, json_answer::<Memory>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "delete",
+      path: "/brains/{brainId}/memories/{memoryId}/nodes/{nodeId}",
+      id: "unlinkNode",
+      tag: "nodes",
+      summary: "Untie a memory from a node.",
+      parameters: {
+        let mut parameters = under(g, "memoryId");
+        parameters.push(id(g, "nodeId"));
+        parameters.extend(query::<UnlinkQuery>(g));
+        parameters
+      },
+      answers: vec![(200, json_answer::<Memory>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
       ..Default::default()
     },
     Route {

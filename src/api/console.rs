@@ -54,7 +54,7 @@ impl Reach {
 }
 
 /// The routes the screen uses, by method and path as the router writes them.
-const SCREEN_ROUTES: [(&str, &str); 29] = [
+const SCREEN_ROUTES: [(&str, &str); 35] = [
   ("get", "/events"),
   ("get", "/console-bundle/{file}"),
   ("get", "/brains"),
@@ -82,6 +82,12 @@ const SCREEN_ROUTES: [(&str, &str); 29] = [
   ("get", "/brains/{brainId}/tallies"),
   ("post", "/brains/{brainId}/learnings"),
   ("post", "/brains/{brainId}/similar"),
+  ("post", "/brains/{brainId}/nodes"),
+  ("get", "/brains/{brainId}/nodes/{nodeId}/phrasings"),
+  ("post", "/brains/{brainId}/nodes/{nodeId}/phrasings"),
+  ("delete", "/brains/{brainId}/nodes/{nodeId}/phrasings"),
+  ("post", "/brains/{brainId}/memories/{memoryId}/nodes"),
+  ("delete", "/brains/{brainId}/memories/{memoryId}/nodes/{nodeId}"),
   ("get", "/brains/{brainId}/persona"),
   ("get", "/brains/{brainId}/export"),
 ];

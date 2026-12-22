@@ -2,21 +2,22 @@
 //! live memories like a candidate, a learning applied whole, the unconsolidated episodes and their marks.
 
 use bmo_brain_client::{
-  Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Probed, SimilarAsk,
-  SubjectKey,
+  Brain, Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, NodeRef, NodeWant,
+  Probed, Relation, Similar, SimilarAsk, SubjectKey,
 };
 use std::collections::BTreeSet;
 
 use sqlx::PgConnection;
 
-use super::brains::{brain_of, description, given};
+use super::brains::{brain_of, given};
 use super::cues::{Cues, cue_order};
 use super::filter::HELD_AT;
 use super::misses::Asked;
+use super::nodes::{Embedded, Link, MATTER, NODE_ACTOR, Resolved, SITUATION, categories, hold_nodes};
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::shared;
 use super::sheets::written_type;
-use super::subjects::{subject_found_or_made, subject_id};
+use super::subjects::subject_id;
 use super::uses::mark;
 use super::vectors::fuse;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
@@ -39,34 +40,12 @@ async fn standing_subjects(conn: &mut PgConnection, brain_id: i64, named: &[Subj
   Ok(ids)
 }
 
-/// The `concept` subject of a phrase, made where none stands: keyed by the phrase's stems, so phrases that
-/// differ by a word's form or order share one, and described by the phrase that made it.
-async fn concept_subject(
-  conn: &mut PgConnection,
-  brain_id: i64,
-  phrase: &str,
-  at: i64,
-) -> Held<SubjectKey> {
-  description(phrase)?;
-  let key = stems(phrase).into_iter().collect::<Vec<_>>().join("-");
-  if key.is_empty() {
-    return Err(Fault::BadRequest(format!(
-      "concepts names {phrase:?}, which holds no word to key it by."
-    )));
-  }
-  let named = SubjectKey {
-    kind: "concept".to_owned(),
-    key,
-  };
-  subject_found_or_made(conn, brain_id, &named, phrase, at).await?;
-  Ok(named)
-}
-
 impl Store {
   /// The live memories most like a candidate: about one of its subjects or holding one of its stems, ordered by
   /// the relevance recall reckons with the candidate's stems and subjects as the cues, at most the limit.
-  pub async fn similar(&self, brain_id: i64, ask: &SimilarAsk) -> Held<Vec<Memory>> {
-    self.similar_in(brain_id, ask, None).await
+  pub async fn similar(&self, brain_id: i64, ask: &SimilarAsk) -> Held<Similar> {
+    let (memories, nodes) = self.similar_in(brain_id, ask, None).await?;
+    Ok(Similar { memories, nodes })
   }
 
   /// The likes among the rows this brain shares in `room`, the ask counted nowhere.
@@ -79,11 +58,19 @@ impl Store {
     if ask.as_of.is_some() {
       return Err(Fault::BadRequest("A shared reading takes no asOf.".to_owned()));
     }
-    self.similar_in(brain_id, ask, Some(room.unwrap_or(""))).await
+    let (mut memories, _) = self.similar_in(brain_id, ask, Some(room.unwrap_or(""))).await?;
+    // A node's words may come from a row that is not shared.
+    memories.iter_mut().for_each(|memory| memory.nodes.clear());
+    Ok(memories)
   }
 
   /// The likes of a candidate, held to the sharing condition in the room given where one is.
-  async fn similar_in(&self, brain_id: i64, ask: &SimilarAsk, sharing: Option<&str>) -> Held<Vec<Memory>> {
+  async fn similar_in(
+    &self,
+    brain_id: i64,
+    ask: &SimilarAsk,
+    sharing: Option<&str>,
+  ) -> Held<(Vec<Memory>, Vec<NodeRef>)> {
     let limit = limit_within(ask.limit, SIMILAR, SIMILAR_MOST)?;
     let asked = stems(&ask.text);
     // The candidate's text embedded before anything of the brain is held; a reading as of a past moment is by
@@ -99,7 +86,7 @@ impl Store {
         self.count_ask(&mut conn, brain_id, Asked::Similar, &ask.text, false).await?;
       }
       self.commit(conn).await?;
-      return Ok(vec![]);
+      return Ok((vec![], vec![]));
     }
     index_words(&mut conn, brain_id).await?;
     // The live rows, or those that held at the moment asked for.
@@ -122,7 +109,7 @@ impl Store {
       let held_to = sharing.map(|_| format!(" AND {}", shared::condition("$4"))).unwrap_or_default();
       let sql = format!(
         "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND id = ANY($2) AND status = 'active' \
-         AND NOT (type = ANY($3)){held_to}"
+         AND NOT node AND NOT (type = ANY($3)){held_to}"
       );
       let mut read = sqlx::query_as(&sql)
         .bind(brain_id)
@@ -171,8 +158,14 @@ impl Store {
         .count_ask(&mut conn, brain_id, Asked::Similar, &ask.text, !found.is_empty())
         .await?;
     }
+    let nodes = if sharing.is_none() && ask.as_of.is_none() {
+      let vector = query.as_ref().map(|query| query.unit.as_slice());
+      self.offered_nodes(&mut conn, brain_id, &ask.text, vector).await?
+    } else {
+      vec![]
+    };
     self.commit(conn).await?;
-    Ok(found)
+    Ok((found, nodes))
   }
 
   /// The rows a candidate's stems and subjects reach among those the reading holds, with the relevance recall
@@ -191,7 +184,7 @@ impl Store {
     let (cue_subjects, subject_weights) = cues.subject_weights();
     let held_to = sharing.map(|_| format!(" AND {}", shared::condition("$7"))).unwrap_or_default();
     let sql = format!(
-      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND {held} AND NOT (type = ANY($2)) \
+      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND {held} AND NOT node AND NOT (type = ANY($2)) \
        AND (words && $3 OR id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = ANY($4))){held_to} \
        ORDER BY {} LIMIT {ALIKE_MOST}",
       cue_order(3, 5, 4, 6)
@@ -232,8 +225,38 @@ impl Store {
     given("actorName", &body.actor_name)?;
     written_type(&body.kind)?;
     let at = now();
+    if let Some(phrase) = body.concepts.iter().find(|phrase| stems(phrase).is_empty()) {
+      return Err(Fault::BadRequest(format!(
+        "concepts names {phrase:?}, which holds no word to key it by."
+      )));
+    }
+    // The words of the nodes it may make, embedded before anything of the brain is held.
+    let concepts: Vec<NodeWant> = body
+      .concepts
+      .iter()
+      .map(|phrase| NodeWant {
+        text: Some(phrase.trim().to_owned()),
+        ..Default::default()
+      })
+      .collect();
+    let wanted: [(&str, Relation, Vec<&NodeWant>); 3] = [
+      (SITUATION, Relation::Calls, body.situations.iter().collect()),
+      (MATTER, Relation::Calls, body.matters.iter().chain(&concepts).collect()),
+      (SITUATION, Relation::Ends, body.ends.iter().collect()),
+    ];
+    let words: std::collections::BTreeSet<String> = wanted
+      .iter()
+      .flat_map(|(.., wants)| wants.iter())
+      .flat_map(|want| want.text.iter().chain(&want.phrasings))
+      .cloned()
+      .collect();
+    let embedded = self.embed_words(words.into_iter().collect()).await;
     let mut tx = self.begin().await?;
     let brain = brain_of(&mut tx, brain_id).await?;
+    // Held before anything is published, the order every writer of a node takes its locks in.
+    if wanted.iter().any(|(.., wants)| !wants.is_empty()) {
+      hold_nodes(&mut tx, brain_id).await?;
+    }
     let standing = judged_by_keys(&mut tx, brain_id, body.standing, &body.subjects, body.shared).await?;
     let proposal = proposes(&brain, standing);
     if body.strengthens.is_some() {
@@ -278,10 +301,7 @@ impl Store {
         key: ground.to_string(),
       });
     }
-    let mut concepts = Vec::new();
-    for phrase in &body.concepts {
-      concepts.push(concept_subject(&mut tx, brain_id, phrase.trim(), at).await?);
-    }
+    let links = self.wanted_links(&mut tx, &brain, &wanted, &embedded, at).await?;
     let kind = if proposal || (heard && body.kind == "fact") {
       PROPOSAL.to_owned()
     } else {
@@ -334,7 +354,8 @@ impl Store {
     }
 
     let memory = if let Some(id) = body.strengthens.filter(|_| behind.is_none()) {
-      // The version keeps the row's concepts where the learning names none, and its other subjects likewise.
+      // The version keeps the row's subjects where the learning names none, and its ties to each kind of node
+      // the learning names none of.
       let carried: Vec<(i64, bool)> = sqlx::query_as(
         "SELECT s.id, s.type = 'concept' FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
          WHERE ms.memory_id = $1 AND s.brain_id = $2",
@@ -345,10 +366,11 @@ impl Store {
       .await?;
       let kept = carried
         .into_iter()
-        .filter(|(_, concept)| if *concept { concepts.is_empty() } else { subjects.is_empty() })
+        .filter(|(_, concept)| if *concept { body.concepts.is_empty() } else { subjects.is_empty() })
         .map(|(subject, _)| subject)
         .collect();
-      subjects.extend(concepts);
+      let dropped =
+        categories(&wanted.each_ref().map(|(kind, relation, wants)| (*kind, *relation, !wants.is_empty())));
       learned.versioned = true;
       self
         .version_in(
@@ -375,6 +397,8 @@ impl Store {
           },
           at,
           body.fixed.unwrap_or(false),
+          &links,
+          &dropped,
         )
         .await?
     } else {
@@ -403,7 +427,6 @@ impl Store {
           }
         }
       }
-      subjects.extend(concepts);
       self
         .write_in(
           &mut tx,
@@ -433,6 +456,7 @@ impl Store {
           behind,
           // A learning writes the brain's own rows; only a declaration leaves a row held.
           None,
+          &links,
         )
         .await?
     };
@@ -456,6 +480,58 @@ impl Store {
     Ok(learned)
   }
 
+  /// The links a learning's nodes come to, each node found or made; refused whole, naming the near ones, where
+  /// a node it would make is near one that stands.
+  async fn wanted_links(
+    &self,
+    tx: &mut PgConnection,
+    brain: &Brain,
+    wanted: &[(&str, Relation, Vec<&NodeWant>)],
+    embedded: &Embedded,
+    at: i64,
+  ) -> Held<Vec<Link>> {
+    let mut links = Vec::new();
+    let mut near: Vec<NodeRef> = Vec::new();
+    for (kind, relation, wants) in wanted {
+      for want in wants {
+        let node = match self.resolve(tx, brain.id, kind, want, embedded).await? {
+          Resolved::Stands(node) => node,
+          Resolved::Near(found) => {
+            for node in found {
+              if !near.iter().any(|seen| seen.id == node.id) {
+                near.push(node);
+              }
+            }
+            continue;
+          }
+          Resolved::New => {
+            let text = want.text.as_deref().unwrap_or_default();
+            self
+              .create_node(tx, brain, kind, text, &want.phrasings, embedded, NODE_ACTOR, None, at)
+              .await?
+          }
+        };
+        links.push(Link {
+          node,
+          relation: *relation,
+          declared: None,
+        });
+      }
+    }
+    if !near.is_empty() {
+      let listed: Vec<String> =
+        near.iter().map(|node| format!("#{} {} {:?}", node.id, node.kind, node.text)).collect();
+      return Err(Fault::SimilarNode(
+        format!(
+          "Nodes near the ones named stand already: {}. Name one by its id, or say `new` for another.",
+          listed.join("; ")
+        ),
+        near,
+      ));
+    }
+    Ok(links)
+  }
+
   /// Whether a consolidation is due, as a recall says it: the same sum and threshold, read alone, nothing
   /// recorded.
   pub async fn consolidation(
@@ -469,7 +545,7 @@ impl Store {
       None => None,
       Some(since) => Some(
         sqlx::query_scalar::<_, i64>(
-          "SELECT COUNT(*) FROM memories WHERE brain_id = $1 AND created_at > $2",
+          "SELECT COUNT(*) FROM memories WHERE brain_id = $1 AND NOT node AND created_at > $2",
         )
         .bind(brain_id)
         .bind(since)

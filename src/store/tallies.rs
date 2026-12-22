@@ -40,6 +40,8 @@ impl Store {
       layer_id: query.layer_id,
       unfiled: query.unfiled,
       subject_id: query.subject_id,
+      node: query.node,
+      node_id: query.node_id,
       key: query.key.clone(),
       lineage_id: query.lineage_id,
       ids: query.ids.clone(),

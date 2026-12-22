@@ -219,7 +219,8 @@ async fn a_reading_as_of_a_past_moment_answers_the_version_that_held_then() {
       },
     )
     .await
-    .unwrap();
+    .unwrap()
+    .memories;
   assert_eq!(likes.iter().map(|m| m.id).collect::<Vec<_>>(), [then.id]);
 }
 
@@ -289,6 +290,9 @@ async fn a_row_told_after_a_later_one_takes_its_place_behind_it() {
         valid_from: Some(500_000),
         recall_condition: None,
         release_condition: None,
+        situations: vec![],
+        matters: vec![],
+        ends: vec![],
         key: None,
         layer_id: None,
         actor_name: "writer-a".to_owned(),

@@ -1,14 +1,18 @@
 //! The brain file (docs/design.md, 「Export and injection」): a brain, or the layers named, written as a
 //! SQLite database in the brain's own shape, and such a file read into a brain as new versions.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use bmo_brain_client::{Brain, Injected, Labels, MemoryStatus, SubjectKey};
+use bmo_brain_client::{Brain, Injected, Labels, MemoryStatus, Relation, SubjectKey};
 use rusqlite::{Connection, params};
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
+use super::nodes::{
+  ALWAYS_KEY, Embedded, Link, hold_nodes, inherit, link, links_by_row, node_kind, node_text, say,
+  standing_node,
+};
 use super::orgs::{About, Marks, PERSON, person_rule};
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects};
 use super::subjects::subject_found_or_made;
@@ -17,9 +21,13 @@ use super::{Fault, Held, Store, now, publish};
 
 /// The version of the file's shape, written in every file and checked on every read; a shape-1 file holds no
 /// memory condition, its rows carrying none, a file of shape 1 or 2 holds a storage strength, which is not
-/// read, a file of shape 1 to 3 holds no org memory's marks, a file of shape 4 no `shared` mark and a file of
-/// shape 1 to 5 no `fixed` flag, its rows read unfixed.
-pub const SHAPE: i64 = 6;
+/// read, a file of shape 1 to 3 holds no org memory's marks, a file of shape 4 no `shared` mark, a file of
+/// shape 1 to 5 no `fixed` flag, its rows read unfixed, and a file of shape 1 to 6 no node, its rows read as
+/// no node and tied to none.
+pub const SHAPE: i64 = 7;
+
+/// The first shape holding nodes, their phrasings and the links to them.
+const NODE_SHAPE: i64 = 7;
 
 /// The first shape holding an org memory's marks.
 const MARKED_SHAPE: i64 = 4;
@@ -42,7 +50,10 @@ CREATE TABLE memories (id INTEGER PRIMARY KEY, key TEXT, type TEXT NOT NULL, tex
   valid_from INTEGER NOT NULL, valid_to INTEGER, importance INTEGER NOT NULL, hits INTEGER NOT NULL, \
   last_hit_at INTEGER, last_confirmed_at INTEGER, actor_name TEXT NOT NULL, \
   labels TEXT NOT NULL, recall_condition TEXT, release_condition TEXT, created_at INTEGER NOT NULL, \
-  locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL);
+  locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL, \
+  node INTEGER NOT NULL);
+CREATE TABLE memory_links (memory_id INTEGER NOT NULL, node_id INTEGER NOT NULL, relation TEXT NOT NULL, PRIMARY KEY (memory_id, node_id, relation));
+CREATE TABLE node_phrasings (node_id INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (node_id, text));
 CREATE TABLE memory_subjects (memory_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, PRIMARY KEY (memory_id, subject_id));
 ";
 
@@ -58,7 +69,13 @@ fn scratch(what: &str) -> std::path::PathBuf {
 }
 
 /// What a file reads as: its subjects, its layers and its live memories.
-type FileRead = (Vec<(i64, String, String, String)>, Vec<(i64, String, String, i64)>, Vec<FileMemory>);
+struct FileRead {
+  subjects: Vec<(i64, String, String, String)>,
+  layers: Vec<(i64, String, String, i64)>,
+  memories: Vec<FileMemory>,
+  /// Whether the file's shape holds nodes, so that its links are the whole of a memory's.
+  tied: bool,
+}
 
 /// A memory as the file holds it.
 struct FileMemory {
@@ -79,6 +96,11 @@ struct FileMemory {
   marks: Option<Marks>,
   fixed: bool,
   subject_ids: Vec<i64>,
+  node: bool,
+  /// The file's node ids it is tied to, each with its relation.
+  links: Vec<(i64, String)>,
+  /// The ways it is said, where it is a node.
+  phrasings: Vec<String>,
 }
 
 /// What an export writes: the brain's name, its subjects, layers, memories and their links.
@@ -88,6 +110,8 @@ struct Exported {
   layers: Vec<(i64, String, String, i64)>,
   memories: Vec<MemoryRow>,
   links: Vec<(i64, i64)>,
+  node_links: Vec<(i64, i64, String)>,
+  phrasings: Vec<(i64, String)>,
 }
 
 /// The rows written as a SQLite database at the path, answered as its bytes.
@@ -98,6 +122,8 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
     layers,
     memories,
     links,
+    node_links,
+    phrasings,
   } = held;
   let file = Connection::open(path).map_err(failed)?;
   file.execute_batch(FILE_TABLES).map_err(failed)?;
@@ -129,9 +155,9 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
       .execute(
         "INSERT INTO memories (id, key, type, text, layer_id, position, status, lineage_id, superseded_by, \
          valid_from, valid_to, importance, hits, last_hit_at, last_confirmed_at, actor_name, labels, \
-         recall_condition, release_condition, created_at, locked, internal_only, shared, fixed) \
+         recall_condition, release_condition, created_at, locked, internal_only, shared, fixed, node) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, \
-         ?21, ?22, ?23, ?24)",
+         ?21, ?22, ?23, ?24, ?25)",
         params![
           row.id,
           row.key,
@@ -156,7 +182,8 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
           row.locked,
           row.internal_only,
           row.shared,
-          row.fixed
+          row.fixed,
+          row.node
         ],
       )
       .map_err(failed)?;
@@ -167,6 +194,19 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
         "INSERT INTO memory_subjects (memory_id, subject_id) VALUES (?1, ?2)",
         params![memory, subject],
       )
+      .map_err(failed)?;
+  }
+  for (memory, node, relation) in node_links {
+    file
+      .execute(
+        "INSERT INTO memory_links (memory_id, node_id, relation) VALUES (?1, ?2, ?3)",
+        params![memory, node, relation],
+      )
+      .map_err(failed)?;
+  }
+  for (node, text) in phrasings {
+    file
+      .execute("INSERT INTO node_phrasings (node_id, text) VALUES (?1, ?2)", params![node, text])
       .map_err(failed)?;
   }
   file.close().map_err(|(_, why)| failed(why))?;
@@ -219,10 +259,35 @@ fn read_file(path: &Path) -> Held<FileRead> {
     _ => "NULL, NULL, NULL",
   };
   let fixed = if shape >= FIXED_SHAPE { "fixed" } else { "0" };
+  let node = if shape >= NODE_SHAPE { "node" } else { "0" };
+  let mut ties: BTreeMap<i64, Vec<(i64, String)>> = BTreeMap::new();
+  let mut phrasings: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+  if shape >= NODE_SHAPE {
+    file
+      .prepare("SELECT memory_id, node_id, relation FROM memory_links ORDER BY 1, 2, 3")
+      .and_then(|mut s| {
+        for tie in s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))? {
+          let (memory, node, relation) = tie?;
+          ties.entry(memory).or_default().push((node, relation));
+        }
+        Ok(())
+      })
+      .map_err(failed)?;
+    file
+      .prepare("SELECT node_id, text FROM node_phrasings ORDER BY 1, 2")
+      .and_then(|mut s| {
+        for said in s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?)))? {
+          let (node, text) = said?;
+          phrasings.entry(node).or_default().push(text);
+        }
+        Ok(())
+      })
+      .map_err(failed)?;
+  }
   let memories = file
     .prepare(&format!(
       "SELECT id, key, type, text, layer_id, position, status, valid_from, importance, actor_name, labels, \
-       {conditions}, {marks}, {fixed} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
+       {conditions}, {marks}, {fixed}, {node} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
     ))
     .and_then(|mut s| {
       s.query_map([], |r| {
@@ -251,6 +316,9 @@ fn read_file(path: &Path) -> Held<FileRead> {
           },
           fixed: r.get(16)?,
           subject_ids: vec![],
+          node: r.get(17)?,
+          links: vec![],
+          phrasings: vec![],
         })
       })?
       .collect::<Result<Vec<_>, _>>()
@@ -259,10 +327,17 @@ fn read_file(path: &Path) -> Held<FileRead> {
     .into_iter()
     .map(|mut memory| {
       memory.subject_ids = links.remove(&memory.id).unwrap_or_default();
+      memory.links = ties.remove(&memory.id).unwrap_or_default();
+      memory.phrasings = phrasings.remove(&memory.id).unwrap_or_default();
       memory
     })
     .collect();
-  Ok((subjects, layers, memories))
+  Ok(FileRead {
+    subjects,
+    layers,
+    memories,
+    tied: shape >= NODE_SHAPE,
+  })
 }
 
 /// The file's subjects found or made in the brain: the brain's id for each of the file's, and the file's ids of
@@ -339,6 +414,52 @@ struct FileIds {
   subjects: BTreeMap<i64, i64>,
   layers: BTreeMap<i64, i64>,
   people: Vec<i64>,
+  /// The brain's node for each of the file's.
+  nodes: BTreeMap<i64, i64>,
+  /// Whether the file's links are the whole of a memory's.
+  tied: bool,
+}
+
+/// The file's nodes found by their words or made in the brain, and their phrasings added: the brain's id for
+/// each of the file's.
+async fn inject_nodes(
+  store: &Store,
+  conn: &mut PgConnection,
+  brain: &Brain,
+  nodes: &[FileMemory],
+  at: i64,
+) -> Held<BTreeMap<i64, i64>> {
+  let mut map = BTreeMap::new();
+  if nodes.is_empty() {
+    return Ok(map);
+  }
+  hold_nodes(conn, brain.id).await?;
+  for node in nodes {
+    node_kind(&node.kind)?;
+    for text in &node.phrasings {
+      node_text("phrasings", text)?;
+    }
+    let words: Vec<&str> = std::iter::once(node.text.as_str())
+      .chain(node.phrasings.iter().map(String::as_str))
+      .collect();
+    let id = if node.key.as_deref() == Some(ALWAYS_KEY) {
+      store.always_node(conn, brain, at).await?
+    } else {
+      match standing_node(conn, brain.id, &node.kind, &words).await? {
+        Some(id) => id,
+        None => {
+          let none = Embedded::new();
+          store
+            .create_node(conn, brain, &node.kind, &node.text, &[], &none, &node.actor_name, None, at)
+            .await?
+        }
+      }
+    };
+    let said: Vec<&str> = node.phrasings.iter().map(String::as_str).collect();
+    say(conn, id, &said, &Embedded::new(), None).await?;
+    map.insert(node.id, id);
+  }
+  Ok(map)
 }
 
 /// One live memory of the file applied: it supersedes the live row of its key where it differs from it, and is
@@ -368,6 +489,17 @@ async fn inject_memory(
       shared: marks.shared,
     },
   )?;
+  let ties: Vec<Link> = memory
+    .links
+    .iter()
+    .filter_map(|(node, relation)| {
+      Some(Link {
+        node: *maps.nodes.get(node)?,
+        relation: if relation == Relation::Ends.name() { Relation::Ends } else { Relation::Calls },
+        declared: None,
+      })
+    })
+    .collect();
   let holder = match &memory.key {
     Some(key) => keyed_row(conn, brain.id, key, true).await?,
     None => None,
@@ -378,7 +510,15 @@ async fn inject_memory(
   }
   match holder {
     Some(old) => {
-      if old.text == memory.text
+      if old.node {
+        return Err(Fault::Conflict(format!("Memory {} is a node, which holds the key.", old.id)));
+      }
+      let mine = links_by_row(conn, &[old.id]).await?.remove(&old.id).unwrap_or_default();
+      let same_ties = !maps.tied
+        || mine.iter().map(|link| (link.id, link.relation.name())).collect::<BTreeSet<_>>()
+          == ties.iter().map(|link| (link.node, link.relation.name())).collect::<BTreeSet<_>>();
+      if same_ties
+        && old.text == memory.text
         && old.kind == memory.kind
         && old.layer_id == layer_id
         && old.recall_condition == memory.recall_condition
@@ -428,6 +568,11 @@ async fn inject_memory(
         .execute(&mut *conn)
         .await?;
       link_subjects(&mut *conn, new_id, &subject_ids).await?;
+      if maps.tied {
+        link(&mut *conn, new_id, &ties).await?;
+      } else {
+        inherit(&mut *conn, &[old.id], new_id, &[]).await?;
+      }
       injected.memories_superseded += 1;
     }
     None => {
@@ -455,6 +600,7 @@ async fn inject_memory(
       )
       .await?;
       link_subjects(&mut *conn, id, &subject_ids).await?;
+      link(&mut *conn, id, &ties).await?;
       injected.memories_added += 1;
     }
   }
@@ -522,7 +668,33 @@ impl Store {
       .fetch_all(&mut *conn)
       .await?
     };
-    let memory_ids: Vec<i64> = memories.iter().map(|row| row.id).collect();
+    let mut memories = memories;
+    let mut memory_ids: Vec<i64> = memories.iter().map(|row| row.id).collect();
+    // A node stands in no layer: the ones the layers' memories are tied to travel with them.
+    if !layers.is_empty() {
+      let tied: Vec<MemoryRow> = sqlx::query_as(&format!(
+        "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND node AND status IN ('active', 'pending') \
+         AND NOT (id = ANY($2)) AND id IN (SELECT node_id FROM memory_links WHERE memory_id = ANY($2)) ORDER BY id"
+      ))
+      .bind(brain_id)
+      .bind(&memory_ids)
+      .fetch_all(&mut *conn)
+      .await?;
+      memory_ids.extend(tied.iter().map(|row| row.id));
+      memories.extend(tied);
+    }
+    let node_links: Vec<(i64, i64, String)> = sqlx::query_as(
+      "SELECT memory_id, node_id, relation FROM memory_links WHERE memory_id = ANY($1) AND node_id = ANY($1) \
+       ORDER BY 1, 2, 3",
+    )
+    .bind(&memory_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let phrasings: Vec<(i64, String)> =
+      sqlx::query_as("SELECT node_id, text FROM node_phrasings WHERE node_id = ANY($1) ORDER BY 1, 2")
+        .bind(&memory_ids)
+        .fetch_all(&mut *conn)
+        .await?;
     let links: Vec<(i64, i64)> = sqlx::query_as(
       "SELECT memory_id, subject_id FROM memory_subjects WHERE memory_id = ANY($1) ORDER BY 1, 2",
     )
@@ -547,6 +719,8 @@ impl Store {
       layers: layer_rows,
       memories,
       links,
+      node_links,
+      phrasings,
     })
   }
 
@@ -569,7 +743,13 @@ impl Store {
   }
 
   /// What a file holds written into the brain in one transaction.
-  async fn apply_file(&self, brain_id: i64, (subjects, layers, memories): FileRead) -> Held<Injected> {
+  async fn apply_file(&self, brain_id: i64, read: FileRead) -> Held<Injected> {
+    let FileRead {
+      subjects,
+      layers,
+      memories,
+      tied,
+    } = read;
     for memory in &memories {
       if let Some(key) = &memory.key {
         super::key("key", key)?;
@@ -592,7 +772,11 @@ impl Store {
       memories_superseded: 0,
     };
     let (subject_map, people) = inject_subjects(&mut tx, brain_id, subjects, at, &mut injected).await?;
+    let (nodes, memories): (Vec<FileMemory>, Vec<FileMemory>) =
+      memories.into_iter().partition(|memory| memory.node);
     let ids = FileIds {
+      nodes: inject_nodes(self, &mut tx, &brain, &nodes, at).await?,
+      tied,
       subjects: subject_map,
       layers: inject_layers(&mut tx, brain_id, layers, at, &mut injected).await?,
       people,

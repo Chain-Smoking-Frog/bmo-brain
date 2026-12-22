@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 9] = [
+const MIGRATED: [(i64, &str); 10] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -21,6 +21,7 @@ const MIGRATED: [(i64, &str); 9] = [
   (7, "fixed"),
   (8, "superseded by index"),
   (9, "unindexed words"),
+  (10, "nodes"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -53,7 +54,21 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
-       memory_subjects",
+       memories.node boolean NO false, memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
+       memory_links.relation text NO , memory_links.declared text YES , memory_subjects",
+    )
+    .replace(
+      "search_counts.brain_id bigint",
+      "node_moves.run_id text NO , node_moves.memory_id bigint NO , node_moves.before jsonb NO , \
+       node_moves.at bigint NO , node_phrasings.node_id bigint NO , node_phrasings.text text NO , \
+       node_phrasings.model text YES , node_phrasings.vector ARRAY YES , search_counts.brain_id bigint",
+    )
+    .replace(
+      "CREATE UNIQUE INDEX search_counts_pkey",
+      "CREATE INDEX node_moves_by_memory ON public.node_moves USING btree (memory_id), \
+       CREATE INDEX node_moves_by_run ON public.node_moves USING btree (run_id), \
+       CREATE UNIQUE INDEX node_phrasings_pkey ON public.node_phrasings USING btree (node_id, text), \
+       CREATE UNIQUE INDEX search_counts_pkey",
     )
     .replace(
       "handouts.at bigint NO , ",
@@ -90,6 +105,8 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "CREATE INDEX memory_subjects_by_subject",
       "CREATE INDEX memories_unindexed ON public.memories USING btree (brain_id) WHERE (words IS NULL), \
+       CREATE INDEX memory_links_by_node ON public.memory_links USING btree (node_id), \
+       CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
 }
@@ -211,7 +228,7 @@ async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>
   // The row as it stood before the migration, its labels, its word index, the holder's key and the fixed flag
   // aside: later migrations give every row those two, null and false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node')::text FROM memories m ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await

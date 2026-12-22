@@ -40,6 +40,9 @@ fn learned(text: &str) -> Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    situations: vec![],
+    matters: vec![],
+    ends: vec![],
     key: None,
     layer_id: None,
     actor_name: "writer-a".to_owned(),
@@ -227,6 +230,7 @@ async fn a_learning_a_recall_and_a_likeness_under_either_key_reach_the_one_perso
     .similar(id, &ask)
     .await
     .unwrap()
+    .memories
     .into_iter()
     .map(|memory| memory.id)
     .collect();

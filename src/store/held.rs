@@ -7,11 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bmo_brain_client::{
   BrainKind, BrainsHeld, Declaration, Declared, DeclaredMemory, Holder, HolderReach, HoldersQuery, Labels,
-  NewMemory, Page, SubjectKey, SubjectRef,
+  NewMemory, Page, Relation, SubjectKey, SubjectRef,
 };
 use sqlx::PgConnection;
 
-use super::brains::event_scope;
+use super::brains::{brain_of, event_scope};
+use super::nodes::{
+  ALWAYS_KEY, Embedded, Link, MATTER, NODE_ACTOR, SITUATION, hold_nodes, links_by_row, node_text,
+  standing_node,
+};
+use super::rows::keyed_row;
 use super::sheets::written_type;
 use super::subjects::own_keys;
 use super::versions::{DEFAULT_IMPORTANCE, MemoryRow, importance, subjects_by_row};
@@ -36,6 +41,8 @@ struct Standing {
   release_condition: Option<String>,
   labels: Labels,
   subjects: Vec<(String, String)>,
+  /// The nodes the holder declared it tied to.
+  nodes: BTreeSet<i64>,
 }
 
 /// Why a write that would change or close a row a holder left is refused; nothing where the row is the brain's
@@ -69,7 +76,12 @@ pub(crate) fn fixed(row: &MemoryRow, what: &str) -> Held<()> {
 /// its labels and the subjects it is about. When it does, a declaration leaves it where it stands. A weight the
 /// holder left out is asked for by the same default a row is written with, so a set declared twice answers that
 /// nothing changed.
-fn stands_as(declared: &DeclaredMemory, about: &[(String, String)], row: &Standing) -> bool {
+fn stands_as(
+  declared: &DeclaredMemory,
+  about: &[(String, String)],
+  tied: Option<&Vec<Option<i64>>>,
+  row: &Standing,
+) -> bool {
   // The pairs as a set: the holder gives them in any order, and a row stands with each one once.
   let as_set = |pairs: Vec<(String, String)>| {
     let mut sorted = pairs;
@@ -87,6 +99,21 @@ fn stands_as(declared: &DeclaredMemory, about: &[(String, String)], row: &Standi
     && declared.release_condition == row.release_condition
     && declared.labels == row.labels
     && asked == holds
+    // A declaration that names no node leaves the ties as they are.
+    && tied.is_none_or(|tied| {
+      tied.iter().all(Option::is_some) && tied.iter().flatten().copied().collect::<BTreeSet<_>>() == row.nodes
+    })
+}
+
+/// The ties a row declares, each a node's type and words; none where it names none of them.
+fn declared_ties(memory: &DeclaredMemory) -> Option<Vec<(&'static str, &str)>> {
+  if memory.situations.is_none() && memory.matters.is_none() && memory.always.is_none() {
+    return None;
+  }
+  let situations = memory.situations.iter().flatten().map(|words| (SITUATION, words.as_str()));
+  let matters = memory.matters.iter().flatten().map(|words| (MATTER, words.as_str()));
+  let always = memory.always.filter(|always| *always).map(|_| (SITUATION, ALWAYS_KEY));
+  Some(situations.chain(matters).chain(always).collect())
 }
 
 /// The shape a declaration's body must answer before anything is stood: one holder key, its rows keyed once
@@ -117,6 +144,9 @@ fn declared_rule(body: &Declaration) -> Held<()> {
       }
     }
     importance(memory.importance)?;
+    for (_, words) in declared_ties(memory).unwrap_or_default() {
+      node_text("situations and matters", words)?;
+    }
     if let Some(key) = &memory.actor_name {
       text_rule("actorName", key, TEXT_MOST)?;
     }
@@ -155,6 +185,11 @@ impl Store {
       }));
     }
 
+    // Every brain's nodes held before anything is published, the order every writer of a node takes its locks in.
+    for brain_id in &brains {
+      hold_nodes(&mut tx, *brain_id).await?;
+    }
+
     // The set leaves every brain its reach no longer takes in, and the reach is kept for a brain made later.
     let outside: Vec<i64> = sqlx::query_scalar(
       "SELECT DISTINCT brain_id FROM memories WHERE held_by = $1 AND status IN ('active', 'pending') \
@@ -183,14 +218,23 @@ impl Store {
       let standing = self.standing_of(&mut tx, brain_id, &body.held_by).await?;
       // Each declared row's subjects as this brain keys them.
       let mut about: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
+      // And the nodes its declared words name among those that stand.
+      let mut tied: BTreeMap<&str, Vec<Option<i64>>> = BTreeMap::new();
       for memory in &body.memories {
         about.insert(memory.key.as_str(), own_keys(&mut tx, brain_id, &memory.subjects).await?);
+        if let Some(ties) = declared_ties(memory) {
+          let mut found = Vec::with_capacity(ties.len());
+          for (kind, words) in ties {
+            found.push(declared_node(&mut tx, brain_id, kind, words).await?);
+          }
+          tied.insert(memory.key.as_str(), found);
+        }
       }
 
       for (key, row) in &standing {
         let keep = asked
           .get(key.as_str())
-          .is_some_and(|memory| stands_as(memory, &about[key.as_str()], row));
+          .is_some_and(|memory| stands_as(memory, &about[key.as_str()], tied.get(key.as_str()), row));
         if !keep {
           let reason = if asked.contains_key(key.as_str()) { HOLDER_REPLACED } else { HOLDER_WITHDRAWN };
           self.close_held(&mut tx, brain_id, row.id, reason, at).await?;
@@ -200,7 +244,8 @@ impl Store {
 
       for memory in &body.memories {
         let held = standing.get(memory.key.as_str());
-        if held.is_some_and(|row| stands_as(memory, &about[memory.key.as_str()], row)) {
+        let key = memory.key.as_str();
+        if held.is_some_and(|row| stands_as(memory, &about[key], tied.get(key), row)) {
           continue;
         }
         let written = NewMemory {
@@ -216,7 +261,18 @@ impl Store {
           labels: memory.labels.clone(),
           ..Default::default()
         };
-        self.add_held_in(&mut tx, brain_id, &written, at, holder).await?;
+        let links = match declared_ties(memory) {
+          Some(ties) => self.declared_links(&mut tx, brain_id, &ties, at).await?,
+          None => vec![],
+        };
+        let id = self.add_held_in(&mut tx, brain_id, &written, at, holder, &links).await?;
+        // The row it replaces hands on the ties the brain's own writers gave it, and every tie where the
+        // declaration names none.
+        if let Some(old) = held {
+          inherit_held(&mut tx, old.id, id, declared_ties(memory).is_some()).await?;
+          let row = self.member_of(&mut tx, brain_id, id).await?;
+          publish(&mut tx, "memory.marked", Some(&event_scope(brain_id)), &row).await?;
+        }
         declared.written += 1;
       }
     }
@@ -316,6 +372,15 @@ impl Store {
     .await?;
     let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
     let subjects = subjects_by_row(tx, &ids).await?;
+    // The ties the holder declared, in the holder's own words: what the other brain's writers tied or said is
+    // theirs.
+    let ties: Vec<(i64, String, String)> = sqlx::query_as(
+      "SELECT l.memory_id, n.type, l.declared FROM memory_links l JOIN memories n ON n.id = l.node_id \
+       WHERE l.memory_id = ANY($1) AND l.declared IS NOT NULL ORDER BY l.memory_id, n.id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
     for row in rows {
       let Some(holder) = &row.held_by else {
         continue;
@@ -342,9 +407,48 @@ impl Store {
         actor_name: row.actor_name.clone(),
         ..Default::default()
       };
-      self.add_held_in(tx, brain_id, &body, at, holder).await?;
+      let declared: Vec<(&str, &str)> = ties
+        .iter()
+        .filter(|(memory, ..)| *memory == row.id)
+        .map(|(_, kind, words)| (kind.as_str(), words.as_str()))
+        .collect();
+      let links = self.declared_links(tx, brain_id, &declared, at).await?;
+      self.add_held_in(tx, brain_id, &body, at, holder, &links).await?;
     }
     Ok(())
+  }
+
+  /// The links a declaration's ties come to in a brain, each node made where no node says its words.
+  async fn declared_links(
+    &self,
+    tx: &mut PgConnection,
+    brain_id: i64,
+    ties: &[(&str, &str)],
+    at: i64,
+  ) -> Held<Vec<Link>> {
+    if ties.is_empty() {
+      return Ok(vec![]);
+    }
+    let brain = brain_of(&mut *tx, brain_id).await?;
+    hold_nodes(&mut *tx, brain_id).await?;
+    let mut links = Vec::with_capacity(ties.len());
+    for (kind, words) in ties {
+      let node = match declared_node(&mut *tx, brain_id, kind, words).await? {
+        Some(node) => node,
+        None if *words == ALWAYS_KEY => self.always_node(&mut *tx, &brain, at).await?,
+        None => {
+          self
+            .create_node(tx, &brain, kind, words, &[], &Embedded::new(), NODE_ACTOR, None, at)
+            .await?
+        }
+      };
+      links.push(Link {
+        node,
+        relation: Relation::Calls,
+        declared: Some((*words).to_owned()),
+      });
+    }
+    Ok(links)
   }
 
   /// The holder's live rows in one brain, by the key the holder gave each.
@@ -365,6 +469,12 @@ impl Store {
     .await?;
     let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
     let mut subjects = subjects_by_row(tx, &ids).await?;
+    let declared: Vec<(i64, i64)> = sqlx::query_as(
+      "SELECT memory_id, node_id FROM memory_links WHERE memory_id = ANY($1) AND declared IS NOT NULL",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
     let mut standing: BTreeMap<String, Standing> = BTreeMap::new();
     for row in rows {
       let Some(key) = row.key.clone() else {
@@ -387,6 +497,7 @@ impl Store {
           release_condition: row.release_condition,
           labels: row.labels.0,
           subjects: mine,
+          nodes: declared.iter().filter(|(memory, _)| *memory == row.id).map(|(_, node)| *node).collect(),
         },
       );
     }
@@ -401,9 +512,9 @@ impl Store {
     body: &NewMemory,
     at: i64,
     holder: &str,
-  ) -> Held<()> {
-    self.write_in(tx, brain_id, body, at, None, Some(holder)).await?;
-    Ok(())
+    links: &[Link],
+  ) -> Held<i64> {
+    Ok(self.write_in(tx, brain_id, body, at, None, Some(holder), links).await?.id)
   }
 
   /// One held row closed: invalidated, holding until this moment, with its own `memory.moved` event.
@@ -430,10 +541,35 @@ impl Store {
     };
     let ids = [row.id];
     let subjects = subjects_by_row(tx, &ids).await?;
-    let member = row.member(subjects.get(&ids[0]).cloned().unwrap_or_default(), vec![])?;
+    let nodes = links_by_row(tx, &ids).await?.remove(&ids[0]).unwrap_or_default();
+    let member = row.member(subjects.get(&ids[0]).cloned().unwrap_or_default(), vec![], nodes)?;
     publish(tx, "memory.moved", Some(&event_scope(brain_id)), &member).await?;
     Ok(())
   }
+}
+
+/// The standing node a declared tie names, none where none says its words.
+async fn declared_node(tx: &mut PgConnection, brain_id: i64, kind: &str, words: &str) -> Held<Option<i64>> {
+  if words == ALWAYS_KEY {
+    return Ok(keyed_row(tx, brain_id, ALWAYS_KEY, false).await?.map(|row| row.id));
+  }
+  standing_node(tx, brain_id, kind, &[words]).await
+}
+
+/// The ties of a replaced held row given to the row replacing it: the brain's own where the declaration names
+/// its ties, every one where it names none.
+async fn inherit_held(tx: &mut PgConnection, from: i64, to: i64, own_alone: bool) -> Held<()> {
+  sqlx::query(
+    "INSERT INTO memory_links (memory_id, node_id, relation, declared) \
+     SELECT $2, node_id, relation, declared FROM memory_links WHERE memory_id = $1 \
+     AND ($3 = FALSE OR declared IS NULL) ON CONFLICT DO NOTHING",
+  )
+  .bind(from)
+  .bind(to)
+  .bind(own_alone)
+  .execute(&mut *tx)
+  .await?;
+  Ok(())
 }
 
 // The brains a reach names: every agent's brain where it names none, the agents' brains an account owns, or one

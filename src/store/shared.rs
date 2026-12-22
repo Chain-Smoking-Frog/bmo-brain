@@ -18,7 +18,7 @@ pub(crate) const TAIL: &str = "::text AS key) AS room))";
 /// naming no room but the one asked, by a `room` subject or by a label that holds a room's number.
 pub(crate) fn head() -> String {
   format!(
-    "(status = 'active' AND held_by IS NULL AND type NOT IN ({UNSHARED}) AND (SELECT \
+    "(status = 'active' AND NOT node AND held_by IS NULL AND type NOT IN ({UNSHARED}) AND (SELECT \
      NOT EXISTS (SELECT 1 FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
        WHERE ms.memory_id = memories.id AND s.type = 'room' AND s.key <> room.key) \
      AND (NOT memories.labels ? 'room' OR memories.labels->>'room' = room.key) \

@@ -16,6 +16,7 @@ pub mod held;
 mod layers;
 pub mod learning;
 pub mod misses;
+pub(crate) mod nodes;
 pub mod orgs;
 pub mod people;
 mod persona;
@@ -40,7 +41,7 @@ pub mod words;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use bmo_brain_client::Page;
+use bmo_brain_client::{NodeRef, Page};
 use serde::Serialize;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -63,6 +64,8 @@ pub enum Fault {
   /// The member's state does not allow the change, which includes a row a holder keeps from every other
   /// writer: only that holder's own next declaration or a withdrawal of its key ends it.
   Conflict(String),
+  /// A node near the one a write would make stands already.
+  SimilarNode(String, Vec<NodeRef>),
   /// The member stood once and is let go of.
   Gone(String),
   /// The store failed.
@@ -76,6 +79,7 @@ impl std::fmt::Display for Fault {
       | Self::Forbidden(why)
       | Self::NotFound(why)
       | Self::Conflict(why)
+      | Self::SimilarNode(why, _)
       | Self::Gone(why)
       | Self::Failed(why) => out.write_str(why),
     }

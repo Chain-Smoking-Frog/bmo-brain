@@ -27,6 +27,9 @@ fn declared(key: &str, text: &str) -> DeclaredMemory {
     valid_from: None,
     recall_condition: Some("a turn asks about plans".to_owned()),
     release_condition: None,
+    situations: None,
+    matters: None,
+    always: None,
     labels: labels(&[]),
   }
 }
@@ -75,6 +78,9 @@ fn learning(kind: &str, text: &str) -> bmo_brain_client::Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    situations: vec![],
+    matters: vec![],
+    ends: vec![],
     key: None,
     layer_id: None,
     actor_name: "writer-a".to_owned(),
@@ -789,4 +795,79 @@ async fn a_declaration_within_an_org_brain_stands_there_alone_and_a_reach_naming
     declare_within(client, "app-c", account_reach("account-z"), vec![declared("app-c.when", "use app c.")])
       .await;
   assert!(nowhere.unwrap_err().contains("409"), "a reach naming no brain is refused");
+}
+
+/// The words of the nodes a memory is tied to.
+fn tied_words(memory: &bmo_brain_client::Memory) -> Vec<(String, bmo_brain_client::Relation)> {
+  let mut words: Vec<_> = memory.nodes.iter().map(|node| (node.text.clone(), node.relation)).collect();
+  words.sort_by(|a, b| a.0.cmp(&b.0));
+  words
+}
+
+fn tied_declaration(text: &str, situations: Option<Vec<&str>>, always: Option<bool>) -> DeclaredMemory {
+  DeclaredMemory {
+    key: "a.rule".to_owned(),
+    kind: "rule".to_owned(),
+    text: text.to_owned(),
+    situations: situations.map(|words| words.into_iter().map(str::to_owned).collect()),
+    always,
+    ..Default::default()
+  }
+}
+
+#[tokio::test]
+async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_the_ties() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = support::brain_of(client).await;
+  let declare = async |memory: DeclaredMemory| {
+    client
+      .declare(&Declaration {
+        within: None,
+        held_by: "holder-a".to_owned(),
+        memories: vec![memory],
+      })
+      .await
+      .unwrap()
+  };
+  let held = async |brain: i64| {
+    client
+      .memories(brain, &MemoriesQuery::default())
+      .await
+      .unwrap()
+      .items
+      .into_iter()
+      .find(|m| m.status == MemoryStatus::Active)
+  };
+
+  // The older shape names no node and ties nothing.
+  declare(tied_declaration("Close what you open.", None, None)).await;
+  assert!(held(brain).await.unwrap().nodes.is_empty());
+
+  let tied = tied_declaration("Close what you open.", Some(vec!["A task was finished."]), Some(true));
+  assert_eq!(declare(tied.clone()).await.written, 1);
+  let row = held(brain).await.unwrap();
+  assert_eq!(
+    tied_words(&row),
+    [
+      ("A task was finished.".to_owned(), bmo_brain_client::Relation::Calls),
+      ("Every turn.".to_owned(), bmo_brain_client::Relation::Calls)
+    ]
+  );
+  assert_eq!(declare(tied).await.written, 0);
+
+  // Reworded in the older shape, the new row takes the ties over.
+  assert_eq!(declare(tied_declaration("Close all you open.", None, None)).await.written, 1);
+  assert_eq!(tied_words(&held(brain).await.unwrap()), tied_words(&row));
+
+  // A brain made later is given the declared ties, in the holder's words.
+  let other = support::brain_for(client, "agent-b").await;
+  assert_eq!(tied_words(&held(other).await.unwrap()), tied_words(&row));
+
+  // The newer shape replaces what the holder declared before.
+  declare(tied_declaration("Close all you open.", Some(vec!["A task began."]), None)).await;
+  assert_eq!(
+    tied_words(&held(brain).await.unwrap()),
+    [("A task began.".to_owned(), bmo_brain_client::Relation::Calls)]
+  );
 }

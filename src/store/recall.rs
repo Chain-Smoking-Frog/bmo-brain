@@ -501,7 +501,7 @@ impl Store {
     let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
     let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
       "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND id = ANY($2) AND status = 'active' \
-       AND NOT (type = ANY($3)) AND ($4::bigint IS NULL OR created_at <= $4)"
+       AND NOT node AND NOT (type = ANY($3)) AND ($4::bigint IS NULL OR created_at <= $4)"
     ))
     .bind(turn.brain_id)
     .bind(&ids)

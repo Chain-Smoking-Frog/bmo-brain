@@ -12,9 +12,10 @@ use bmo_brain_client::{
   Brain as BrainMember, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState,
   DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected, Layer, LayerChange,
   LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryVersion,
-  MissesQuery, NewBrain, NewLayer, NewMemory, NewSubject, OrgTopic, OrgTopicsQuery, Page, PersonaQuery,
-  Recall, RecallAsk, Recorded, Restoration, SearchMiss, SheetQuery, SimilarAsk, Subject, SubjectChange,
-  SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery,
+  MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery,
+  Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, Restoration, SearchMiss,
+  SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount,
+  TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
@@ -241,6 +242,53 @@ async fn memory(State(brain): State<Brain>, Key((id, memory)): Key<(i64, i64)>) 
   Ok(Json(brain.store.memory(id, memory).await?))
 }
 
+async fn node_add(
+  State(brain): State<Brain>,
+  Key(id): Key<i64>,
+  Body(body): Body<NewNode>,
+) -> Answer<Created<Memory>> {
+  Ok(created(brain.store.node_add(id, &body).await?))
+}
+
+async fn phrasings(
+  State(brain): State<Brain>,
+  Key((id, node)): Key<(i64, i64)>,
+) -> Answer<Json<Vec<String>>> {
+  Ok(Json(brain.store.phrasings(id, node).await?))
+}
+
+async fn phrasing_add(
+  State(brain): State<Brain>,
+  Key((id, node)): Key<(i64, i64)>,
+  Body(body): Body<Phrasing>,
+) -> Answer<Json<Vec<String>>> {
+  Ok(Json(brain.store.phrasing_add(id, node, &body).await?))
+}
+
+async fn phrasing_remove(
+  State(brain): State<Brain>,
+  Key((id, node)): Key<(i64, i64)>,
+  Query(query): Query<PhrasingQuery>,
+) -> Answer<Json<Vec<String>>> {
+  Ok(Json(brain.store.phrasing_remove(id, node, &query).await?))
+}
+
+async fn node_link(
+  State(brain): State<Brain>,
+  Key((id, memory)): Key<(i64, i64)>,
+  Body(body): Body<NodeLinking>,
+) -> Answer<Json<Memory>> {
+  Ok(Json(brain.store.node_link(id, memory, &body).await?))
+}
+
+async fn node_unlink(
+  State(brain): State<Brain>,
+  Key((id, memory, node)): Key<(i64, i64, i64)>,
+  Query(query): Query<UnlinkQuery>,
+) -> Answer<Json<Memory>> {
+  Ok(Json(brain.store.node_unlink(id, memory, node, &query).await?))
+}
+
 async fn memory_version(
   State(brain): State<Brain>,
   Key((id, memory)): Key<(i64, i64)>,
@@ -367,7 +415,7 @@ async fn similar(
   State(brain): State<Brain>,
   Key(id): Key<i64>,
   Body(body): Body<SimilarAsk>,
-) -> Answer<Json<Vec<Memory>>> {
+) -> Answer<Json<Similar>> {
   Ok(Json(brain.store.similar(id, &body).await?))
 }
 
@@ -505,6 +553,13 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/memories/{memoryId}/restorations", post(memory_restore))
     .route("/brains/{brainId}/memories/{memoryId}/fixed", put(memory_fix).delete(memory_unfix))
     .route("/brains/{brainId}/merges", post(memory_merge))
+    .route("/brains/{brainId}/nodes", post(node_add))
+    .route(
+      "/brains/{brainId}/nodes/{nodeId}/phrasings",
+      get(phrasings).post(phrasing_add).delete(phrasing_remove),
+    )
+    .route("/brains/{brainId}/memories/{memoryId}/nodes", post(node_link))
+    .route("/brains/{brainId}/memories/{memoryId}/nodes/{nodeId}", delete(node_unlink))
     .route("/brains/{brainId}/lineages/{lineageId}", get(lineage))
     .route("/brains/{brainId}/hits", post(hits))
     .route("/brains/{brainId}/confirmations", post(confirmations))

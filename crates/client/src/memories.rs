@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::Labels;
-use crate::{Standing, SubjectKey};
+use crate::{NodeLink, Standing, SubjectKey};
 
 /// The state of one version of a memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -148,6 +148,12 @@ pub struct Memory {
   /// brain file's row of its key changes it.
   #[serde(default)]
   pub fixed: bool,
+  /// Whether the row is a node memories are tied to, a situation or a matter.
+  #[serde(default)]
+  pub node: bool,
+  /// The nodes the memory is tied to.
+  #[serde(default)]
+  pub nodes: Vec<NodeLink>,
   pub created_at: i64,
 }
 
@@ -372,6 +378,12 @@ pub struct SharedRoomQuery {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoriesQuery {
+  /// True for the nodes alone; where not given, the nodes are left out.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub node: Option<bool>,
+  /// The rows tied to this node.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub node_id: Option<i64>,
   /// One type, or several, comma-separated.
   #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
   pub kind: Option<String>,
@@ -443,6 +455,12 @@ pub enum TallyBy {
 #[serde(rename_all = "camelCase")]
 pub struct TalliesQuery {
   pub by: TallyBy,
+  /// True for the nodes alone; where not given, the nodes are left out.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub node: Option<bool>,
+  /// The rows tied to this node.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub node_id: Option<i64>,
   /// One type, or several, comma-separated.
   #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
   pub kind: Option<String>,

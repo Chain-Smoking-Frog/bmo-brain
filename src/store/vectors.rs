@@ -136,7 +136,7 @@ struct UnknownModel {
 
 /// The vectors of the current model, the embedder's wake, and what the asks came to.
 pub struct Vectors {
-  config: Option<EmbeddingConfig>,
+  pub(crate) config: Option<EmbeddingConfig>,
   http: Option<HttpClient>,
   index: RwLock<HashMap<i64, Entry>>,
   wake: Notify,
@@ -231,7 +231,7 @@ impl Vectors {
 
   /// Why the brain searches by words alone because of the gateway's own table of models: what the answer that
   /// opened the state said, where one stands.
-  fn unknown_model(&self) -> Option<String> {
+  pub(crate) fn unknown_model(&self) -> Option<String> {
     let standing = self.unknown_model.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     standing.as_ref().map(|stood| stood.said.clone())
   }
@@ -331,7 +331,7 @@ impl Vectors {
   }
 
   /// `embed` given up on after `patience`, the whole of it, a second key's ask and the answer's body too.
-  async fn embed_within(
+  pub(crate) async fn embed_within(
     &self,
     texts: &[String],
     patience: Duration,
@@ -368,7 +368,7 @@ impl Vectors {
 }
 
 /// Why the gateway gave no vectors.
-enum GatewayFault {
+pub(crate) enum GatewayFault {
   /// It answered that the ask is not one it takes: a text too long for the engine's context among them.
   Refused(String),
   /// It answered that the model the ask names is not one it holds.
@@ -482,7 +482,7 @@ struct EmbeddingDatum {
 }
 
 /// A vector scaled to length one; none where it has no length.
-fn unit(vector: &[f32]) -> Option<Vec<f32>> {
+pub(super) fn unit(vector: &[f32]) -> Option<Vec<f32>> {
   let length = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
   (length > 0.0).then(|| vector.iter().map(|x| x / length).collect())
 }
@@ -547,9 +547,10 @@ impl Store {
     };
     let mut embedded = 0;
     let most = config.max_tokens as f64;
+    self.embed_phrasings(&config).await?;
     loop {
       let lacking: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT m.id, m.brain_id, m.text, m.recall_condition FROM memories m WHERE m.status IN ('active', 'pending') \
+        "SELECT m.id, m.brain_id, m.text, m.recall_condition FROM memories m WHERE m.status IN ('active', 'pending') AND NOT m.node \
          AND NOT EXISTS (SELECT 1 FROM memory_vectors v WHERE v.memory_id = m.id AND v.model = $1) \
          AND NOT EXISTS (SELECT 1 FROM memory_vector_rejections r WHERE r.memory_id = m.id AND r.model = $1) \
          ORDER BY m.id LIMIT $2",
@@ -645,6 +646,58 @@ impl Store {
     }
   }
 
+  /// Every phrasing of a live node lacking a vector of the current model embedded, a batch at a time. One the
+  /// model refuses keeps the model's name and no vector, so it is not asked again.
+  async fn embed_phrasings(&self, config: &EmbeddingConfig) -> Result<(), EmbedFailure> {
+    let failed = |why: sqlx::Error| EmbedFailure::Failed(why.to_string());
+    let most = config.max_tokens as f64;
+    loop {
+      let lacking: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT p.node_id, p.text FROM node_phrasings p JOIN memories m ON m.id = p.node_id \
+         WHERE m.status IN ('active', 'pending') AND p.model IS DISTINCT FROM $1 ORDER BY p.node_id, p.text LIMIT $2",
+      )
+      .bind(&config.model)
+      .bind(i64::try_from(config.batch.max(1)).unwrap_or(32))
+      .fetch_all(&self.pool)
+      .await
+      .map_err(failed)?;
+      if lacking.is_empty() {
+        return Ok(());
+      }
+      let texts: Vec<String> = lacking.iter().map(|(_, text)| cut(text, most)).collect();
+      let vectors: Vec<Option<Vec<f32>>> = match self.vectors.embed(&texts, None).await {
+        Ok(vectors) => vectors.into_iter().map(Some).collect(),
+        Err(GatewayFault::UnknownModel(why)) => {
+          self.vectors.failed(&why);
+          return Err(EmbedFailure::UnknownModel(why));
+        }
+        Err(GatewayFault::Refused(_)) => {
+          let mut each = Vec::with_capacity(lacking.len());
+          for (_, text) in &lacking {
+            each.push(self.vectors.embed_one(text, most).await?);
+          }
+          each
+        }
+        Err(GatewayFault::Down(why)) => {
+          self.vectors.failed(&why);
+          return Err(EmbedFailure::Failed(why));
+        }
+      };
+      self.vectors.answered();
+      for ((node_id, text), vector) in lacking.iter().zip(&vectors) {
+        sqlx::query("UPDATE node_phrasings SET model = $3, vector = $4 WHERE node_id = $1 AND text = $2")
+          .bind(node_id)
+          .bind(text)
+          .bind(&config.model)
+          .bind(vector)
+          .execute(&self.pool)
+          .await
+          .map_err(failed)?;
+      }
+      self.vectors.embedded.send_modify(|count| *count = count.wrapping_add(1));
+    }
+  }
+
   /// A query's words embedded for one ask, counted as an ask with vectors, by words alone, or skipped where the
   /// gateway gave no vectors; none where it was not embedded. Where the state that the gateway does not know
   /// the model stands, the gateway is asked nothing at all and the ask is one by words alone.
@@ -733,7 +786,8 @@ impl Store {
       "SELECT COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM memory_vectors v WHERE v.memory_id = m.id \
        AND v.model = $1)), COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM memory_vectors v \
        WHERE v.memory_id = m.id AND v.model = $1) AND NOT EXISTS (SELECT 1 FROM memory_vector_rejections r \
-       WHERE r.memory_id = m.id AND r.model = $1)) FROM memories m WHERE m.status IN ('active', 'pending')",
+       WHERE r.memory_id = m.id AND r.model = $1)) FROM memories m WHERE m.status IN ('active', 'pending') \
+       AND NOT m.node",
     )
     .bind(&config.model)
     .fetch_one(&self.pool)

@@ -12,11 +12,12 @@ use crate::{
   Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState, Declaration,
   Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery,
   Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
-  MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewSubject, OrgTopic,
-  OrgTopicsQuery, OrgUnitQuery, PersonJoin, PersonJoined, PersonaQuery, Recall, RecallAsk, Recorded,
-  RemovalCounts, Removed, Restoration, RoomMove, RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery,
-  SharedSimilarAsk, SheetQuery, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally,
-  TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, WithdrawalCounts, Withdrawn,
+  MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
+  NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PersonJoin, PersonJoined, PersonaQuery, Phrasing,
+  PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove, RoomMoved,
+  SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, Similar, SimilarAsk, Subject,
+  SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode,
+  UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
 };
 
 /// Whether the retry under the old token has been said once in this process.
@@ -350,6 +351,55 @@ impl BrainClient {
       .await
   }
 
+  /// `POST /brains/{brainId}/nodes`
+  pub async fn node_add(&self, brain_id: i64, body: &NewNode) -> Answer<Memory> {
+    self
+      .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "nodes"], body))
+      .await
+  }
+
+  /// `GET /brains/{brainId}/nodes/{nodeId}/phrasings`
+  pub async fn phrasings(&self, brain_id: i64, node_id: i64) -> Answer<Vec<String>> {
+    let path = ["brains", &brain_id.to_string(), "nodes", &node_id.to_string(), "phrasings"];
+    self.answered(self.request(Method::GET, &path)).await
+  }
+
+  /// `POST /brains/{brainId}/nodes/{nodeId}/phrasings`
+  pub async fn phrasing_add(&self, brain_id: i64, node_id: i64, body: &Phrasing) -> Answer<Vec<String>> {
+    let path = ["brains", &brain_id.to_string(), "nodes", &node_id.to_string(), "phrasings"];
+    self.answered(self.send(Method::POST, &path, body)).await
+  }
+
+  /// `DELETE /brains/{brainId}/nodes/{nodeId}/phrasings`
+  pub async fn phrasing_remove(
+    &self,
+    brain_id: i64,
+    node_id: i64,
+    query: &PhrasingQuery,
+  ) -> Answer<Vec<String>> {
+    let path = ["brains", &brain_id.to_string(), "nodes", &node_id.to_string(), "phrasings"];
+    self.answered(self.request(Method::DELETE, &path).query(query)).await
+  }
+
+  /// `POST /brains/{brainId}/memories/{memoryId}/nodes`
+  pub async fn node_link(&self, brain_id: i64, memory_id: i64, body: &NodeLinking) -> Answer<Memory> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "nodes"];
+    self.answered(self.send(Method::POST, &path, body)).await
+  }
+
+  /// `DELETE /brains/{brainId}/memories/{memoryId}/nodes/{nodeId}`
+  pub async fn node_unlink(
+    &self,
+    brain_id: i64,
+    memory_id: i64,
+    node_id: i64,
+    query: &UnlinkQuery,
+  ) -> Answer<Memory> {
+    let (brain, memory, node) = (brain_id.to_string(), memory_id.to_string(), node_id.to_string());
+    let path = ["brains", &brain, "memories", &memory, "nodes", &node];
+    self.answered(self.request(Method::DELETE, &path).query(query)).await
+  }
+
   /// `GET /brains/{brainId}/memories/{memoryId}`
   pub async fn memory(&self, brain_id: i64, memory_id: i64) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string()];
@@ -480,7 +530,7 @@ impl BrainClient {
   }
 
   /// `POST /brains/{brainId}/similar`
-  pub async fn similar(&self, brain_id: i64, body: &SimilarAsk) -> Answer<Vec<Memory>> {
+  pub async fn similar(&self, brain_id: i64, body: &SimilarAsk) -> Answer<Similar> {
     self
       .answered(self.send(Method::POST, &["brains", &brain_id.to_string(), "similar"], body))
       .await

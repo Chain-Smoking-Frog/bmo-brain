@@ -287,7 +287,7 @@ pub(crate) async fn widened(
     return Ok(BTreeSet::new());
   }
   let found: Vec<String> = sqlx::query_scalar(
-    "SELECT DISTINCT stem FROM memories, UNNEST(words) AS stem WHERE brain_id = $1 AND stem LIKE ANY($2)",
+    "SELECT DISTINCT stem FROM memories, UNNEST(words) AS stem WHERE brain_id = $1 AND NOT node AND stem LIKE ANY($2)",
   )
   .bind(brain_id)
   .bind(&beginnings)

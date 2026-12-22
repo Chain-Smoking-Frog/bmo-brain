@@ -4,6 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::NodeRef;
+
 /// The caller's own metadata: names to values, neither read by the brain.
 pub type Labels = std::collections::BTreeMap<String, String>;
 
@@ -17,6 +19,9 @@ pub struct WireError {
   pub code: String,
   /// What went wrong.
   pub error: String,
+  /// The nodes a `similar-node` refusal found.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub nodes: Vec<NodeRef>,
 }
 
 /// The codes the brain answers with, each with its status.
@@ -28,19 +33,21 @@ pub enum ErrorCode {
   NoRoute,
   NotFound,
   Conflict,
+  SimilarNode,
   Gone,
   Failed,
 }
 
 impl ErrorCode {
   /// Every code, in the order of their statuses.
-  pub const ALL: [ErrorCode; 8] = [
+  pub const ALL: [ErrorCode; 9] = [
     Self::BadRequest,
     Self::Unauthorized,
     Self::Forbidden,
     Self::NoRoute,
     Self::NotFound,
     Self::Conflict,
+    Self::SimilarNode,
     Self::Gone,
     Self::Failed,
   ];
@@ -54,6 +61,7 @@ impl ErrorCode {
       Self::NoRoute => "no-route",
       Self::NotFound => "not-found",
       Self::Conflict => "conflict",
+      Self::SimilarNode => "similar-node",
       Self::Gone => "gone",
       Self::Failed => "failed",
     }
@@ -66,7 +74,7 @@ impl ErrorCode {
       Self::Unauthorized => 401,
       Self::Forbidden => 403,
       Self::NoRoute | Self::NotFound => 404,
-      Self::Conflict => 409,
+      Self::Conflict | Self::SimilarNode => 409,
       Self::Gone => 410,
       Self::Failed => 500,
     }
@@ -83,6 +91,7 @@ impl ErrorCode {
       Self::NoRoute => "no route answers this method and path",
       Self::NotFound => "nothing stands at the key the path names",
       Self::Conflict => "the member's state does not allow the change, which includes a row a holder keeps",
+      Self::SimilarNode => "a node near the one a learning would make stands already",
       Self::Gone => "the stream was resumed from before the oldest event kept",
       Self::Failed => "the service failed",
     }

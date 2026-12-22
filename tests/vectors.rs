@@ -14,13 +14,13 @@ use axum::routing::post;
 use bmo_brain::store::Store;
 use bmo_brain::store::vectors::{EmbedFailure, EmbeddingConfig, says_the_model_is_unknown};
 use bmo_brain_client::{
-  BrainClient, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
+  BrainClient, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, NewNode, Recall, RecallAsk, RecallPart,
   RecallState, Rules, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, SubjectKey,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
-use crate::support::{Served, TOKEN, brain_of, later, until};
+use crate::support::{Served, TOKEN, brain_of, later, refused, until};
 
 const KEY: &str = "stand-in-key";
 const DIMS: usize = 8;
@@ -362,7 +362,8 @@ async fn a_paraphrase_with_no_word_in_common_is_found_by_its_meaning() {
       },
     )
     .await
-    .unwrap();
+    .unwrap()
+    .memories;
   assert_eq!(likes.iter().map(|m| m.id).collect::<Vec<_>>(), [parked.id]);
   let listed = client
     .memories(
@@ -849,4 +850,48 @@ async fn recalls_mostly_answered_by_words_alone_say_so() {
   }
   let health = client.health().await.unwrap().recall.unwrap();
   assert_eq!((health.state, health.words_only), (RecallState::WordsOnly, 5), "{health:?}");
+}
+
+#[tokio::test]
+async fn a_nodes_phrasings_are_embedded_and_a_learning_finds_it_near_in_meaning() {
+  let gateway = Gateway::new().await;
+  let served = Served::embedding(gateway.config("stand-in")).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let node = client
+    .node_add(
+      brain,
+      &NewNode {
+        kind: "matter".to_owned(),
+        text: "automobile".to_owned(),
+        actor_name: "writer-a".to_owned(),
+        ..Default::default()
+      },
+    )
+    .await
+    .unwrap();
+  assert_eq!(served.store.embed_backlog().await, Ok(0));
+  let embedded: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM node_phrasings WHERE vector IS NOT NULL")
+    .fetch_one(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(embedded, 1);
+  // No word in common, the same place in the stand-in's vectors.
+  let similar = client
+    .similar(
+      brain,
+      &SimilarAsk {
+        text: "vehicle".to_owned(),
+        ..Default::default()
+      },
+    )
+    .await
+    .unwrap();
+  assert_eq!(similar.nodes.iter().map(|n| n.id).collect::<Vec<_>>(), [node.id]);
+  let body = serde_json::from_value(json!({
+    "type": "tip", "text": "Check the tyres.", "source": "own", "actorName": "writer-a",
+    "matters": [{ "text": "vehicle" }],
+  }))
+  .unwrap();
+  assert_eq!(refused(client.learn(brain, &body).await), (409, "similar-node".to_owned()));
 }
