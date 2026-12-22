@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 /// The protocol version the tool speaks.
 pub const PROTOCOL: u32 = 1;
 
-/// The variables the tool reads of the session record: the data root, and the turn's agent and room.
+/// The variables the tool reads: the data root, and the run's agent and room.
 pub const DATA_ROOT_VARIABLE: &str = "BMO_DATA_DIR";
-pub const AGENT_VARIABLE: &str = "BMO_TURN_AGENT";
-pub const CHAT_VARIABLE: &str = "BMO_TURN_CHAT";
+pub const AGENT_VARIABLE: &str = "BMO_RUN_AGENT";
+pub const CHAT_VARIABLE: &str = "BMO_RUN_CHAT";
 /// The env file under the data root the brain's `tool-env` verb writes, and its variables.
 pub const ENV_FILE: &str = "env/brain.env";
 pub const ADDRESS_VARIABLE: &str = "BRAIN_ADDRESS";
@@ -49,6 +49,35 @@ pub struct Session {
   pub capabilities: Vec<String>,
   #[serde(default)]
   pub variables: BTreeMap<String, String>,
+  #[serde(default)]
+  pub labels: Labels,
+}
+
+/// The labels of the session record the tools read.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Labels {
+  /// The folder of the session's place, whose `run.json` names the run in progress.
+  #[serde(default)]
+  pub place: Option<PathBuf>,
+}
+
+impl Session {
+  /// A variable of the send the call is made in: the one of the run the record's place names, none for a person's
+  /// send, else the record's own; a blank one is none.
+  pub fn run_variable(&self, name: &str) -> Option<String> {
+    let named = |value: &String| !value.trim().is_empty();
+    let placed = self.labels.place.as_ref().and_then(|place| {
+      let run: Value = serde_json::from_slice(&std::fs::read(place.join("run.json")).ok()?).ok()?;
+
+      if run.get("person").and_then(Value::as_bool) == Some(true) {
+        return None;
+      }
+
+      run.get("env")?.get(name)?.as_str().map(str::to_owned)
+    });
+
+    placed.filter(named).or_else(|| self.variables.get(name).cloned().filter(named))
+  }
 }
 
 impl Handed {
@@ -176,9 +205,9 @@ pub fn data_root(session: &Session) -> Option<PathBuf> {
     })
 }
 
-/// The turn's room, where the turn has one.
+/// The run's room, where the run has one; room `0` is no room.
 pub fn room_of(session: &Session) -> Option<String> {
-  session.variables.get(CHAT_VARIABLE).cloned().filter(|room| !room.is_empty())
+  session.run_variable(CHAT_VARIABLE).filter(|room| room != "0")
 }
 
 /// The agent's brain: the one brain registered for the agent's key.

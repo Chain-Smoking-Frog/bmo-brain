@@ -72,7 +72,7 @@ fn call(base: &str, root: &DataRoot) -> std::process::Output {
       "holderName": "agent-a",
       "namespaces": ["bmo"],
       "capabilities": ["room.tools"],
-      "variables": { "BMO_TURN_AGENT": "agent-a", "BMO_DATA_DIR": root.0.to_string_lossy() },
+      "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_DATA_DIR": root.0.to_string_lossy() },
     },
   });
   let mut child = Command::new(env!("CARGO_BIN_EXE_memory-tool"))

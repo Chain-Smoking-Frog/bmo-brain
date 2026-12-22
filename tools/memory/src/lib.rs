@@ -1,6 +1,6 @@
 //! The memory tool (docs/boundary-api.md, 「The memory tool」): one call handed by the tool host on standard
 //! input, answered on standard output. It finds the brain through the data root's env file, the agent's brain
-//! by the turn's agent, and reads and writes an agent's room memories with the brain's own routes.
+//! by the run's agent, and reads and writes an agent's room memories with the brain's own routes.
 
 use bmo_brain_client::{
   BrainClient, ClientFailure, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
@@ -27,13 +27,10 @@ pub const ENTRIES: [&str; 7] = [
   "memory_candidate",
 ];
 
-/// The agent whose brain the call writes: the turn's agent, else the record's holder.
+/// The agent whose brain the call writes: the run's agent, else the record's holder.
 pub fn agent_of(session: &Session) -> Result<String, String> {
   session
-    .variables
-    .get(AGENT_VARIABLE)
-    .cloned()
-    .filter(|agent| !agent.is_empty())
+    .run_variable(AGENT_VARIABLE)
     .or_else(|| Some(session.holder_name.clone()).filter(|holder| !holder.is_empty()))
     .ok_or_else(|| format!("the call names no agent: neither {AGENT_VARIABLE} nor the record's holder"))
 }

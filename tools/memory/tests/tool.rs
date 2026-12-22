@@ -268,19 +268,60 @@ async fn a_change_to_a_fixed_memory_answers_the_brains_refusal() {
   serving.abort();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_add_takes_agent_and_room_from_the_run_the_records_place_names() {
+  let (stand, base, serving) = served().await;
+  let place = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("memory-place");
+  std::fs::create_dir_all(&place).unwrap();
+  let added = |run: Value| {
+    std::fs::write(place.join("run.json"), run.to_string()).unwrap();
+    let session = json!({
+      "holderName": "holder-a",
+      "namespaces": ["bmo"],
+      "capabilities": ["room.tools"],
+      "variables": {},
+      "labels": { "place": place },
+    });
+    let arguments = json!({ "type": "followup", "action": "Call the plumber.", "condition": "the leak returns" });
+    let before = stand.calls().len();
+    let answer = called_under(&base, "memory_add", arguments, session);
+    assert_eq!(answer["isError"], json!(false), "{answer}");
+    let calls = stand.calls().split_off(before);
+    let agent = calls.iter().find(|call| call.route == "/brains").unwrap().params["agentKey"].clone();
+    let body = calls.into_iter().find_map(|call| call.body).unwrap();
+    let subjects = body.get("subjects").cloned().unwrap_or_else(|| json!([]));
+    (agent, subjects)
+  };
+
+  let env = |room: &str| json!({ "BMO_RUN_AGENT": "agent-a", "BMO_RUN_CHAT": room });
+
+  assert_eq!(added(json!({ "env": env("7") })), ("agent-a".to_owned(), json!([{ "type": "room", "key": "7" }])));
+  assert_eq!(added(json!({ "env": env("0") })), ("agent-a".to_owned(), json!([])));
+  assert_eq!(added(json!({ "person": true, "env": env("7") })), ("holder-a".to_owned(), json!([])));
+
+  serving.abort();
+}
+
 /// The executable handed one call, as the host hands it, with the brain's address in its environment.
 fn called(base: &str, entry: &str, arguments: Value) -> Value {
+  let session = json!({
+    "holderName": "agent-a",
+    "namespaces": ["bmo"],
+    "capabilities": ["room.tools"],
+    "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_CHAT": "7" },
+  });
+
+  called_under(base, entry, arguments, session)
+}
+
+/// The executable handed one call under the session record given.
+fn called_under(base: &str, entry: &str, arguments: Value, session: Value) -> Value {
   let handed = json!({
     "protocol": 1,
     "kind": "call",
     "entry": format!("bmo/{entry}"),
     "arguments": arguments,
-    "session": {
-      "holderName": "agent-a",
-      "namespaces": ["bmo"],
-      "capabilities": ["room.tools"],
-      "variables": { "BMO_TURN_AGENT": "agent-a", "BMO_TURN_CHAT": "7" },
-    },
+    "session": session,
   });
   let mut child = Command::new(env!("CARGO_BIN_EXE_memory-tool"))
     .env_clear()

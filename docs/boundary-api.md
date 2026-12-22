@@ -658,13 +658,16 @@ host's call protocol states.
   with 401 or 403 and a token is named, the call goes once more under that token, whose answer stands; no call is
   made a third time.
 - **It finds the agent's brain** by `BMO_BRAIN_AGENT` in the record's variables, the chat agent a run works for
-  where its record names one, else the turn's agent, `BMO_TURN_AGENT`, else the record's holder: the one brain of
+  where its record names one, else the run's agent, `BMO_RUN_AGENT`, else the record's holder: the one brain of
   the kind `agent` registered for that agent key, so an org brain never stands for an agent. A run that works for
   a chat agent, a session holding `brain.lessons` and not `room.chat`, has no brain of its own: it finds the brain
   `BMO_BRAIN_AGENT` names alone, which for a job's turn is the supervisor that ordered the job, and where its
-  record names none every call is refused, saying the run works for no chat agent. The turn's room,
-  `BMO_TURN_CHAT`, is the room a write links where the call names none; a call's own `room` is a string or a
+  record names none every call is refused, saying the run works for no chat agent. The run's room,
+  `BMO_RUN_CHAT`, is the room a write links where the call names none; a call's own `room` is a string or a
   number, both read as the room's key.
+- **It reads the run's agent and room** from `env` of the `run.json` in the folder the record's `labels.place`
+  names, else from the record's variables: the latter too for a person's send, an unreadable file or a blank
+  value. Room `0` is no room. `BMO_BRAIN_AGENT` and `BMO_RUN_NAME` come from the record's variables alone.
 - **It reads the base beside the agent's brain** for `brain_list` and `brain_similar` (`docs/design.md`, 「The
   layers a reading takes」), unless the record's `BMO_BRAIN_BASE` is `off`, which the session's issuer writes
   where the delegation chain's `brain.global` resolves false for the person the session acts for. The base's
@@ -683,7 +686,7 @@ host's call protocol states.
   not answer within 1 second or answers anything but the pairs, or a partner's brain cannot be read.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
-  `brain_recall` (`POST …/recall`, the room the turn's and the session key the call's), `brain_move`
+  `brain_recall` (`POST …/recall`, the room the run's and the session key the call's), `brain_move`
   (`PATCH …/memories/{memoryId}`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
   (`GET …/memories`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
   (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
@@ -719,8 +722,8 @@ entries in the `bmo` namespace, each for a session holding the `room.tools` capa
 host's call protocol states.
 
 - **It reads and writes an agent's room memories** through the brain's own routes: it finds the brain and the
-  agent's brain by the same environment and turn variables the brain's own tool reads, and links a write to
-  the turn's room where the call names none. It presents the bearer the brain's own tool does: the agency unit's
+  agent's brain by the same environment and run variables the brain's own tool reads, and links a write to
+  the run's room where the call names none. It presents the bearer the brain's own tool does: the agency unit's
   key where the data root holds one, else the token.
 - **It holds no grant.** The session's `room.tools` capability is the whole of what each entry asks.
 - **Its entries,** each one call of a route through the brain's client, the row it names by the id or the key

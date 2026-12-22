@@ -100,7 +100,7 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
     "holderName": "worker-a",
     "namespaces": ["bmo"],
     "capabilities": ["brain.lessons"],
-    "variables": { "BMO_TURN_AGENT": "worker-a", "BMO_BRAIN_AGENT": "agent-a", "BMO_RUN_NAME": "job-1" },
+    "variables": { "BMO_RUN_AGENT": "worker-a", "BMO_BRAIN_AGENT": "agent-a", "BMO_RUN_NAME": "job-1" },
   });
   let learned = called_under(
     &served,
@@ -198,7 +198,7 @@ async fn a_run_working_for_no_chat_agent_is_refused_plainly_rather_than_handed_i
     "holderName": "worker-a",
     "namespaces": ["bmo"],
     "capabilities": ["brain.lessons"],
-    "variables": { "BMO_TURN_AGENT": "worker-a", "BMO_RUN_NAME": "job-1" },
+    "variables": { "BMO_RUN_AGENT": "worker-a", "BMO_RUN_NAME": "job-1" },
   });
   let refused = called_under(&served, "brain_list", json!({ "situation": "a suite" }), session);
   let said = refused["content"][0]["text"].as_str().unwrap_or_default();
@@ -226,7 +226,7 @@ async fn a_fold_whose_record_names_no_run_is_refused_rather_than_keyed_by_the_ag
     "holderName": "agent-a",
     "namespaces": ["bmo"],
     "capabilities": ["room.chat"],
-    "variables": { "BMO_TURN_AGENT": "agent-a" },
+    "variables": { "BMO_RUN_AGENT": "agent-a" },
   });
   let refused = called_under(&served, "brain_fold", json!({}), session);
   let said = refused["content"][0]["text"].as_str().unwrap_or_default();
@@ -258,8 +258,8 @@ async fn the_session_key_keys_the_marks_where_the_record_names_no_run() {
       "variables": variables,
     })
   };
-  let unnamed = session(json!({ "BMO_TURN_AGENT": "agent-a", "BMO_RUN_NAME": "" }));
-  let named = session(json!({ "BMO_TURN_AGENT": "agent-a", "BMO_RUN_NAME": "run-1" }));
+  let unnamed = session(json!({ "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "" }));
+  let named = session(json!({ "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "run-1" }));
   let call = |entry: &str, arguments: Value, record: &Value, key: &str| {
     let answer = called_in(&served, entry, arguments, record.clone(), &[("BMO_SESSION_KEY", key)]);
     assert_eq!(answer["isError"], json!(false), "{answer}");
@@ -306,7 +306,7 @@ fn a_call_reaching_no_token_is_refused_naming_it_and_the_data_root_it_could_not_
       "holderName": "agent-a",
       "namespaces": ["bmo"],
       "capabilities": ["room.chat"],
-      "variables": { "BMO_TURN_AGENT": "agent-a", "BMO_RUN_NAME": "run-1" },
+      "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "run-1" },
     },
   });
   let mut child = Command::new(env!("CARGO_BIN_EXE_brain-tool"))
@@ -347,7 +347,7 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
     "holderName": "agent-a",
     "namespaces": ["bmo"],
     "capabilities": ["room.chat"],
-    "variables": { "BMO_TURN_AGENT": "agent-a", "BMO_RUN_NAME": "sleep-1" },
+    "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "sleep-1" },
   });
   let person = json!([{ "type": "person", "key": "person:a" }]);
   for text in ["The member keeps bees behind the barn.", "The member keeps bees behind the old barn."] {
@@ -493,7 +493,7 @@ fn called(served: &Served, entry: &str, arguments: Value, agent: &str, chat: &st
     "holderName": agent,
     "namespaces": ["bmo"],
     "capabilities": ["room.chat"],
-    "variables": { "BMO_TURN_AGENT": agent, "BMO_TURN_CHAT": chat, "BMO_RUN_NAME": "run-1" },
+    "variables": { "BMO_RUN_AGENT": agent, "BMO_RUN_CHAT": chat, "BMO_RUN_NAME": "run-1" },
   });
 
   called_under(served, entry, arguments, session)
@@ -533,6 +533,40 @@ fn called_in(
   let out = child.wait_with_output().unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
   serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_episode_lands_in_the_brain_and_room_of_the_run_the_records_place_names() {
+  let served = Served::new().await;
+  let brain = served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+  let place = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("brain-place");
+  std::fs::create_dir_all(&place).unwrap();
+  let run = json!({ "env": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_CHAT": "7" } });
+  std::fs::write(place.join("run.json"), run.to_string()).unwrap();
+  let session = json!({
+    "holderName": "holder-a",
+    "namespaces": ["bmo"],
+    "capabilities": ["room.chat"],
+    "variables": {},
+    "labels": { "place": place },
+  });
+
+  let episode =
+    called_under(&served, "brain_episode", json!({ "text": "I moved.", "speaker": "1" }), session);
+
+  assert_eq!(episode["isError"], json!(false), "{episode}");
+  let id = episode["structuredContent"]["memoryId"].as_i64().unwrap();
+  let written = served.client.memory(brain.id, id).await.unwrap();
+  assert!(written.subjects.iter().any(|s| s.kind == "room" && s.key == "7"), "{:?}", written.subjects);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -732,7 +766,7 @@ async fn a_reading_takes_the_base_in_beside_the_agents_brain_unless_the_record_t
     "holderName": "agent-a",
     "namespaces": ["bmo"],
     "capabilities": ["room.chat"],
-    "variables": { "BMO_TURN_AGENT": "agent-a", "BMO_BRAIN_BASE": "off" },
+    "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_BRAIN_BASE": "off" },
   });
   let without = called_under(&served, "brain_list", json!({ "words": "formatter" }), off);
   assert_eq!(ids(&without, "base"), Vec::<i64>::new(), "{without}");

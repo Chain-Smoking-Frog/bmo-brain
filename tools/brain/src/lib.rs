@@ -64,7 +64,7 @@ fn works_for_another(session: &Session) -> bool {
   holds(LESSONS_CAPABILITY) && !holds(CHAT_CAPABILITY)
 }
 
-/// The agent whose brain the call writes: the chat agent the run works for, else the turn's agent, else the
+/// The agent whose brain the call writes: the chat agent the run works for, else the run's agent, else the
 /// record's holder. A run working for another agent's brain has that agent alone, never its own.
 pub fn agent_of(session: &Session) -> Result<String, String> {
   let named = |variable: &str| session.variables.get(variable).cloned().filter(|agent| !agent.is_empty());
@@ -78,7 +78,7 @@ pub fn agent_of(session: &Session) -> Result<String, String> {
   }
 
   named(BRAIN_AGENT_VARIABLE)
-    .or_else(|| named(AGENT_VARIABLE))
+    .or_else(|| session.run_variable(AGENT_VARIABLE))
     .or_else(|| Some(session.holder_name.clone()).filter(|holder| !holder.is_empty()))
     .ok_or_else(|| {
       format!(
@@ -381,7 +381,7 @@ fn subjects(arguments: &Value, name: &str) -> Vec<SubjectKey> {
     .unwrap_or_default()
 }
 
-/// The room a write links: the argument where given (empty for none), else the turn's room.
+/// The room a write links: the argument where given (empty for none), else the run's room.
 fn room_subject(arguments: &Value, session: &Session) -> Option<SubjectKey> {
   match arguments.get("room") {
     Some(Value::String(room)) if room.is_empty() => None,
