@@ -79,8 +79,6 @@ pub(crate) struct Reading {
   /// The nodes that call each row to mind, and the rows each node calls, lowest id first.
   ties: HashMap<i64, Vec<i64>>,
   tied: HashMap<i64, Vec<i64>>,
-  /// The type and key of each subject some row is about.
-  names: HashMap<i64, (String, String)>,
 }
 
 /// Which rows a search or a walk may stand on: the active ones of a searched type, none written after the
@@ -120,9 +118,8 @@ impl Reading {
     .bind(brain_id)
     .fetch_all(&mut *conn)
     .await?;
-    let links: Vec<(i64, i64, String, String)> = sqlx::query_as(
-      "SELECT ms.memory_id, ms.subject_id, s.type, s.key FROM memory_subjects ms \
-       JOIN memories m ON m.id = ms.memory_id JOIN subjects s ON s.id = ms.subject_id \
+    let links: Vec<(i64, i64)> = sqlx::query_as(
+      "SELECT ms.memory_id, ms.subject_id FROM memory_subjects ms JOIN memories m ON m.id = ms.memory_id \
        WHERE m.brain_id = $1 AND m.status IN ('active', 'pending')",
     )
     .bind(brain_id)
@@ -182,12 +179,10 @@ impl Reading {
       })
       .collect();
     let mut about: HashMap<i64, Vec<i64>> = HashMap::new();
-    let mut names = HashMap::new();
-    for (memory, subject, kind, key) in links {
+    for (memory, subject) in links {
       if let Some(row) = rows.get_mut(&memory) {
         row.subjects.push(subject);
         about.entry(subject).or_default().push(memory);
-        names.entry(subject).or_insert((kind, key));
       }
     }
     let called: Vec<(i64, i64)> = sqlx::query_as(
@@ -210,7 +205,6 @@ impl Reading {
       about,
       ties,
       tied,
-      names,
     })
   }
 
@@ -229,16 +223,9 @@ impl Reading {
     self.rows.get(&id).is_some_and(|row| offering.holds(id, row))
   }
 
-  /// The subjects of a row among those named, each with its type and key.
-  pub(crate) fn named_of(&self, id: i64, named: impl Fn(i64) -> bool) -> Vec<(i64, String, String)> {
-    let subjects = self.rows.get(&id).map_or(&[][..], |row| row.subjects.as_slice());
-    subjects
-      .iter()
-      .filter(|subject| named(**subject))
-      .filter_map(|subject| {
-        self.names.get(subject).map(|(kind, key)| (*subject, kind.clone(), key.clone()))
-      })
-      .collect()
+  /// The importance of a live row.
+  pub(crate) fn importance(&self, id: i64) -> i16 {
+    self.rows.get(&id).map_or(0, |row| row.importance)
   }
 
   /// The stems of a live row.

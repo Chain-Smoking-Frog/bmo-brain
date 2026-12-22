@@ -428,7 +428,8 @@ The brain answers a block and a list of what it chose.
   none. A person's sheet can hold hundreds of facts and a turn has room for a few; the rest of a speaker's
   facts, and their names, reach a turn only through the searched part, scored and capped as any other row
   is.
-- **The core carries what a holder left:** every live held row of the brain (「What a holder leaves」), by
+- **The core carries what a holder left:** each live held row of the brain that stands before every turn or
+  attaches by its nodes (「What a holder leaves」), by
   holder and then by the key the holder gave it, ahead of the searched part and never among its candidates,
   so a turn is told what a live holder stands for whatever it says. The budget is no exception for these
   either: a line that would carry the block past it is left out like any other.
@@ -820,7 +821,8 @@ caller gives, reads nothing in it, and lets that key alone, and nothing else, en
 - **A declaration ties its rows to nodes** where a row names `situations`, `matters` or `always`, each node
   found by the holder's words or made; a row naming none keeps the ties it has. A rewritten row keeps what the
   brain's own writers tied, and a brain made later is given the declared ties alone, never another brain's.
-- **They stand on every turn.** A recall carries every live held row in its core, ahead of the searched
+- **They stand on every turn** unless tied to nodes other than `node:always`, which attach them when matched
+  (「Recall」). A recall carries them in its core, ahead of the searched
   part and kept within the block's budget as every core line is (「Recall」). A caller that reads a brain directly
   lists what is held with the same reads that list any memory, by `held` where it wants the held rows or the
   brain's own alone: a held row is a memory, read, counted and used as one (「Memories」). The

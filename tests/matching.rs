@@ -5,8 +5,8 @@
 use std::sync::atomic::Ordering;
 
 use bmo_brain_client::{
-  BrainClient, Declaration, DeclaredMemory, Learning, NewMemory, NodeWant, Only, Recall, RecallAsk, Rules,
-  Source, SubjectKey,
+  BrainClient, Declaration, DeclaredMemory, Learning, MemoriesQuery, NewMemory, NodeLinking, NodeWant,
+  Only, Recall, RecallAsk, Relation, Rules, Source, SubjectKey,
 };
 use sqlx::PgPool;
 
@@ -138,8 +138,23 @@ async fn the_most_kinds_matched_stand_first_and_a_situation_alone_brings_only_wh
   let next = taught(client, brain, "The ladder is in the shed.", [&[], &["orchard"], &[]], &[]).await;
   let theirs = taught(client, brain, "Prefers mornings.", [asked, &[], &[]], &[c]).await;
   let unrelated = taught(client, brain, "Tag the build.", [&[], &["deploy"], &[]], &[]).await;
+  let room = subject("room", "room:a");
+  let old = NewMemory {
+    kind: "fact".to_owned(),
+    text: "The roof leaked.".to_owned(),
+    subjects: vec![room.clone()],
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let old = client.memory_add(brain, &old).await.unwrap().id;
+  sqlx::query("UPDATE memories SET created_at = created_at - 400::bigint * 86400000 WHERE id = $1")
+    .bind(old)
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
 
   let ask = RecallAsk {
+    room: Some(room),
     speakers: vec![b],
     ..turn("부탁해 칠해")
   };
@@ -222,6 +237,30 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
     .await
     .unwrap()
     .id;
+  // A rule of this room tied to a node, attached by it alone.
+  let tied = rule("Instruction a.room.", std::slice::from_ref(&room));
+  let tied = client.memory_add(brain, &tied).await.unwrap().id;
+  let asked_node = client
+    .memories(
+      brain,
+      &MemoriesQuery {
+        node: Some(true),
+        ..Default::default()
+      },
+    )
+    .await
+    .unwrap()
+    .items
+    .into_iter()
+    .find(|node| node.text == "asked request")
+    .unwrap()
+    .id;
+  let linking = NodeLinking {
+    node_id: asked_node,
+    relation: Relation::Calls,
+    standing: None,
+  };
+  client.node_link(brain, tied, &linking).await.unwrap();
   let of = |recall: &Recall| {
     let mut texts: Vec<String> = recall
       .block
@@ -239,7 +278,7 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
   };
 
   let asked = recalled(&served, brain, &here("부탁해")).await;
-  assert_eq!(of(&asked), ["a.asked.", "briefly."], "{}", asked.block);
+  assert_eq!(of(&asked), ["a.asked.", "a.room.", "briefly."], "{}", asked.block);
   assert!(!chosen(&asked).contains(&fact), "{:?}", asked.chosen);
   let done = recalled(&served, brain, &here("끝났어")).await;
   assert_eq!(of(&done), ["a.done.", "briefly."], "{}", done.block);
@@ -263,7 +302,7 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
 
   gateway.gate.down.store(true, Ordering::SeqCst);
   let unasked = client.recall(brain, &here("anything")).await.unwrap();
-  assert_eq!(of(&unasked), ["a.asked.", "a.done.", "briefly."], "{}", unasked.block);
+  assert_eq!(of(&unasked), ["a.asked.", "a.done.", "a.room.", "briefly."], "{}", unasked.block);
 }
 
 /// Every table of the store, each as one digest of its rows.
@@ -314,4 +353,29 @@ async fn an_explained_recall_names_what_the_budget_left_out_and_records_nothing(
     ..ask
   };
   assert_eq!(refused(client.recall(brain, &recording).await), (400, "bad-request".to_owned()));
+}
+
+#[tokio::test]
+async fn where_meaning_answers_a_row_the_common_words_alone_reach_is_left_out() {
+  let gateway = Gateway::new().await;
+  let strict = Rules {
+    // No cosine reaches this, so the words alone decide.
+    meaning_floor: 1.01,
+    ..rules()
+  };
+  let served = Served::embedding_by(gateway.config("stand-in"), strict).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let mut ids = Vec::new();
+  for text in ["ladder broke", "gate", "shed", "well", "barn", "hedge"] {
+    let row = NewMemory {
+      kind: "fact".to_owned(),
+      text: format!("Orchard {text}."),
+      actor_name: "writer-a".to_owned(),
+      ..Default::default()
+    };
+    ids.push(client.memory_add(brain, &row).await.unwrap().id);
+  }
+  let recall = recalled(&served, brain, &turn("orchard ladder")).await;
+  assert_eq!(chosen(&recall), [ids[0]], "{:?}", recall.chosen);
 }

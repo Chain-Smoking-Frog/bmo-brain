@@ -217,7 +217,10 @@ impl Store {
     .fetch_all(&mut *conn)
     .await?;
     let mut members = self.members(conn, rows).await?;
-    members.retain(|memory| !matched.standing(memory) && now(memory));
+    members.retain(|memory| {
+      !step && matched.always_tied(memory) && matched.attaches(memory)
+        || !matched.standing(memory) && now(memory)
+    });
     found.append(&mut members);
     Ok(found)
   }
@@ -312,6 +315,10 @@ impl Store {
     if let Some(reader) = reader {
       brain_of(&mut tx, reader).await?;
     }
+    if purpose != Purpose::Probe && self.vectors.configured() && self.has_nodes(&mut tx, brain_id).await? {
+      let (store, words) = (self.clone(), ask.words.clone());
+      embedding.pieces.spawn(async move { store.piece_vectors(&words).await });
+    }
     let situation = Situation::read(&mut tx, brain_id, ask).await?;
     // An explained recall writes nothing, the index of new rows' words included.
     if !explain {
@@ -319,10 +326,6 @@ impl Store {
     }
     let reading = Reading::of(&mut tx, &self.reading, brain_id).await?;
     let nodes = self.read_nodes(&mut tx, brain_id).await?;
-    if purpose != Purpose::Probe && !nodes.is_empty() && self.vectors.configured() {
-      let (store, words) = (self.clone(), ask.words.clone());
-      embedding.pieces.spawn(async move { store.piece_vectors(&words).await });
-    }
 
     // What a shared reading may stand on, its room read off the ask: this brain may hold no subject for it.
     let allowed = match reader {
@@ -565,7 +568,7 @@ impl Store {
     // The instructions given ahead of the search are never among its candidates; one owed to a named subject
     // stays owed, under no budget.
     let mut core = self.instructions(&mut tx, turn, &matched).await?;
-    core.retain(|memory| !owed.iter().any(|owed| owed.id == memory.id));
+    core.retain(|memory| memory.held_by.is_some() || !owed.iter().any(|owed| owed.id == memory.id));
     let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
     if purpose == Purpose::Step || purpose == Purpose::Probe {
       // A step prints no row that stood at its turn's opening, nor searches one.
@@ -606,24 +609,25 @@ impl Store {
         standing = self.reached(&mut tx, reading, offering, &cues, asked, &core_ids).await?;
       }
     }
-    // The rows the matched nodes lead to, and those across the matters they and the named subjects' rows hold.
+    // The rows the matched nodes lead to, and those across the matters they hold.
     if matched.grouped() {
       let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
-      let tied = matched.tied(reading, offering);
-      let mut new: Vec<i64> =
+      let tied = matched.tied(reading, offering, CANDIDATES_MOST);
+      let new: Vec<i64> =
         tied.iter().copied().filter(|id| !held.contains(id) && !core_ids.contains(id)).collect();
-      new.truncate(CANDIDATES_MOST * 2);
-      // A row about someone or something else is not brought by its situation alone.
-      let mut from: Vec<i64> = tied.iter().copied().filter(|id| held.contains(id)).collect();
+      // A row about someone or something else is not brought by its situation alone, nor crossed from.
+      let mut from = Vec::new();
+      for weighed in &standing {
+        if tied.contains(&weighed.memory.id) && matched.kinds(weighed, weighed.said) > 0 {
+          from.push(weighed.memory.id);
+        }
+      }
       for memory in self.members_of(&mut tx, &new).await? {
         let weighed = self.weigh(memory, reading, &cues, asked);
         if matched.kinds(&weighed, weighed.said) > 0 {
           from.push(weighed.memory.id);
           standing.push(weighed);
         }
-      }
-      for subject in &situation.others {
-        from.extend(reading.rows_about(*subject, offering, CANDIDATES_MOST).unwrap_or_default());
       }
       let mut crossed = matched.cross(reading, offering, &from, self.rules.node_hops, CANDIDATES_MOST);
       let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
@@ -686,7 +690,7 @@ impl Store {
     if given.matched.grouped() {
       weighed.kinds = given.matched.kinds(weighed, weighed.said);
       weighed.hops = match given.matched.hops(weighed.memory.id) {
-        _ if weighed.kinds > 0 => 0,
+        _ if weighed.kinds > 0 && given.matched.called(&weighed.memory) => 0,
         Some(hops) => hops,
         None => UNTIED,
       };

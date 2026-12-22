@@ -73,12 +73,6 @@ pub(super) struct Nodes {
   by_id: BTreeMap<i64, Node>,
 }
 
-impl Nodes {
-  pub(super) fn is_empty(&self) -> bool {
-    self.by_id.is_empty()
-  }
-}
-
 /// A turn held to a brain's nodes.
 #[derive(Default)]
 pub(super) struct Matched {
@@ -132,7 +126,7 @@ impl Matched {
   /// Whether a row stands before every turn whatever it says: an instruction of before nodes, or one tied to
   /// the node of every turn.
   pub(super) fn standing(&self, memory: &Memory) -> bool {
-    self.unmigrated(memory) || self.calls(memory).any(|node| self.always(node))
+    self.unmigrated(memory) || self.always_tied(memory)
   }
 
   /// Whether an instruction bound to rooms is bound to the turn's.
@@ -141,14 +135,17 @@ impl Matched {
     rooms.peek().is_none() || rooms.any(|subject| self.people.contains(&subject.id))
   }
 
-  /// Whether an instruction attaches to this turn: always where it stands before every turn, else where a node
-  /// it is tied to is matched at the lower score or could not be measured, a row about a person, a room or a
-  /// matter not by its situation alone.
+  /// Whether an instruction attaches to this turn: always as before nodes, else in its rooms alone where it
+  /// stands before every turn or a node it is tied to is matched at the lower score or could not be measured; one
+  /// about a person, a room or a matter only where one of those is the turn's as well.
   pub(super) fn attaches(&self, memory: &Memory) -> bool {
+    if self.unmigrated(memory) {
+      return true;
+    }
     if !self.in_room(memory) {
       return false;
     }
-    if self.standing(memory) {
+    if self.always_tied(memory) {
       return true;
     }
     let may = |node: i64| {
@@ -159,16 +156,26 @@ impl Matched {
         .flatten()
         .is_none_or(|score| score >= self.instruction_at)
     };
-    let about = memory
+    let about: Vec<i64> = memory
       .subjects
       .iter()
       .filter(|subject| matches!(subject.kind.as_str(), "person" | "room"))
-      .collect::<Vec<_>>();
+      .map(|subject| subject.id)
+      .collect();
     let matters: Vec<i64> = self.calls(memory).filter(|node| self.matter(*node)).collect();
     let restricted = !about.is_empty() || !matters.is_empty();
-    let theirs = about.iter().any(|subject| self.people.contains(&subject.id))
-      || matters.iter().any(|node| may(*node));
-    if restricted { theirs } else { self.calls(memory).any(may) }
+    let theirs = about.iter().any(|id| self.people.contains(id)) || matters.iter().any(|node| may(*node));
+    self.calls(memory).any(may) && (!restricted || theirs)
+  }
+
+  /// Whether a row is tied to the node of every turn.
+  pub(super) fn always_tied(&self, memory: &Memory) -> bool {
+    self.calls(memory).any(|node| self.always(node))
+  }
+
+  /// Whether a node calls a row to mind at the score that matches it.
+  pub(super) fn called(&self, memory: &Memory) -> bool {
+    self.calls(memory).any(|node| self.hit(node))
   }
 
   /// Whether a node a row is tied to was measured at the score an instruction attaches by.
@@ -188,9 +195,8 @@ impl Matched {
     self
       .nodes
       .by_id
-      .iter()
-      .filter(|(_, node)| !node.always)
-      .map(|(id, _)| *id)
+      .keys()
+      .copied()
       .filter(|id| self.scores.get(id).copied().flatten().is_none_or(|score| score >= self.instruction_at))
       .collect()
   }
@@ -222,11 +228,12 @@ impl Matched {
     let restricted = !about.is_empty() || !matters.is_empty();
     let situation = (!restricted || person || matter)
       && (self.calls(memory).any(|node| !self.matter(node) && self.hit(node)) || unmigrated && said);
-    u8::from(situation) + u8::from(person) + u8::from(matter)
+    u8::from(situation) + u8::from(person && (situation || matter)) + u8::from(matter)
   }
 
-  /// The rows tied to a matched node, or to a node an ending of theirs matched.
-  pub(super) fn tied(&self, reading: &Reading, offering: Offering<'_>) -> Vec<i64> {
+  /// The rows a matched node calls to mind, at most `most`: those matching more kinds first, then the more
+  /// important and the newer.
+  pub(super) fn tied(&self, reading: &Reading, offering: Offering<'_>, most: usize) -> Vec<i64> {
     let rows: BTreeSet<i64> = self
       .nodes
       .by_id
@@ -236,7 +243,21 @@ impl Matched {
       .copied()
       .filter(|id| reading.offered(*id, offering))
       .collect();
-    rows.into_iter().collect()
+    let mut ranked: Vec<(u8, i16, i64)> = rows
+      .into_iter()
+      .map(|id| {
+        let hit = |matter: bool| {
+          reading.ties_of(id).iter().any(|node| self.hit(*node) && self.matter(*node) == matter)
+        };
+        let subjects = reading.subjects_of(id, usize::MAX).unwrap_or_default();
+        let person = subjects.iter().any(|subject| self.people.contains(subject));
+        let matter = hit(true) || subjects.iter().any(|subject| self.others.contains(subject));
+        let kinds = u8::from(hit(false)) + u8::from(person) + u8::from(matter);
+        (kinds, reading.importance(id), id)
+      })
+      .collect();
+    ranked.sort_unstable_by(|a, b| b.cmp(a));
+    ranked.into_iter().take(most).map(|(.., id)| id).collect()
   }
 
   /// The rows a step or more from these across the matters they share, breadth first and at most `most`.
@@ -257,7 +278,8 @@ impl Matched {
         continue;
       }
       for node in reading.ties_of(row).iter().copied() {
-        if !self.matter(node) || !crossed.insert(node) {
+        // A matter very many rows share says too little to cross.
+        if !self.matter(node) || !crossed.insert(node) || reading.tied_to(node).len() > FAN_MOST {
           continue;
         }
         let next = reading
@@ -265,7 +287,6 @@ impl Matched {
           .iter()
           .copied()
           .filter(|id| !seen.contains(id) && reading.offered(*id, offering))
-          .take(FAN_MOST)
           .collect::<Vec<_>>();
         for id in next {
           if found.len() >= most {
@@ -294,8 +315,8 @@ impl Matched {
     })
   }
 
-  /// How a row came to the turn: the matched nodes and named subjects it is tied to, or the matters crossed to
-  /// it and what the first row was tied to.
+  /// How a row came to the turn: the matched nodes the first row of its path is tied to, the named subjects the
+  /// row is about and the matters crossed to it.
   pub(super) fn trail(&self, memory: &Memory, reading: &Reading) -> Trail {
     let mut crossed = Vec::new();
     let mut at = memory.id;
@@ -310,13 +331,14 @@ impl Matched {
       .filter_map(|node| self.node_ref(*node))
       .collect();
     through.extend(
-      reading
-        .named_of(at, |id| self.people.contains(&id) || self.others.contains(&id))
-        .into_iter()
-        .map(|(id, kind, key)| NodeRef {
-          id,
-          kind,
-          text: key,
+      memory
+        .subjects
+        .iter()
+        .filter(|subject| self.people.contains(&subject.id) || self.others.contains(&subject.id))
+        .map(|subject| NodeRef {
+          id: subject.id,
+          kind: subject.kind.clone(),
+          text: subject.key.clone(),
         }),
     );
     let tied = !through.is_empty() || !crossed.is_empty();
@@ -394,6 +416,18 @@ impl Store {
         });
     }
     Ok(Nodes { by_id })
+  }
+
+  /// Whether a brain holds a live node.
+  pub(super) async fn has_nodes(&self, conn: &mut PgConnection, brain_id: i64) -> Held<bool> {
+    Ok(
+      sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM memories WHERE brain_id = $1 AND node AND status = 'active')",
+      )
+      .bind(brain_id)
+      .fetch_one(&mut *conn)
+      .await?,
+    )
   }
 
   /// The pieces of a turn's words embedded with no instruction, apart from the words whole and uncounted; none

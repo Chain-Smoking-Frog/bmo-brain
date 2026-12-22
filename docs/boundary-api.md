@@ -421,8 +421,9 @@ null where it was not reranked), `must` (owed to a named subject), `marked` and 
 `explain`, `explain`: `chosen` and `leftOut` (what the budget left out), each `memoryId`, `hops` (null where no
 node or named subject leads to it) and `through`, nodes and subjects by `id`, `type`, `text`.
 
-- **The core** is the room's active `situation` memories, the head of the sheet of everyone who spoke and the
-  brain's live held rows (`heldBy` set): the first facts `GET /subjects/{subjectId}/sheet` renders for each
+- **The core** is the room's active `situation` memories and the brain's live held rows (`heldBy` set), those
+  tied to nodes where they attach, the instructions a matched node attaches, and the head of the sheet of
+  everyone who spoke: the first facts `GET /subjects/{subjectId}/sheet` renders for each
   speaker with the turn's room as `roomId`, in its order, at most the rules' `core_fact_cap` of them per
   speaker, each a line of the block, and every held row by its holder's key and then its own, ahead of them.
   The room's `rule` memories stand in the searched part (below); a speaker's other facts and names are rows
