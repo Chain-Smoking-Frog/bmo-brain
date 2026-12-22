@@ -52,7 +52,8 @@ its situation alone.
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
   `fixed`, and on your own rows `nodes`), `more`, `base` and `shared`. It also takes `node`, `nodeId`, `order`
   (`id`, `validFrom`, `importance`, `useCount`, `lastConfirmedAt`; `-` first for descending) and `after` (the
-  last `id` of the page before); with any of `node`, `nodeId` or `after` it answers your own brain alone.
+  last `id` of the page before); with any of `node`, `nodeId` or `after` it answers your own brain alone, and with `node` or `nodeId` and no
+  `status` only the live rows.
 - `bmo/brain_recall` takes `words`, `subjects`, `concepts`, `step`, `only` (`instructions` or `memories`) and
   `explain`, and recalls what a situation calls up in this turn's room for this session, the run or else the
   session key. With `step` true it answers only the memories the session was not handed yet; without, the whole
@@ -149,7 +150,7 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
   nowhere.
 - A promise to act once something happens needs something that wakes you: an item event, the end of a
   `bmo use … --async` call (`bmo/wait` for a time or a check), or a memory carrying the event. Write it with
-  both conditions and close it once it ends.
+  its `situations` and `ends` and close it once it ends.
 
 ## Lessons
 
@@ -173,6 +174,9 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
 3. `bmo use bmo/brain_consolidated --json '{"episode_ids": [<id>, <id>]}'` (required, one or more) answers
    `recordedCount`.
 
+A fold or hand-off also calls `bmo use bmo/brain_fold --json '{}'` (no arguments): it clears the brain's marks
+for this session and answers `clearedCount`.
+
 ## Checking what still holds
 
 A promise, a follow-up or a state stands until someone closes it. Walk them oldest-checked first:
@@ -180,9 +184,6 @@ A promise, a follow-up or a state stands until someone closes it. Walk them olde
 every page you will judge before you confirm any, since confirming moves a row to the end of the walk. Close what
 has ended with `bmo/brain_move`, naming what shows it; record what still holds with `bmo/brain_confirm`
 (`memory_ids`; it answers `recordedCount`); leave what you cannot check.
-
-A fold or hand-off also calls `bmo use bmo/brain_fold --json '{}'` (no arguments): it clears the brain's marks
-for this session and answers `clearedCount`.
 
 ## Duplicates and merges
 

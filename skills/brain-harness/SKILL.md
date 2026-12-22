@@ -39,7 +39,7 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   `block`; a row marked as handed to this session already is one you have seen in it.
 - **Write with `brain_memory_write`:** `type`, `text`, the `subjects` it is about (each `type` and `key`,
   made when missing), `importance` 1 to 10, and your `actorName`. Give a `key` to a memory you may rewrite.
-  Types in use: `fact`, `rumor` (only heard), `situation` (a rule for a situation), `episode` (what happened),
+  Types in use: `fact`, `rumor` (only heard), `rule` (what to do in a situation), `episode` (what happened),
   `name`, `promise`, `check` (a thing to verify each time), `followup`, `state`, `tip` (a lesson: when this
   happens, do that), `reflection`, or your own word; `brain_types` lists the ones in use, so one meaning keeps
   one spelling.

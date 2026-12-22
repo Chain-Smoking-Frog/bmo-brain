@@ -256,7 +256,8 @@ async function teach(): Promise<void> {
       for (const one of newNodes) {
         const typed = one.typed.value.trim();
 
-        if (typed === "") continue;
+        // After the near ones were shown, linking one of them stands in place of the words typed.
+        if (typed === "" || (near.value && picked(one.kind, "calls").length > 0)) continue;
 
         const name = await one.words.ready();
 

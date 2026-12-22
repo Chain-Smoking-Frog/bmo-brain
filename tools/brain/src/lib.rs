@@ -641,7 +641,12 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         after: integer(arguments, "after"),
         record: checking.then_some(false),
         kind: string(arguments, "type"),
-        status: string(arguments, "status").filter(|s| MemoryStatus::named(s).is_some()),
+        // Nodes and the rows of one are read to be named again, so only the live ones unless asked.
+        status: string(arguments, "status").filter(|s| MemoryStatus::named(s).is_some()).or_else(|| {
+          let by_node =
+            arguments.get("node") == Some(&json!(true)) || integer(arguments, "nodeId").is_some();
+          by_node.then(|| "active,pending".to_owned())
+        }),
         key: string(arguments, "key"),
         q: string(arguments, "words"),
         situation: string(arguments, "situation"),

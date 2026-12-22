@@ -9,7 +9,7 @@
   "properties": {
     "type": {
       "type": "string",
-      "description": "fact, rumor, situation, name, tip, promise, check, followup, state, reflection, or your own word; never sheet, since a person's sheet is rendered from their facts."
+      "description": "fact, rumor, rule, name, tip, promise, check, followup, state, reflection, or your own word; never sheet, since a person's sheet is rendered from their facts."
     },
     "text": {
       "type": "string",

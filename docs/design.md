@@ -263,11 +263,9 @@ the brain's tools. It writes in two moments.
 - **A fact is one row.** What the agent learns about a person is written one thing to a row, each through
   the write judgement: in English, dated by its `validFrom` (the moment it began holding: the moment of the
   message it was read in, or the date the speaker names), linked to the person, and linked to a room only
-  where it holds in that room alone. Where the writer knows when the memory is needed and what ends it, it says
-  so in the same call, as the situations `recallCondition` and `releaseCondition` (「Recall」); both may stand
-  empty, and what a memory knows is unchanged by them. The same call ties it to the situations and matters that
-  bring it to mind and the situations that end it (「Nodes」), its concepts being matters; a strengthening keeps
-  the ties of each kind it names none of. Nothing gathers a person's facts into a row of
+  where it holds in that room alone. Where the writer knows when the memory is needed and what ends it, the
+  same call ties it to the situations and matters that bring it to mind and the situations that end it
+  (「Nodes」), its concepts being matters; a strengthening keeps the ties of each kind it names none of. Nothing gathers a person's facts into a row of
   its own; their sheet is rendered from these rows (「A person is a subject」).
 - **A learning is tried as it is written.** It may name its session, for which the row written is marked as
   handed out, and a `probe`, the words a later turn needing the row is expected to say. The brain recalls by

@@ -344,6 +344,8 @@ const relationItems = computed(() => (["calls", "ends"] as const).map((value) =>
 const nodeItems = computed(() =>
   standingNodes.value
     .filter((node) => relation.value === "calls" || (node.type === "situation" && node.key !== "node:always"))
+    // A node tied so already takes no second tie.
+    .filter((node) => !nodeLinks.value.some((link) => link.id === node.id && link.relation === relation.value))
     .map((node) => ({ value: String(node.id), label: `${node.text} · ${t(`brain.node.type.${node.type}`)}` }))
 );
 

@@ -160,7 +160,7 @@ const mergeGuard = useCloseGuard(merging, () => target.value !== "", t);
 const editable = computed(() => open.value !== null && !props.readOnly && open.value.key !== "node:always" && !open.value.fixed && !open.value.heldBy);
 const others = computed(() =>
   (all.value ?? [])
-    .filter((node) => node.id !== props.nodeId && node.type === open.value?.type && node.key !== "node:always")
+    .filter((node) => node.id !== props.nodeId && node.type === open.value?.type && node.key !== "node:always" && !node.fixed && !node.heldBy)
     .map((node) => ({ value: String(node.id), label: reader.shown(node.text) }))
 );
 
