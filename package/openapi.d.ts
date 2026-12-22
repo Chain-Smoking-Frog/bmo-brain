@@ -334,6 +334,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/memories/{memoryId}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tie a memory to a node. */
+        post: operations["linkNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brains/{brainId}/memories/{memoryId}/nodes/{nodeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Untie a memory from a node. */
+        delete: operations["unlinkNode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/memories/{memoryId}/restorations": {
         parameters: {
             query?: never;
@@ -397,6 +431,42 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brains/{brainId}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a node, a situation or a matter; refused where one says its words already. */
+        post: operations["createNode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brains/{brainId}/nodes/{nodeId}/phrasings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways a node is said. */
+        get: operations["listPhrasings"];
+        put?: never;
+        /** Add a way a node is said, and answer them all. */
+        post: operations["addPhrasing"];
+        /** Take a way of saying a node off it, and answer those left. */
+        delete: operations["removePhrasing"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1014,6 +1084,8 @@ export interface components {
         DeclaredMemory: {
             /** @description Who wrote it; the holder's key where none is given. */
             actorName?: string | null;
+            /** @description True where it is to stand before every turn. */
+            always?: boolean | null;
             /**
              * Format: int64
              * @description 1 to 10; 5 where none is given.
@@ -1025,8 +1097,15 @@ export interface components {
             labels: {
                 [key: string]: string;
             };
+            /** @description The matters that bring it to mind, each in a node's words. */
+            matters?: string[] | null;
             recallCondition?: string | null;
             releaseCondition?: string | null;
+            /**
+             * @description The situations that bring it to mind, each in a node's words. A row giving none of `situations`,
+             *     `matters` and `always` keeps the ties it has.
+             */
+            situations?: string[] | null;
             /**
              * @description The subjects it is about, by type and key, each made where it does not stand yet.
              * @default []
@@ -1291,7 +1370,7 @@ export interface components {
         Learning: {
             actorName: string;
             /**
-             * @description What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none
+             * @description What it is about, a phrase each, tied to the matter node of that phrase; a strengthening that names none
              *     keeps those its row carried.
              * @default []
              */
@@ -1301,6 +1380,8 @@ export interface components {
              * @default []
              */
             confirms: number[];
+            /** @description The situations whose coming about ends it. */
+            ends?: components["schemas"]["NodeWant"][];
             /**
              * @description Whether the row written, a strengthening's new version too, may not be overwritten; false where none is
              *     given. In an org brain a head alone fixes a row.
@@ -1327,6 +1408,8 @@ export interface components {
             layerId?: number | null;
             /** @description In an org brain, whether no lower unit overrides its topic; false where none is given. */
             locked?: boolean | null;
+            /** @description The matters that bring it to mind, beside those `concepts` names. */
+            matters?: components["schemas"]["NodeWant"][];
             /** @description The words a later turn needing the row written is expected to say, asked of the brain at once. */
             probe?: string | null;
             /** @description The situation in which it is needed, in words. */
@@ -1345,6 +1428,8 @@ export interface components {
              *     where none is given.
              */
             shared?: boolean | null;
+            /** @description The situations that bring it to mind. */
+            situations?: components["schemas"]["NodeWant"][];
             source: components["schemas"]["Source"];
             /** @description Who writes into an org brain; `member` where none is given. */
             standing?: components["schemas"]["Standing"] | null;
@@ -1421,6 +1506,16 @@ export interface components {
              * @default false
              */
             locked: boolean;
+            /**
+             * @description Whether the row is a node memories are tied to, a situation or a matter.
+             * @default false
+             */
+            node: boolean;
+            /**
+             * @description The nodes the memory is tied to.
+             * @default []
+             */
+            nodes: components["schemas"]["NodeLink"][];
             /**
              * Format: int64
              * @description Where it stands within its layer.
@@ -1693,12 +1788,59 @@ export interface components {
              */
             validFrom?: number | null;
         };
+        /** @description A node to add. */
+        NewNode: {
+            actorName: string;
+            /** @default [] */
+            phrasings: string[];
+            /** @description Who writes into an org brain; `member` where none is given. */
+            standing?: components["schemas"]["Standing"] | null;
+            text: string;
+            /** @description `situation` or `matter`. */
+            type: string;
+        };
         /** @description A subject to add. */
         NewSubject: {
             /** @default  */
             description: string;
             key: string;
             type: string;
+        };
+        /** @description A node a memory is tied to, as the memory lists it. */
+        NodeLink: {
+            /** Format: int64 */
+            id: number;
+            relation: components["schemas"]["Relation"];
+            text: string;
+            type: string;
+        };
+        /** @description A memory to tie to a node. */
+        NodeLinking: {
+            /** Format: int64 */
+            nodeId: number;
+            relation: components["schemas"]["Relation"];
+            /** @description Who writes into an org brain; `member` where none is given. */
+            standing?: components["schemas"]["Standing"] | null;
+        };
+        /** @description A node as it is offered to a writer. */
+        NodeRef: {
+            /** Format: int64 */
+            id: number;
+            text: string;
+            type: string;
+        };
+        /** @description A node a learning ties its memory to: one that stands, by `id`, or one by its words. */
+        NodeWant: {
+            /** Format: int64 */
+            id?: number | null;
+            /**
+             * @description True where the writer has seen the similar nodes and this one is another.
+             * @default false
+             */
+            new: boolean;
+            /** @description Short ways the node is said, in the languages it is spoken of in. */
+            phrasings?: string[];
+            text?: string | null;
         };
         /** @description One topic as it stands for a member: the memories of the one unit whose word on it holds. */
         OrgTopic: {
@@ -1722,6 +1864,12 @@ export interface components {
         /** @description What a join of a person's keys changed. */
         PersonJoined: {
             joined: components["schemas"]["JoinedRows"];
+        };
+        /** @description One way a node is said. */
+        Phrasing: {
+            /** @description Who writes into an org brain; `member` where none is given. */
+            standing?: components["schemas"]["Standing"] | null;
+            text: string;
         };
         /** @description Whether a probe's words bring up the row a learning wrote. */
         Probed: {
@@ -1889,6 +2037,8 @@ export interface components {
             /** Format: int64 */
             recordedCount: number;
         };
+        /** @description How a memory is tied to a node. */
+        Relation: "calls" | "ends";
         /** @description What a removal would take now, nothing changed. */
         RemovalCounts: {
             counts: components["schemas"]["BrainsHeld"];
@@ -2059,6 +2209,13 @@ export interface components {
              * @default 0.7
              */
             mmr_lambda: number;
+            /**
+             * Format: double
+             * @description The cosine at which a node's words and another's are near enough to be asked about before a second node is
+             *     made.
+             * @default 0.8
+             */
+            node_similarity: number;
             /**
              * Format: double
              * @description The residual per link below which recall's walk leaves a node unexpanded, above 0.
@@ -2234,6 +2391,12 @@ export interface components {
         };
         /** @description The section of a console's sidebar a bundle's entry stands in, as bmo-ui's console bundle contract names it. */
         SidebarSection: "administration" | "application";
+        /** @description The likes of a candidate memory, and the nodes near it that it may be tied to. */
+        Similar: {
+            memories: components["schemas"]["Memory"][];
+            /** @default [] */
+            nodes: components["schemas"]["NodeRef"][];
+        };
         /** @description A candidate memory, whose likes the write judgement reads. */
         SimilarAsk: {
             /**
@@ -2419,6 +2582,16 @@ export interface components {
              */
             need: number;
             /**
+             * @description Whether the row is a node memories are tied to, a situation or a matter.
+             * @default false
+             */
+            node: boolean;
+            /**
+             * @description The nodes the memory is tied to.
+             * @default []
+             */
+            nodes: components["schemas"]["NodeLink"][];
+            /**
              * Format: int64
              * @description Where it stands within its layer.
              */
@@ -2488,6 +2661,8 @@ export interface components {
             code: string;
             /** @description What went wrong. */
             error: string;
+            /** @description The nodes a `similar-node` refusal found. */
+            nodes?: components["schemas"]["NodeRef"][];
         };
         /** @description What a withdrawal would close now, nothing changed. */
         WithdrawalCounts: {
@@ -2555,6 +2730,15 @@ export interface components {
         };
         /** @description `not-found`: nothing stands at the key the path names */
         NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["WireError"];
+            };
+        };
+        /** @description `similar-node`: a node near the one a learning would make stands already */
+        SimilarNode: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3183,6 +3367,10 @@ export interface operations {
                 layerId?: number | null;
                 limit?: number | null;
                 lineageId?: number | null;
+                /** @description True for the nodes alone; where not given, the nodes are left out. */
+                node?: boolean | null;
+                /** @description The rows tied to this node. */
+                nodeId?: number | null;
                 /**
                  * @description The field the list is ordered by: `id`, `position`, `validFrom`, `importance` or `useCount`, descending
                  *     with a leading `-`; `id` where none is given.
@@ -3380,6 +3568,70 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    linkNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                memoryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeLinking"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    unlinkNode: {
+        parameters: {
+            query: {
+                relation: components["schemas"]["Relation"];
+                standing?: components["schemas"]["Standing"] | null;
+            };
+            header?: never;
+            path: {
+                brainId: number;
+                memoryId: number;
+                nodeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     restoreMemory: {
         parameters: {
             query?: never;
@@ -3505,6 +3757,127 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    createNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewNode"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listPhrasings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                nodeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addPhrasing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                nodeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Phrasing"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removePhrasing: {
+        parameters: {
+            query: {
+                standing?: components["schemas"]["Standing"] | null;
+                text: string;
+            };
+            header?: never;
+            path: {
+                brainId: number;
+                nodeId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     renderPersona: {
         parameters: {
             query?: {
@@ -3585,6 +3958,10 @@ export interface operations {
                 layerId?: number | null;
                 limit?: number | null;
                 lineageId?: number | null;
+                /** @description True for the nodes alone; where not given, the nodes are left out. */
+                node?: boolean | null;
+                /** @description The rows tied to this node. */
+                nodeId?: number | null;
                 /**
                  * @description The field the list is ordered by: `id`, `position`, `validFrom`, `importance` or `useCount`, descending
                  *     with a leading `-`; `id` where none is given.
@@ -3715,7 +4092,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Memory"][];
+                    "application/json": components["schemas"]["Similar"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -3910,6 +4287,10 @@ export interface operations {
                 label?: string | null;
                 layerId?: number | null;
                 lineageId?: number | null;
+                /** @description True for the nodes alone; where not given, the nodes are left out. */
+                node?: boolean | null;
+                /** @description The rows tied to this node. */
+                nodeId?: number | null;
                 /** @description Words the text holds, in any case. */
                 q?: string | null;
                 /** @description Words the recall condition holds, in any case: the rows a situation calls for. */
