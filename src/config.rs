@@ -65,19 +65,20 @@ impl Config {
     // A setting that says nothing of `keyed`, as one written before the setting was, takes the key where its key
     // file is the platform gateway's own under the data root.
     let platform = config.data_root.as_deref().map(|root| root.join(PLATFORM_GATEWAY_KEY));
-    let takes_key =
-      |said: Option<bool>, key_file: &Path| said.unwrap_or_else(|| platform.as_deref() == Some(key_file));
+    let unit_key = |said: Option<bool>, key_file: &Path| {
+      key.clone().filter(|_| said.unwrap_or_else(|| platform.as_deref() == Some(key_file)))
+    };
 
     if let Some(embedding) = &mut config.embedding {
-      embedding.unit_key = key.clone().filter(|_| takes_key(embedding.keyed, &embedding.key_file));
+      embedding.unit_key = unit_key(embedding.keyed, &embedding.key_file);
     }
 
     if let Some(reranker) = &mut config.reranker {
-      reranker.unit_key = key.clone().filter(|_| takes_key(reranker.keyed, &reranker.key_file));
+      reranker.unit_key = unit_key(reranker.keyed, &reranker.key_file);
     }
 
     if let Some(classifier) = &mut config.classifier {
-      classifier.unit_key = key.filter(|_| takes_key(classifier.keyed, &classifier.key_file));
+      classifier.unit_key = unit_key(classifier.keyed, &classifier.key_file);
     }
 
     // Recall's walk ends only where each push keeps some of its mass and no residual is too small to stop at.
@@ -115,23 +116,4 @@ impl Config {
     };
     format!("http://{host}:{port}")
   }
-}
-
-/// The model gateway asked under the brain's `unit_key` where it holds one, and under the key file's `old` key where
-/// there is none or the gateway answers 401 or 403 to it.
-pub(crate) async fn under_keys<S>(
-  unit_key: Option<&str>,
-  old: &str,
-  send: impl Fn(&str) -> S,
-) -> reqwest::Result<reqwest::Response>
-where
-  S: Future<Output = reqwest::Result<reqwest::Response>>,
-{
-  let answer = send(unit_key.unwrap_or(old)).await?;
-
-  if unit_key.is_some() && matches!(answer.status().as_u16(), 401 | 403) {
-    return send(old).await;
-  }
-
-  Ok(answer)
 }

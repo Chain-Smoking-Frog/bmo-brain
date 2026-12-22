@@ -15,6 +15,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use super::{Held, Store, now};
+use crate::gateway;
 
 /// How long the embedder waits before it asks the gateway again after an answer that gave no vectors, where the
 /// configuration names no `retry_pause_ms`.
@@ -27,9 +28,6 @@ const UNKNOWN_MODEL_PAUSE: Duration = Duration::from_secs(60);
 /// The most the embedder's pause for a model the gateway does not know grows to, where the configuration names
 /// no `unknown_model_pause_most_ms`.
 const UNKNOWN_MODEL_PAUSE_MOST: Duration = Duration::from_secs(3600);
-
-/// The header telling the gateway how many seconds an ask is waited for.
-pub(crate) const PATIENCE_HEADER: &str = "x-litellm-timeout";
 
 /// The text the gateway is asked to embed before a refused text is recorded as the model's to refuse.
 const PROBE: &str = "ok";
@@ -278,33 +276,22 @@ impl Vectors {
     let (Some(config), Some(http)) = (&self.config, &self.http) else {
       return Err(GatewayFault::Down("no embedding model is named".to_owned()));
     };
-    let key = std::fs::read_to_string(&config.key_file)
-      .map_err(|why| GatewayFault::Down(format!("{}: {why}", config.key_file.display())))?;
-    let address = format!("{}/v1/embeddings", config.address.trim_end_matches('/'));
+    let address = gateway::address(&config.address, "/v1/embeddings");
     let ask = EmbeddingAsk {
       model: &config.model,
       input: texts,
     };
-    let asking = |bearer: &str| {
-      let mut asked = http.post(&address).bearer_auth(bearer);
-      if let Some(patience) = patience {
-        asked = asked.header(PATIENCE_HEADER, patience.as_secs_f64().to_string());
-      }
-      asked.json(&ask).send()
-    };
-    let answer = crate::config::under_keys(config.unit_key.as_deref(), key.trim(), asking)
-      .await
-      .map_err(|why| GatewayFault::Down(format!("{address}: {why}")))?;
+    let answer =
+      gateway::post(http, &address, config.unit_key.as_deref(), &config.key_file, patience, &ask)
+        .await
+        .map_err(GatewayFault::Down)?;
     let status = answer.status();
     if !status.is_success() {
       // The answer's own words say which refusal this is: one naming a model the gateway does not hold is no
       // refusal of the text, and cutting the text is not the answer to it.
-      let said = gateway_sentence(&answer.text().await.unwrap_or_default());
+      let said = gateway::sentence(&answer.text().await.unwrap_or_default());
       let unknown = status.as_u16() == 400 && said.as_deref().is_some_and(says_the_model_is_unknown);
-      let why = match said {
-        Some(said) => format!("{address} answered {status}: {said}"),
-        None => format!("{address} answered {status}"),
-      };
+      let why = gateway::refusal(&address, status, said.as_deref());
       if unknown {
         if self.note_the_model_unknown(&why) {
           eprintln!(
@@ -422,22 +409,6 @@ impl std::fmt::Display for EmbedFailure {
   }
 }
 
-/// How many characters of the gateway's own answer are kept as the reason it gave.
-const SAID_MOST: usize = 400;
-
-/// The gateway's own sentence of an answer: its `error.message` where it answers in the shape it serves errors
-/// in, that sentence where its `error` is one outright, else its answer entire, and none where it said nothing.
-pub(super) fn gateway_sentence(body: &str) -> Option<String> {
-  let read: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-  let said = match read.get("error") {
-    Some(serde_json::Value::String(sentence)) => sentence.clone(),
-    Some(error) => error.get("message").and_then(serde_json::Value::as_str).unwrap_or(body).to_owned(),
-    None => body.to_owned(),
-  };
-  let said = said.trim();
-  (!said.is_empty()).then(|| said.chars().take(SAID_MOST).collect())
-}
-
 /// Whether the gateway's own words say a model is not one it holds. Matched on what the words say about the
 /// model rather than on any whole sentence, which the gateway chose before the brain did and may choose again:
 /// the words must name a model and say it is not there, so a refusal of a text, which says the text is too long
@@ -516,7 +487,7 @@ fn unit(vector: &[f32]) -> Option<Vec<f32>> {
   (length > 0.0).then(|| vector.iter().map(|x| x / length).collect())
 }
 
-fn dot(a: &[f32], b: &[f32]) -> f32 {
+pub(super) fn dot(a: &[f32], b: &[f32]) -> f32 {
   a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 

@@ -11,7 +11,8 @@ use bmo_brain_client::{HttpClient, RerankerHealth};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use super::vectors::{PATIENCE_HEADER, cut, gateway_sentence};
+use super::vectors::cut;
+use crate::gateway;
 
 /// How long no recall asks the reranker after a failure; each failed ask after a pause doubles it.
 const PAUSE: Duration = Duration::from_secs(10);
@@ -206,9 +207,7 @@ impl Reranker {
     let (Some(config), Some(http)) = (&self.config, &self.http) else {
       return Err("no reranker is named".to_owned());
     };
-    let key = std::fs::read_to_string(&config.key_file)
-      .map_err(|why| format!("{}: {why}", config.key_file.display()))?;
-    let address = format!("{}/v1/rerank", config.address.trim_end_matches('/'));
+    let address = gateway::address(&config.address, "/v1/rerank");
     let most = config.max_tokens as f64;
     let documents: Vec<String> = documents.iter().map(|document| cut(document, most)).collect();
     let query = cut(words, most);
@@ -217,19 +216,12 @@ impl Reranker {
       query: &query,
       documents: &documents,
     };
-    let asking = |bearer: &str| {
-      let asked = http.post(&address).bearer_auth(bearer);
-      asked.header(PATIENCE_HEADER, patience.as_secs_f64().to_string()).json(&ask).send()
-    };
-    let answer = crate::config::under_keys(config.unit_key.as_deref(), key.trim(), asking)
-      .await
-      .map_err(|why| format!("{address}: {why}"))?;
+    let unit_key = config.unit_key.as_deref();
+    let answer = gateway::post(http, &address, unit_key, &config.key_file, Some(patience), &ask).await?;
     let status = answer.status();
     if !status.is_success() {
-      return Err(match gateway_sentence(&answer.text().await.unwrap_or_default()) {
-        Some(said) => format!("{address} answered {status}: {said}"),
-        None => format!("{address} answered {status}"),
-      });
+      let said = gateway::sentence(&answer.text().await.unwrap_or_default());
+      return Err(gateway::refusal(&address, status, said.as_deref()));
     }
     let answered: RerankAnswer = answer.json().await.map_err(|why| format!("{address}: {why}"))?;
     let mut scores = vec![None; documents.len()];

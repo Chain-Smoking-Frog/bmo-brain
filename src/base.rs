@@ -10,6 +10,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::gateway;
 use crate::store::Store;
 use crate::store::base::PassOver;
 
@@ -115,11 +116,7 @@ pub fn read_answer(answer: &str) -> Judgement {
 
 /// One memory judged by the classifier.
 pub async fn judge(http: &HttpClient, config: &ClassifierConfig, memory: &Memory) -> Judgement {
-  let key = match std::fs::read_to_string(&config.key_file) {
-    Ok(key) => key.trim().to_owned(),
-    Err(why) => return Judgement::Unjudged(format!("{}: {why}", config.key_file.display())),
-  };
-  let address = format!("{}/v1/chat/completions", config.address.trim_end_matches('/'));
+  let address = gateway::address(&config.address, "/v1/chat/completions");
   let words = asked(memory);
   let ask = Ask {
     model: &config.model,
@@ -138,14 +135,14 @@ pub async fn judge(http: &HttpClient, config: &ClassifierConfig, memory: &Memory
       enable_thinking: false,
     },
   };
-  let asking = |bearer: &str| http.post(&address).bearer_auth(bearer).json(&ask).send();
-  let answer = match crate::config::under_keys(config.unit_key.as_deref(), &key, asking).await {
+  let unit_key = config.unit_key.as_deref();
+  let answer = match gateway::post(http, &address, unit_key, &config.key_file, None, &ask).await {
     Ok(answer) => answer,
-    Err(why) => return Judgement::Unjudged(format!("{address}: {why}")),
+    Err(why) => return Judgement::Unjudged(why),
   };
   let status = answer.status();
   if !status.is_success() {
-    return Judgement::Unjudged(format!("{address} answered {status}"));
+    return Judgement::Unjudged(gateway::refusal(&address, status, None));
   }
   let body: Value = match answer.json().await {
     Ok(body) => body,

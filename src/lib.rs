@@ -9,6 +9,7 @@ pub mod base;
 pub mod chain;
 pub mod clock;
 pub mod config;
+mod gateway;
 pub mod health;
 pub mod holder;
 pub mod mcp;
