@@ -1,0 +1,449 @@
+//! The nodes a turn matches and what they bring (docs/design.md, 「Recall」): the turn's words cut into pieces and
+//! held to every node's phrasings, the kinds and steps a row stands at, and which instructions attach.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bmo_brain_client::{Memory, NodeRef, Relation, Trail};
+use sqlx::PgConnection;
+
+use super::nodes::{ALWAYS_KEY, MATTER, SITUATION};
+use super::ranking::Weighed;
+use super::reading::{Offering, Reading};
+use super::rules::Rules;
+use super::vectors::{dot, unit};
+use super::words::stems;
+use super::{Held, Store};
+
+/// The most characters of one piece of a turn's words.
+const PIECE_MOST: usize = 300;
+
+/// How many of the turn's last pieces are looked for nodes.
+const PIECES: usize = 4;
+
+/// The most rows crossed to from one node.
+const FAN_MOST: usize = 50;
+
+/// The hops of a row no node or named subject leads to.
+pub(super) const UNTIED: u8 = u8::MAX;
+
+/// The words as pieces of at most `PIECE_MOST` characters, cut after a sentence or at a space where one stands,
+/// the last `PIECES` of them.
+pub(super) fn pieces(words: &str) -> Vec<String> {
+  let chars: Vec<char> = words.trim().chars().collect();
+  let mut out = Vec::new();
+  let mut start = 0;
+  while start < chars.len() {
+    let mut end = (start + PIECE_MOST).min(chars.len());
+    if end < chars.len() {
+      let window = &chars[start..end];
+      let sentence = window.iter().rposition(|c| matches!(c, '.' | '?' | '!' | '\n' | '。' | '？' | '！'));
+      let cut = sentence
+        .filter(|at| *at >= PIECE_MOST / 2)
+        .or_else(|| window.iter().rposition(|c| c.is_whitespace()));
+      if let Some(at) = cut.filter(|at| *at > 0) {
+        end = start + at + 1;
+      }
+    }
+    let piece: String = chars[start..end].iter().collect();
+    if !piece.trim().is_empty() {
+      out.push(piece.trim().to_owned());
+    }
+    start = end;
+  }
+  out.split_off(out.len().saturating_sub(PIECES))
+}
+
+struct Phrase {
+  text: String,
+  vector: Option<Arc<Vec<f32>>>,
+}
+
+struct Node {
+  kind: String,
+  text: String,
+  always: bool,
+  phrases: Vec<Phrase>,
+}
+
+/// A brain's live nodes as one recall reads them.
+#[derive(Default)]
+pub(super) struct Nodes {
+  by_id: BTreeMap<i64, Node>,
+}
+
+impl Nodes {
+  pub(super) fn is_empty(&self) -> bool {
+    self.by_id.is_empty()
+  }
+}
+
+/// A turn held to a brain's nodes.
+#[derive(Default)]
+pub(super) struct Matched {
+  nodes: Nodes,
+  /// Each node's score, the best of its phrasings; none where it could not be measured.
+  scores: BTreeMap<i64, Option<f64>>,
+  match_at: f64,
+  instruction_at: f64,
+  /// The named subjects that are a person or a room.
+  people: BTreeSet<i64>,
+  /// The other named subjects, an episode aside.
+  others: BTreeSet<i64>,
+  /// Each row a step or more away: the hops, the row it was crossed to from and the node crossed.
+  reached: HashMap<i64, (u8, i64, i64)>,
+}
+
+/// Whether a row is an instruction: what a holder left, a rule, or a situation row of before.
+pub(super) fn instruction(memory: &Memory) -> bool {
+  memory.held_by.is_some() || memory.kind == "rule" || memory.kind == SITUATION
+}
+
+impl Matched {
+  /// Whether any node was matched, so rows are grouped by what the turn matched of them.
+  pub(super) fn grouped(&self) -> bool {
+    self.scores.values().any(|score| score.is_some_and(|score| score >= self.match_at))
+  }
+
+  fn hit(&self, node: i64) -> bool {
+    self.scores.get(&node).copied().flatten().is_some_and(|score| score >= self.match_at)
+  }
+
+  fn always(&self, node: i64) -> bool {
+    self.nodes.by_id.get(&node).is_some_and(|node| node.always)
+  }
+
+  fn matter(&self, node: i64) -> bool {
+    self.nodes.by_id.get(&node).is_some_and(|node| node.kind == MATTER)
+  }
+
+  fn calls<'a>(&self, memory: &'a Memory) -> impl Iterator<Item = i64> + 'a {
+    memory.nodes.iter().filter(|tie| tie.relation == Relation::Calls).map(|tie| tie.id)
+  }
+
+  /// Whether a row is still reached as before nodes: tied to none, or carrying a condition no situation tie
+  /// stands for yet.
+  pub(super) fn unmigrated(&self, memory: &Memory) -> bool {
+    let mut calls = memory.nodes.iter().filter(|tie| tie.relation == Relation::Calls).peekable();
+    calls.peek().is_none() || memory.recall_condition.is_some() && !calls.any(|tie| tie.kind == SITUATION)
+  }
+
+  /// Whether a row stands before every turn whatever it says: an instruction of before nodes, or one tied to
+  /// the node of every turn.
+  pub(super) fn standing(&self, memory: &Memory) -> bool {
+    self.unmigrated(memory) || self.calls(memory).any(|node| self.always(node))
+  }
+
+  /// Whether an instruction bound to rooms is bound to the turn's.
+  fn in_room(&self, memory: &Memory) -> bool {
+    let mut rooms = memory.subjects.iter().filter(|subject| subject.kind == "room").peekable();
+    rooms.peek().is_none() || rooms.any(|subject| self.people.contains(&subject.id))
+  }
+
+  /// Whether an instruction attaches to this turn: always where it stands before every turn, else where a node
+  /// it is tied to is matched at the lower score or could not be measured, a row about a person, a room or a
+  /// matter not by its situation alone.
+  pub(super) fn attaches(&self, memory: &Memory) -> bool {
+    if !self.in_room(memory) {
+      return false;
+    }
+    if self.standing(memory) {
+      return true;
+    }
+    let may = |node: i64| {
+      self
+        .scores
+        .get(&node)
+        .copied()
+        .flatten()
+        .is_none_or(|score| score >= self.instruction_at)
+    };
+    let about = memory
+      .subjects
+      .iter()
+      .filter(|subject| matches!(subject.kind.as_str(), "person" | "room"))
+      .collect::<Vec<_>>();
+    let matters: Vec<i64> = self.calls(memory).filter(|node| self.matter(*node)).collect();
+    let restricted = !about.is_empty() || !matters.is_empty();
+    let theirs = about.iter().any(|subject| self.people.contains(&subject.id))
+      || matters.iter().any(|node| may(*node));
+    if restricted { theirs } else { self.calls(memory).any(may) }
+  }
+
+  /// Whether a node a row is tied to was measured at the score an instruction attaches by.
+  pub(super) fn measured(&self, memory: &Memory) -> bool {
+    self.calls(memory).any(|node| {
+      self
+        .scores
+        .get(&node)
+        .copied()
+        .flatten()
+        .is_some_and(|score| score >= self.instruction_at)
+    })
+  }
+
+  /// The nodes a row is tied to that an instruction may attach by.
+  pub(super) fn attaching_nodes(&self) -> Vec<i64> {
+    self
+      .nodes
+      .by_id
+      .iter()
+      .filter(|(_, node)| !node.always)
+      .map(|(id, _)| *id)
+      .filter(|id| self.scores.get(id).copied().flatten().is_none_or(|score| score >= self.instruction_at))
+      .collect()
+  }
+
+  /// Whether the turn brings about what ends a row.
+  pub(super) fn ending(&self, memory: &Memory) -> bool {
+    memory.held_by.is_none()
+      && !memory.fixed
+      && memory.nodes.iter().any(|tie| tie.relation == Relation::Ends && self.hit(tie.id))
+  }
+
+  /// How many of the three kinds the turn matched of a row: its situation, the person or room it is about, and
+  /// its matter, item or repository. A row about a person, a room or a matter gets nothing by its situation
+  /// where none of them matched.
+  pub(super) fn kinds(&self, weighed: &Weighed, said: bool) -> u8 {
+    let memory = &weighed.memory;
+    let about: Vec<i64> = memory
+      .subjects
+      .iter()
+      .filter(|subject| matches!(subject.kind.as_str(), "person" | "room"))
+      .map(|subject| subject.id)
+      .collect();
+    let matters: Vec<i64> = self.calls(memory).filter(|node| self.matter(*node)).collect();
+    let person = about.iter().any(|id| self.people.contains(id));
+    let unmigrated = self.unmigrated(memory);
+    let matter = matters.iter().any(|node| self.hit(*node))
+      || memory.subjects.iter().any(|subject| self.others.contains(&subject.id))
+      || unmigrated && weighed.vector.is_some_and(|cosine| cosine >= self.match_at);
+    let restricted = !about.is_empty() || !matters.is_empty();
+    let situation = (!restricted || person || matter)
+      && (self.calls(memory).any(|node| !self.matter(node) && self.hit(node)) || unmigrated && said);
+    u8::from(situation) + u8::from(person) + u8::from(matter)
+  }
+
+  /// The rows tied to a matched node, or to a node an ending of theirs matched.
+  pub(super) fn tied(&self, reading: &Reading, offering: Offering<'_>) -> Vec<i64> {
+    let rows: BTreeSet<i64> = self
+      .nodes
+      .by_id
+      .iter()
+      .filter(|(id, node)| !node.always && self.hit(**id))
+      .flat_map(|(id, _)| reading.tied_to(*id))
+      .copied()
+      .filter(|id| reading.offered(*id, offering))
+      .collect();
+    rows.into_iter().collect()
+  }
+
+  /// The rows a step or more from these across the matters they share, breadth first and at most `most`.
+  pub(super) fn cross(
+    &mut self,
+    reading: &Reading,
+    offering: Offering<'_>,
+    from: &[i64],
+    hops: i64,
+    most: usize,
+  ) -> Vec<i64> {
+    let mut queue: VecDeque<(i64, u8)> = from.iter().map(|id| (*id, 0)).collect();
+    let mut seen: BTreeSet<i64> = from.iter().copied().collect();
+    let mut crossed = BTreeSet::new();
+    let mut found = Vec::new();
+    while let Some((row, at)) = queue.pop_front() {
+      if i64::from(at) >= hops || at == UNTIED - 1 {
+        continue;
+      }
+      for node in reading.ties_of(row).iter().copied() {
+        if !self.matter(node) || !crossed.insert(node) {
+          continue;
+        }
+        let next = reading
+          .tied_to(node)
+          .iter()
+          .copied()
+          .filter(|id| !seen.contains(id) && reading.offered(*id, offering))
+          .take(FAN_MOST)
+          .collect::<Vec<_>>();
+        for id in next {
+          if found.len() >= most {
+            return found;
+          }
+          seen.insert(id);
+          self.reached.insert(id, (at + 1, row, node));
+          queue.push_back((id, at + 1));
+          found.push(id);
+        }
+      }
+    }
+    found
+  }
+
+  /// The hops a row was crossed to at.
+  pub(super) fn hops(&self, id: i64) -> Option<u8> {
+    self.reached.get(&id).map(|(hops, ..)| *hops)
+  }
+
+  fn node_ref(&self, id: i64) -> Option<NodeRef> {
+    self.nodes.by_id.get(&id).map(|node| NodeRef {
+      id,
+      kind: node.kind.clone(),
+      text: node.text.clone(),
+    })
+  }
+
+  /// How a row came to the turn: the matched nodes and named subjects it is tied to, or the matters crossed to
+  /// it and what the first row was tied to.
+  pub(super) fn trail(&self, memory: &Memory, reading: &Reading) -> Trail {
+    let mut crossed = Vec::new();
+    let mut at = memory.id;
+    while let Some((_, from, node)) = self.reached.get(&at) {
+      crossed.push(*node);
+      at = *from;
+    }
+    let mut through: Vec<NodeRef> = reading
+      .ties_of(at)
+      .iter()
+      .filter(|node| self.hit(**node))
+      .filter_map(|node| self.node_ref(*node))
+      .collect();
+    through.extend(
+      reading
+        .named_of(at, |id| self.people.contains(&id) || self.others.contains(&id))
+        .into_iter()
+        .map(|(id, kind, key)| NodeRef {
+          id,
+          kind,
+          text: key,
+        }),
+    );
+    let tied = !through.is_empty() || !crossed.is_empty();
+    through.extend(crossed.into_iter().rev().filter_map(|node| self.node_ref(node)));
+    Trail {
+      memory_id: memory.id,
+      hops: tied.then(|| i64::from(self.hops(memory.id).unwrap_or(0))),
+      through,
+    }
+  }
+}
+
+/// What a turn names and says, as its nodes are held to it.
+pub(super) struct Turned<'a> {
+  pub stems: &'a BTreeSet<String>,
+  pub concepts: &'a [String],
+  pub people: BTreeSet<i64>,
+  pub others: BTreeSet<i64>,
+}
+
+impl Store {
+  /// A brain's live nodes and their phrasings, the vectors of words met before kept in the process.
+  pub(super) async fn read_nodes(&self, conn: &mut PgConnection, brain_id: i64) -> Held<Nodes> {
+    let model = self.vectors.model().unwrap_or_default();
+    let found: Vec<(i64, String, String, bool, String, bool)> = sqlx::query_as(
+      "SELECT m.id, m.type, m.text, COALESCE(m.key = $3, false), p.text, \
+       COALESCE(p.model = $2 AND p.vector IS NOT NULL, false) FROM memories m \
+       JOIN node_phrasings p ON p.node_id = m.id WHERE m.brain_id = $1 AND m.node AND m.status = 'active' \
+       ORDER BY m.id, p.text",
+    )
+    .bind(brain_id)
+    .bind(model)
+    .bind(ALWAYS_KEY)
+    .fetch_all(&mut *conn)
+    .await?;
+    let missing: Vec<i64> = {
+      let kept = self.reading.phrases(brain_id);
+      found
+        .iter()
+        .filter(|row| row.5 && !kept.contains_key(&row.4))
+        .map(|row| row.0)
+        .collect()
+    };
+    if !missing.is_empty() {
+      let read: Vec<(String, Vec<f32>)> = sqlx::query_as(
+        "SELECT text, vector FROM node_phrasings WHERE node_id = ANY($1) AND model = $2 AND vector IS NOT NULL",
+      )
+      .bind(&missing)
+      .bind(model)
+      .fetch_all(&mut *conn)
+      .await?;
+      let mut kept = self.reading.phrases(brain_id);
+      for (text, vector) in read {
+        if let Some(vector) = unit(&vector) {
+          kept.insert(text, Arc::new(vector));
+        }
+      }
+    }
+    let kept = self.reading.phrases(brain_id);
+    let mut by_id: BTreeMap<i64, Node> = BTreeMap::new();
+    for (id, kind, text, always, phrasing, measured) in found {
+      let vector = measured.then(|| kept.get(&phrasing).cloned()).flatten();
+      by_id
+        .entry(id)
+        .or_insert_with(|| Node {
+          kind,
+          text,
+          always,
+          phrases: Vec::new(),
+        })
+        .phrases
+        .push(Phrase {
+          text: phrasing,
+          vector,
+        });
+    }
+    Ok(Nodes { by_id })
+  }
+
+  /// The pieces of a turn's words embedded with no instruction, apart from the words whole and uncounted; none
+  /// where the model gave no vectors in time.
+  pub(super) async fn piece_vectors(&self, words: &str) -> Vec<Vec<f32>> {
+    let pieces = pieces(words);
+    let Some(patience) = self.vectors.patience() else {
+      return Vec::new();
+    };
+    if pieces.is_empty() || self.vectors.unknown_model().is_some() {
+      return Vec::new();
+    }
+    match self.vectors.embed_within(&pieces, patience.max(Duration::from_millis(1))).await {
+      Ok(vectors) => vectors.iter().filter_map(|vector| unit(vector)).collect(),
+      Err(_) => Vec::new(),
+    }
+  }
+
+  /// Every node scored against the turn: the greatest cosine of a piece with a phrasing, a matter also matched
+  /// where the turn holds every stem of a phrasing or names it as a concept.
+  pub(super) fn matched(&self, nodes: Nodes, turn: Turned<'_>, vectors: &[Vec<f32>]) -> Matched {
+    let rules: &Rules = &self.rules;
+    let concepts: Vec<BTreeSet<String>> = turn.concepts.iter().map(|phrase| stems(phrase)).collect();
+    let scores = nodes
+      .by_id
+      .iter()
+      .filter(|(_, node)| !node.always)
+      .map(|(id, node)| {
+        let said = node.kind == MATTER
+          && node.phrases.iter().any(|phrase| {
+            let mine = stems(&phrase.text);
+            !mine.is_empty() && (mine.is_subset(turn.stems) || concepts.contains(&mine))
+          });
+        let cosine = node
+          .phrases
+          .iter()
+          .filter_map(|phrase| phrase.vector.as_deref())
+          .flat_map(|mine| vectors.iter().map(|piece| f64::from(dot(mine, piece))))
+          .reduce(f64::max);
+        (*id, if said { Some(1.0) } else { cosine })
+      })
+      .collect();
+    Matched {
+      scores,
+      match_at: rules.node_match,
+      instruction_at: rules.node_instruction,
+      people: turn.people,
+      others: turn.others,
+      reached: HashMap::new(),
+      nodes,
+    }
+  }
+}

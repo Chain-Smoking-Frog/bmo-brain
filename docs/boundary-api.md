@@ -43,7 +43,7 @@ the platform's `bmo` hands it no command.
 | reranker | `[reranker]` | the model recall's searched part is ranked again by (`docs/design.md`, 「Recall」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/rerank` it asks with `model`, `query` and `documents` and which answers `results`, each `index` and `relevance_score`; `key_file` and `keyed`, as for `[embedding]`; `model`, the model name, `reranker` where none is given; `max_tokens`, where the words and each row's text are cut, by the same conservative count, 480; `timeout_ms`, the most a recall waits for the answer, 500, less where the rules' `recall_ms` leaves less (`docs/design.md`, 「Recall」) |
 | classifier | `[classifier]` | the chat model the candidates of the base are judged by (`docs/design.md`, 「Raising a memory to the base」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/chat/completions` it asks; `key_file`, the file holding the gateway's bearer key, read at each ask; `keyed`, as for `[embedding]`; `model`, the registration's name; `max_tokens`, the answer's ceiling, 400; `concurrency`, how many asks stand at once, 4 |
 | data root | `data_root` | the data root whose `env/brain.env` the brain's tool reads the service's address and token from; the `tool-env` verb writes it |
-| rules | `[rules]` | the numbers the brain reads by (`docs/design.md`), each with a default: `budget_tokens`, `searched_share` (the share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1, a third), `recall_ms` (the time a recall keeps to, within what is left of which the reranker is waited for, 1000), `vector_candidates` (how many rows nearest in meaning join a search's candidates, 40), `rrf_k` (the rank offset of Reciprocal Rank Fusion, 60), `ppr_restart` (the share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1, 0.5), `ppr_epsilon` (the residual per link below which the walk leaves a node unexpanded, above 0, 0.0001), `actr_decay` (how fast a use's part in a row's activation falls with its age in days, 0.5), `actr_threshold` (the activation a row of recall's searched part has at least, 0), `rerank_candidates` (the most rows the reranker is given, at least 1, 40), `rerank_cliff` (the least drop between two neighbouring reranker scores at which the searched part is cut, above 0, 0.3), `bm25_k1` (how far a matched stem's weight saturates with a row's length, 1.2), `bm25_b` (how much a row's length relative to the brain's mean weighs on a matched stem, 0.75), `mmr_lambda` (the weight recall's selection gives relevance against overlap with the rows already in, 0.7), `core_fact_cap` (the most facts of one speaker's sheet the core of a recall carries, 8), `hit_times_kept` (the most use moments a memory keeps, 64), `same_session_ms` (the span of one session, an hour: the window around a tag in the consolidation order), `tag_importance` (the importance at which an unconsolidated episode tags its room's episodes around it, 8), `misses_kept` (the most misses of its searches by words a brain keeps, the newest, 5000), `previous_value_days`, `condition_share` (the share of a condition's words a turn holds before it matches, 0.5), `node_similarity` (the cosine at which a node a learning would make is near one that stands, 0.8), `consolidation_threshold`, `rumor_fade_days` (how long a live rumor stands neither used nor written before its rank fades, 30), `rumor_fade_weight` (the weight whose natural log a faded rumor's activation takes, 0.5), `duplicate_similarity` (the cosine at which two rows about one subject are a duplicate candidate, 0.88), `duplicate_word_share` (the stems' overlap at which they are, 0.6), `duplicate_rows_per_subject` (the newest rows of one subject compared, 400) |
+| rules | `[rules]` | the numbers the brain reads by (`docs/design.md`), each with a default: `budget_tokens`, `searched_share` (the share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1, a third), `recall_ms` (the time a recall keeps to, within what is left of which the reranker is waited for, 1000), `vector_candidates` (how many rows nearest in meaning join a search's candidates, 40), `rrf_k` (the rank offset of Reciprocal Rank Fusion, 60), `ppr_restart` (the share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1, 0.5), `ppr_epsilon` (the residual per link below which the walk leaves a node unexpanded, above 0, 0.0001), `actr_decay` (how fast a use's part in a row's activation falls with its age in days, 0.5), `actr_threshold` (the activation a row of recall's searched part has at least, 0), `rerank_candidates` (the most rows the reranker is given, at least 1, 40), `rerank_cliff` (the least drop between two neighbouring reranker scores at which the searched part is cut, above 0, 0.3), `bm25_k1` (how far a matched stem's weight saturates with a row's length, 1.2), `bm25_b` (how much a row's length relative to the brain's mean weighs on a matched stem, 0.75), `mmr_lambda` (the weight recall's selection gives relevance against overlap with the rows already in, 0.7), `core_fact_cap` (the most facts of one speaker's sheet the core of a recall carries, 8), `hit_times_kept` (the most use moments a memory keeps, 64), `same_session_ms` (the span of one session, an hour: the window around a tag in the consolidation order), `tag_importance` (the importance at which an unconsolidated episode tags its room's episodes around it, 8), `misses_kept` (the most misses of its searches by words a brain keeps, the newest, 5000), `previous_value_days`, `condition_share` (the share of a condition's words a turn holds before it matches, 0.5), `node_match` (the cosine at which a turn matches a node, 0.62), `node_instruction` (the lower one at which an instruction attaches, 0.52), `node_hops` (the steps crossed from a matched row by shared matters, 2), `meaning_floor` (the cosine under which a row common stems alone reach is left out, 0.5), `common_stem_share` (0.05), `node_similarity` (the cosine at which a node a learning would make is near one that stands, 0.8), `consolidation_threshold`, `rumor_fade_days` (how long a live rumor stands neither used nor written before its rank fades, 30), `rumor_fade_weight` (the weight whose natural log a faded rumor's activation takes, 0.5), `duplicate_similarity` (the cosine at which two rows about one subject are a duplicate candidate, 0.88), `duplicate_word_share` (the stems' overlap at which they are, 0.6), `duplicate_rows_per_subject` (the newest rows of one subject compared, 400) |
 
 Deployed, the file stands under the data root as `env/brain.toml`, and each release links to it as `brain.toml`.
 The service runs as the user unit `deploy/bmo-brain.service`, the repository's one service: a deployment restarts
@@ -235,8 +235,7 @@ held rows.
 A row of a standing set answers `heldBy` with its holder's key. Every write that would change or close one is
 refused 409 `conflict`, the sentence naming the holder: a version of it, a merge naming it, a move of its
 status, a restoration of its lineage, a learning that strengthens or replaces it, and an injection that would
-stand a row over its key. Its use is recorded as any other row's is, and its release condition is never the
-one that ends it.
+stand a row over its key. Its use is recorded as any other row's is.
 
 **A service declares its set from its own repository through the brain's command.** `bmo-brain holder declare
 <file>` reads a holder's set from a TOML file — `held_by`, the holder's key, and one `[[memory]]` table a row,
@@ -329,7 +328,7 @@ use is recorded as any other row's is, and a recall hands it out as 「Recall」
 learning take it, false where none is given, and `PUT /memories/{memoryId}/fixed` sets it on a live row. While a
 row is fixed, a version, a merge, a move but a pending row's approval, a
 learning that strengthens or replaces it and a brain file holding a live row of its key are answered 409
-`conflict` naming the row, with nothing of the call written, and a recall's release words leave it standing. Its
+`conflict` naming the row, with nothing of the call written. Its
 use and confirmations are recorded as any other row's are. `DELETE /memories/{memoryId}/fixed` lifts the fix, for
 the console alone, by its token or its own key (「Who may call」): the service's token and any other key are 403
 `forbidden`. A restored version is not fixed.
@@ -411,13 +410,16 @@ to one.
 `POST /recall` takes the turn: `room` (a subject by `type` and `key`), `speakers` (subjects), `words`,
 `subjects` (what else the situation is about, such as its item and repository), `concepts` (phrases naming
 what is being done, each matched to the concept of the same stems), `sessionKey`, `sessionOpenedAt`,
-`budgetTokens` (the brain's own where none is given), `record` (true where none is given) and `step` (false
-where none is given). It answers
+`budgetTokens` (the brain's own where none is given), `record` (true where none is given), `step` (false
+where none is given), `only` (`instructions`: what holders left, `rule` and `situation` rows alone; `memories`:
+everything else) and `explain` (400 unless `record` is false). It answers
 `block`, the text the turn is handed; `chosen`, each `memoryId`, `type`, `part` (`core` or `searched`), `score`
 (its relevance), `vectorSimilarity` (its cosine with the turn's words, or null where it was not among the
 nearest), `activation` (its ACT-R activation, null for a core row), `rerankScore` (the reranker's score of it,
 null where it was not reranked), `must` (owed to a named subject), `marked` and `tokenCount`; `tokenCount` and `budgetTokens`; and
-`released`, the ids of the rows this recall ended.
+`ending`, the ids of the chosen rows tied as ending to a node the turn matched, none of them closed; and with
+`explain`, `explain`: `chosen` and `leftOut` (what the budget left out), each `memoryId`, `hops` (null where no
+node or named subject leads to it) and `through`, nodes and subjects by `id`, `type`, `text`.
 
 - **The core** is the room's active `situation` memories, the head of the sheet of everyone who spoke and the
   brain's live held rows (`heldBy` set): the first facts `GET /subjects/{subjectId}/sheet` renders for each
@@ -445,15 +447,12 @@ null where it was not reranked), `must` (owed to a named subject), `marked` and 
   `condition_share` of a row's `recallCondition`, that situation is said: the row is a candidate of the searched
   part and its relevance is ln N for the N live memories of the brain, the most a cue set gives. A row whose
   condition the turn does not say, or which carries none, is reached by its stems and its subjects.
-- **A `step` ask is the searched part alone:** no core row is printed or searched, a row already handed to
-  `sessionKey` is left out after the reranker's cut rather than marked, and no `releaseCondition` ends a row.
-- **A `releaseCondition` the turn holds ends the row.** Where at least the rules' `condition_share` of a live
-  `active` row's `releaseCondition` is among the turn's words, that situation has come true: the row is never
-  handed out, and the recall moves it to `invalidated` with `validTo` the moment and the condition as its
-  `reason`, publishing `memory.moved`, committed before the recall waits for the reranker or the query's vector. `released` names
-  every row it ended,
-  and the release stands whether or not `record` is set. A held row is never released and never left out: a
-  turn that says its `releaseCondition` is handed it all the same (`docs/design.md`, 「What a holder leaves」).
+- **A `step` ask is the searched part** and, of the core, the instructions its words match by their nodes; a row
+  already handed to `sessionKey` is left out rather than marked.
+- **Recall closes no row.** A `releaseCondition` is words kept on the row. A row of `ending` carries
+  `(may have ended: check, then close it)` on its line.
+- **Nodes** (`docs/design.md`, 「Recall」): rows tied to a matched node are candidates, grouped by the kinds
+  matched and the steps from them; an instruction tied to nodes attaches by them.
 - **A row handed to the session before** in the same version is marked: its line carries its id and no
   words. With `record` true, a use of each row handed out is recorded and it is marked for `sessionKey`.
 - **A line** is `- [#<id> <type> since <date>] <text>`, `until <date>` following the first date where the row

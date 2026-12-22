@@ -1,0 +1,317 @@
+//! Recall by nodes (docs/design.md, 「Recall」): a turn matches nodes by meaning, orders rows by the kinds it
+//! matched and the steps from them, closes nothing, attaches instructions when needed and explains itself
+//! without recording.
+
+use std::sync::atomic::Ordering;
+
+use bmo_brain_client::{
+  BrainClient, Declaration, DeclaredMemory, Learning, NewMemory, NodeWant, Only, Recall, RecallAsk, Rules,
+  Source, SubjectKey,
+};
+use sqlx::PgPool;
+
+use crate::support::{Served, brain_of, refused, subject};
+use crate::vectors::Gateway;
+
+fn rules() -> Rules {
+  Rules {
+    node_match: 0.7,
+    node_instruction: 0.5,
+    ..Rules::default()
+  }
+}
+
+async fn served(gateway: &Gateway) -> (Served, i64) {
+  let served = Served::embedding_by(gateway.config("stand-in"), rules()).await;
+  let brain = brain_of(&served.client).await;
+  (served, brain)
+}
+
+fn nodes(words: &[&str]) -> Vec<NodeWant> {
+  words
+    .iter()
+    .map(|word| NodeWant {
+      text: Some((*word).to_owned()),
+      ..Default::default()
+    })
+    .collect()
+}
+
+/// A memory tied to these situations, matters and ending situations, about these subjects.
+async fn taught(
+  client: &BrainClient,
+  brain: i64,
+  text: &str,
+  [situations, matters, ends]: [&[&str]; 3],
+  subjects: &[SubjectKey],
+) -> i64 {
+  let learning = Learning {
+    kind: "tip".to_owned(),
+    text: text.to_owned(),
+    subjects: subjects.to_vec(),
+    importance: None,
+    source: Source::Own,
+    confirms: vec![],
+    strengthens: None,
+    replaces: vec![],
+    grounds: vec![],
+    concepts: vec![],
+    valid_from: None,
+    recall_condition: None,
+    release_condition: None,
+    situations: nodes(situations),
+    matters: nodes(matters),
+    ends: nodes(ends),
+    session_key: None,
+    probe: None,
+    key: None,
+    layer_id: None,
+    actor_name: "writer-a".to_owned(),
+    labels: Default::default(),
+    locked: None,
+    internal_only: None,
+    shared: None,
+    standing: None,
+    fixed: None,
+  };
+  client.learn(brain, &learning).await.unwrap().written.unwrap().id
+}
+
+fn turn(words: &str) -> RecallAsk {
+  RecallAsk {
+    words: words.to_owned(),
+    record: Some(false),
+    explain: Some(true),
+    ..RecallAsk::default()
+  }
+}
+
+async fn recalled(served: &Served, brain: i64, ask: &RecallAsk) -> Recall {
+  served.store.embed_backlog().await.unwrap();
+  served.client.recall(brain, ask).await.unwrap()
+}
+
+fn chosen(recall: &Recall) -> Vec<i64> {
+  recall.chosen.iter().map(|choice| choice.memory_id).collect()
+}
+
+#[tokio::test]
+async fn korean_and_english_match_one_node_and_the_pieces_match_it_where_the_long_text_is_late() {
+  let gateway = Gateway::new().await;
+  let mut config = gateway.config("stand-in");
+  config.query_timeout_ms = 500;
+  let served = Served::embedding_by(config, rules()).await;
+  let brain = brain_of(&served.client).await;
+  let row =
+    taught(&served.client, brain, "Name the colour first.", [&["asked request"], &[], &[]], &[]).await;
+
+  for words in ["asked", "부탁해"] {
+    let recall = recalled(&served, brain, &turn(words)).await;
+    assert_eq!(chosen(&recall), [row], "{words}: {:?}", recall.chosen);
+    let trail = &recall.explain.unwrap().chosen[0];
+    assert_eq!((trail.hops, trail.through[0].text.as_str()), (Some(0), "asked request"));
+  }
+
+  gateway.gate.slow_over.store(400, Ordering::SeqCst);
+  let long = format!("{} 부탁해", "zz ".repeat(400));
+  let recall = recalled(&served, brain, &turn(&long)).await;
+  assert_eq!(chosen(&recall), [row], "{:?}", recall.chosen);
+}
+
+#[tokio::test]
+async fn the_most_kinds_matched_stand_first_and_a_situation_alone_brings_only_what_is_about_no_one() {
+  let gateway = Gateway::new().await;
+  let (served, brain) = served(&gateway).await;
+  let client = &served.client;
+  let b = subject("person", "person:b");
+  let c = subject("person", "person:c");
+  let asked: &[&str] = &["asked request"];
+  let all = taught(
+    client,
+    brain,
+    "Wear gloves.",
+    [asked, &["painting", "orchard"], &[]],
+    std::slice::from_ref(&b),
+  )
+  .await;
+  let anyone = taught(client, brain, "Say when.", [asked, &[], &[]], &[]).await;
+  let next = taught(client, brain, "The ladder is in the shed.", [&[], &["orchard"], &[]], &[]).await;
+  let theirs = taught(client, brain, "Prefers mornings.", [asked, &[], &[]], &[c]).await;
+  let unrelated = taught(client, brain, "Tag the build.", [&[], &["deploy"], &[]], &[]).await;
+
+  let ask = RecallAsk {
+    speakers: vec![b],
+    ..turn("부탁해 칠해")
+  };
+  let recall = recalled(&served, brain, &ask).await;
+
+  assert_eq!(chosen(&recall), [all, anyone, next], "{:?}", recall.chosen);
+  assert!(!chosen(&recall).contains(&theirs) && !chosen(&recall).contains(&unrelated));
+  let trails = recall.explain.unwrap().chosen;
+  assert_eq!(trails[2].hops, Some(1));
+  assert!(trails[2].through.iter().any(|node| node.text == "orchard"), "{:?}", trails[2]);
+}
+
+#[tokio::test]
+async fn a_recall_closes_nothing_and_says_which_rows_it_may_have_ended() {
+  let gateway = Gateway::new().await;
+  let (served, brain) = served(&gateway).await;
+  let client = &served.client;
+  let row =
+    taught(client, brain, "Water the beans.", [&["asked request"], &[], &["finished done"]], &[]).await;
+  let worded = NewMemory {
+    kind: "fact".to_owned(),
+    text: "The fence needs paint.".to_owned(),
+    release_condition: Some("the fence is painted".to_owned()),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let worded = client.memory_add(brain, &worded).await.unwrap().id;
+
+  let alone = recalled(&served, brain, &turn("끝났어")).await;
+  assert!(!chosen(&alone).contains(&row), "an ending surfaces nothing: {:?}", alone.chosen);
+
+  recalled(&served, brain, &turn("the fence is painted")).await;
+  let both = recalled(&served, brain, &turn("부탁해 끝났어")).await;
+  assert_eq!(both.ending, [row], "{:?}", both.chosen);
+  assert!(both.block.contains("may have ended"), "{}", both.block);
+  for id in [row, worded] {
+    assert_eq!(client.memory(brain, id).await.unwrap().status.name(), "active");
+  }
+}
+
+#[tokio::test]
+async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_where_meaning_is_not_asked() {
+  let gateway = Gateway::new().await;
+  let (served, brain) = served(&gateway).await;
+  let client = &served.client;
+  let room = subject("room", "room:a");
+  let rule = |text: &str, subjects: &[SubjectKey]| NewMemory {
+    kind: "rule".to_owned(),
+    text: text.to_owned(),
+    subjects: subjects.to_vec(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let unmigrated = client
+    .memory_add(brain, &rule("Answer briefly.", std::slice::from_ref(&room)))
+    .await
+    .unwrap()
+    .id;
+  let held = |key: &str, situation: &str| DeclaredMemory {
+    key: key.to_owned(),
+    kind: "rule".to_owned(),
+    text: format!("Instruction {key}."),
+    situations: Some(vec![situation.to_owned()]),
+    ..Default::default()
+  };
+  let declaration = Declaration {
+    held_by: "holder-a".to_owned(),
+    memories: vec![held("a.asked", "asked request"), held("a.done", "finished done")],
+    within: None,
+  };
+  client.declare(&declaration).await.unwrap();
+  let fact = client
+    .memory_add(
+      brain,
+      &NewMemory {
+        kind: "fact".to_owned(),
+        ..rule("Asked about the shed.", &[])
+      },
+    )
+    .await
+    .unwrap()
+    .id;
+  let of = |recall: &Recall| {
+    let mut texts: Vec<String> = recall
+      .block
+      .lines()
+      .filter(|line| line.contains("Instruction") || line.contains("briefly"))
+      .map(|line| line.rsplit_once(' ').unwrap().1.to_owned())
+      .collect();
+    texts.sort();
+    texts
+  };
+  let here = |words: &str| RecallAsk {
+    room: Some(room.clone()),
+    only: Some(Only::Instructions),
+    ..turn(words)
+  };
+
+  let asked = recalled(&served, brain, &here("부탁해")).await;
+  assert_eq!(of(&asked), ["a.asked.", "briefly."], "{}", asked.block);
+  assert!(!chosen(&asked).contains(&fact), "{:?}", asked.chosen);
+  let done = recalled(&served, brain, &here("끝났어")).await;
+  assert_eq!(of(&done), ["a.done.", "briefly."], "{}", done.block);
+  let step = RecallAsk {
+    step: Some(true),
+    ..here("끝났어")
+  };
+  // The room's rule is owed at a step as before; the held row comes by its node.
+  assert_eq!(of(&recalled(&served, brain, &step).await), ["a.done.", "briefly."]);
+
+  let memories = RecallAsk {
+    only: Some(Only::Memories),
+    ..here("부탁해")
+  };
+  let memories = recalled(&served, brain, &memories).await;
+  assert!(
+    of(&memories).is_empty() && !chosen(&memories).contains(&unmigrated),
+    "{}",
+    memories.block
+  );
+
+  gateway.gate.down.store(true, Ordering::SeqCst);
+  let unasked = client.recall(brain, &here("anything")).await.unwrap();
+  assert_eq!(of(&unasked), ["a.asked.", "a.done.", "briefly."], "{}", unasked.block);
+}
+
+/// Every table of the store, each as one digest of its rows.
+async fn tables(pool: &PgPool) -> Vec<(String, String)> {
+  let names: Vec<String> =
+    sqlx::query_scalar("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")
+      .fetch_all(pool)
+      .await
+      .unwrap();
+  let mut all = Vec::new();
+  for name in names {
+    let digest = sqlx::query_scalar(&format!(
+      "SELECT md5(COALESCE(string_agg(t::text, ',' ORDER BY t::text), '')) FROM \"{name}\" t"
+    ))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    all.push((name, digest));
+  }
+  all
+}
+
+#[tokio::test]
+async fn an_explained_recall_names_what_the_budget_left_out_and_records_nothing() {
+  let gateway = Gateway::new().await;
+  let (served, brain) = served(&gateway).await;
+  let client = &served.client;
+  let first = taught(client, brain, "Say when.", [&["asked request"], &[], &[]], &[]).await;
+  let second = taught(client, brain, "Name a colour.", [&["asked request"], &[], &[]], &[]).await;
+  served.store.embed_backlog().await.unwrap();
+  let before = tables(&served.store.pool).await;
+
+  let ask = RecallAsk {
+    session_key: Some("run-a".to_owned()),
+    budget_tokens: Some(1),
+    ..turn("부탁해")
+  };
+  let recall = client.recall(brain, &ask).await.unwrap();
+
+  let explain = recall.explain.unwrap();
+  let mut left: Vec<i64> = explain.left_out.iter().map(|trail| trail.memory_id).collect();
+  left.sort_unstable();
+  assert_eq!(left, [first, second], "{explain:?}");
+  assert_eq!(tables(&served.store.pool).await, before);
+
+  let recording = RecallAsk {
+    record: None,
+    ..ask
+  };
+  assert_eq!(refused(client.recall(brain, &recording).await), (400, "bad-request".to_owned()));
+}

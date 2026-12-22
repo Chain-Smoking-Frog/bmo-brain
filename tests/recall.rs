@@ -39,6 +39,8 @@ fn ask(speakers: &[SubjectKey], words: &str, budget: Option<i64>) -> RecallAsk {
     budget_tokens: budget,
     record: Some(false),
     step: None,
+    only: None,
+    explain: None,
   }
 }
 
@@ -531,7 +533,7 @@ async fn the_rules_of_a_named_room_and_person_are_owed_and_a_step_hands_them_onc
 }
 
 #[tokio::test]
-async fn a_step_hands_a_session_only_what_it_was_not_handed_and_neither_core_nor_release() {
+async fn a_step_hands_a_session_only_what_it_was_not_handed_and_no_core_row() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
@@ -557,7 +559,7 @@ async fn a_step_hands_a_session_only_what_it_was_not_handed_and_neither_core_nor
   let first = client.recall(brain, &step).await.unwrap();
   assert_eq!(first.chosen.iter().map(|c| c.memory_id).collect::<Vec<_>>(), [ending.id]);
   assert_eq!(searched(&first), [ending.id]);
-  assert!(first.released.is_empty());
+  assert!(first.ending.is_empty());
   assert_eq!(client.memory(brain, ending.id).await.unwrap().status, MemoryStatus::Active);
 
   let fresh = client.memory_add(brain, &memory("The orchard ladder broke.", 5, &[])).await.unwrap();

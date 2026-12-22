@@ -177,6 +177,16 @@ impl Vectors {
     self.config.is_some()
   }
 
+  /// The model the configuration names.
+  pub(crate) fn model(&self) -> Option<&str> {
+    self.config.as_ref().map(|config| config.model.as_str())
+  }
+
+  /// How long one ask waits for its query vectors.
+  pub(crate) fn patience(&self) -> Option<Duration> {
+    self.config.as_ref().map(|config| Duration::from_millis(config.query_timeout_ms))
+  }
+
   /// The embedder woken: a row may lack a vector.
   pub fn wake(&self) {
     if self.config.is_some() {

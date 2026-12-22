@@ -7,6 +7,7 @@ use bmo_brain_client::{RecallAsk, SubjectKey};
 use sqlx::PgConnection;
 
 use super::Held;
+use super::matching::UNTIED;
 use super::ranking::Weighed;
 use super::reading::Reading;
 use super::rules::Rules;
@@ -51,6 +52,9 @@ pub(super) fn holds(condition: &str, asked: &BTreeSet<String>, share: f64) -> bo
 pub(super) struct Situation {
   pub(super) room: Option<i64>,
   pub(super) speakers: Vec<i64>,
+  /// The named subjects that are a person or a room, and the others, an episode aside.
+  pub(super) people: BTreeSet<i64>,
+  pub(super) others: BTreeSet<i64>,
   /// The standing subjects the turn names or is about: the room, the speakers, the ask's subjects and concepts,
   /// and the concepts whose every stem its words hold.
   pub(super) named: Vec<i64>,
@@ -91,9 +95,19 @@ impl Situation {
     named.extend(said);
     named.sort_unstable();
     named.dedup();
+    let kinds: Vec<(i64, String)> = sqlx::query_as("SELECT id, type FROM subjects WHERE id = ANY($1)")
+      .bind(&named)
+      .fetch_all(&mut *conn)
+      .await?;
+    let (people, others): (Vec<_>, Vec<_>) = kinds
+      .into_iter()
+      .filter(|(_, kind)| kind != "episode")
+      .partition(|(_, kind)| kind == "person" || kind == "room");
     Ok(Self {
       room,
       speakers,
+      people: people.into_iter().map(|(id, _)| id).collect(),
+      others: others.into_iter().map(|(id, _)| id).collect(),
       named,
       asked,
       stems: turn_stems,
@@ -167,6 +181,14 @@ impl Cues {
     })
   }
 
+  /// Whether every stem cue such a row holds is a common one: held by more than three live rows and by more
+  /// than `share` of them; false where it holds none.
+  pub(super) fn only_common(&self, stems: &BTreeSet<String>, share: f64) -> bool {
+    let most = (self.live as f64 * share).max(3.0);
+    let mut fans = self.stem_fans(stems).peekable();
+    fans.peek().is_some() && fans.all(|fan| fan as f64 > most)
+  }
+
   /// The most a cue set gives a row: the log of the brain's live memories, as though every cue reached that
   /// row alone.
   pub(crate) fn most(&self) -> f64 {
@@ -187,7 +209,12 @@ impl Cues {
     for weighed in standing {
       let by_cues = if weighed.reached { weighed.relevance + ((live + 1.0) / live).ln() } else { 0.0 };
       let by_meaning = weighed.vector.unwrap_or(0.0).max(0.0) * (live + 1.0).ln();
-      *seeds.entry(Node::Memory(weighed.memory.id)).or_default() += by_cues + by_meaning;
+      // A row a node leads to seeds the walk too, the less the more steps away it is.
+      let by_nodes = match weighed.hops {
+        UNTIED => 0.0,
+        hops => (live + 1.0).ln() * 0.5_f64.powi(i32::from(hops)),
+      };
+      *seeds.entry(Node::Memory(weighed.memory.id)).or_default() += by_cues + by_meaning + by_nodes;
     }
     seeds
   }

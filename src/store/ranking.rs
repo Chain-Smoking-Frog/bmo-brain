@@ -9,6 +9,7 @@ use bmo_brain_client::Memory;
 use sqlx::PgConnection;
 
 use super::cues::{Cues, holds};
+use super::matching::UNTIED;
 use super::reading::{Offering, Reading};
 use super::rerank::{Turn, before_cliff};
 use super::rules::Rules;
@@ -32,14 +33,29 @@ pub(super) struct Weighed {
   pub(super) activation: Option<f64>,
   /// The reranker's score of it against the turn's words, where it was ranked again.
   pub(super) rerank: Option<f64>,
+  /// Whether the turn says its recall condition.
+  pub(super) said: bool,
+  /// How many kinds of the turn's nodes and subjects it matches, and the steps from one; none and `UNTIED`
+  /// where no node matched.
+  pub(super) kinds: u8,
+  pub(super) hops: u8,
 }
 
-/// The order of the searched part: activation, highest first, a row the walk does not reach last; then
+impl Weighed {
+  /// The group the reranker and the selection reorder within.
+  pub(super) fn group(&self) -> (std::cmp::Reverse<u8>, u8) {
+    (std::cmp::Reverse(self.kinds), self.hops)
+  }
+}
+
+/// The order of the searched part: the most kinds matched first, then the fewest steps from a matched node;
+/// within those, activation, highest first, a row the walk does not reach last; then
 /// importance, then the latest use, a row never used after the used ones; then the id.
 pub(super) fn active_before(a: &Weighed, b: &Weighed) -> std::cmp::Ordering {
   let by = |weighed: &Weighed| weighed.activation.unwrap_or(f64::NEG_INFINITY);
-  by(b)
-    .total_cmp(&by(a))
+  a.group()
+    .cmp(&b.group())
+    .then(by(b).total_cmp(&by(a)))
     .then(b.memory.importance.cmp(&a.memory.importance))
     .then(b.memory.last_used_at.cmp(&a.memory.last_used_at))
     .then(a.memory.id.cmp(&b.memory.id))
@@ -162,6 +178,9 @@ impl Store {
       vector: None,
       activation: None,
       rerank: None,
+      said,
+      kinds: 0,
+      hops: UNTIED,
     }
   }
 
@@ -213,9 +232,9 @@ impl Store {
     Ok(())
   }
 
-  /// The first `rerank_candidates` of these rows, in their order, ordered again by the reranker's scores against
-  /// the turn's words and cut before the largest drop between two neighbours of at least `rerank_cliff`; every row
-  /// as it stood where the reranker gave no scores.
+  /// The first `rerank_candidates` of these rows, in their order, each group of them ordered again by the
+  /// reranker's scores against the turn's words and cut before the largest drop between two neighbours of at
+  /// least `rerank_cliff`; every row as it stood where the reranker gave no scores.
   pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) {
     let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
     let documents: Vec<String> = standing
@@ -231,8 +250,18 @@ impl Store {
       weighed.rerank = Some(score);
     }
     let by = |weighed: &Weighed| weighed.rerank.unwrap_or(f64::NEG_INFINITY);
-    standing.sort_by(|a, b| by(b).total_cmp(&by(a)));
-    let ranked: Vec<f64> = standing.iter().map(by).collect();
-    standing.truncate(before_cliff(&ranked, self.rules.rerank_cliff));
+    standing.sort_by(|a, b| a.group().cmp(&b.group()).then(by(b).total_cmp(&by(a))));
+    let mut kept = Vec::with_capacity(standing.len());
+    let mut left = std::mem::take(standing).into_iter().peekable();
+    while let Some(first) = left.next() {
+      let mut group = vec![first];
+      while let Some(next) = left.next_if(|next| next.group() == group[0].group()) {
+        group.push(next);
+      }
+      let ranked: Vec<f64> = group.iter().map(by).collect();
+      group.truncate(before_cliff(&ranked, self.rules.rerank_cliff));
+      kept.extend(group);
+    }
+    *standing = kept;
   }
 }

@@ -23,14 +23,18 @@ use tokio::task::JoinHandle;
 use crate::support::{Served, TOKEN, brain_of, later, refused, until};
 
 const KEY: &str = "stand-in-key";
-const DIMS: usize = 8;
+const DIMS: usize = 12;
 
 /// The concepts the stand-in places in a dimension of their own, each by the words that name it.
-const CONCEPTS: [&[&str]; 4] = [
+const CONCEPTS: [&[&str]; 8] = [
   &["car", "automobile", "vehicle"],
   &["key", "keys"],
   &["dog", "puppy", "hound"],
   &["garden", "tomato", "tomatoes"],
+  &["paint", "painting", "칠해"],
+  &["asked", "request", "부탁해"],
+  &["finished", "done", "끝났어"],
+  &["deploy", "배포"],
 ];
 
 /// The stand-in's vector of a text.
@@ -45,7 +49,7 @@ fn embedded(text: &str) -> Vec<f32> {
       Some(concept) => vector[concept] += 1.0,
       None => {
         let hashed = word.bytes().map(usize::from).sum::<usize>() % 4;
-        vector[4 + hashed] += 0.3;
+        vector[CONCEPTS.len() + hashed] += 0.3;
       }
     }
   }
@@ -53,8 +57,8 @@ fn embedded(text: &str) -> Vec<f32> {
 }
 
 #[derive(Clone)]
-struct Gate {
-  down: Arc<AtomicBool>,
+pub(crate) struct Gate {
+  pub(crate) down: Arc<AtomicBool>,
   asks: Arc<AtomicUsize>,
   /// Whether the model named is out of the stand-in's table: it answers every ask for it as a gateway answers
   /// a model it does not hold, naming the model in its own words.
@@ -62,6 +66,8 @@ struct Gate {
   /// The most characters of a text the stand-in takes, none where zero; it refuses a batch holding a longer one,
   /// and always refuses a text that says `unembeddable`, as an engine refuses a text past its context.
   limit: Arc<AtomicUsize>,
+  /// The most characters of a text it answers at all, none where zero.
+  pub(crate) slow_over: Arc<AtomicUsize>,
   /// Whether it leaves every ask unanswered.
   hanging: Arc<AtomicBool>,
   /// The wait each ask named in its header, none where it named none.
@@ -105,6 +111,10 @@ async fn embeddings(
   }
   let texts: Vec<String> = serde_json::from_value(ask["input"].clone()).unwrap_or_default();
   gate.seen.lock().unwrap().extend(texts.iter().cloned());
+  let slow_over = gate.slow_over.load(Ordering::SeqCst);
+  if slow_over > 0 && texts.iter().any(|text| text.chars().count() > slow_over) {
+    std::future::pending::<()>().await;
+  }
   let limit = gate.limit.load(Ordering::SeqCst);
   if texts
     .iter()
@@ -121,15 +131,15 @@ async fn embeddings(
 }
 
 /// The stand-in gateway answering on a port of its own, and the configuration that names it.
-struct Gateway {
-  gate: Gate,
+pub(crate) struct Gateway {
+  pub(crate) gate: Gate,
   base: String,
   key_file: std::path::PathBuf,
   serving: tokio::task::JoinHandle<()>,
 }
 
 impl Gateway {
-  async fn new() -> Gateway {
+  pub(crate) async fn new() -> Gateway {
     static FILES: AtomicUsize = AtomicUsize::new(0);
     let key_file = std::env::temp_dir().join(format!(
       "bmo-brain-stand-in-key-{}-{}",
@@ -142,6 +152,7 @@ impl Gateway {
       asks: Arc::new(AtomicUsize::new(0)),
       unknown: Arc::new(AtomicBool::new(false)),
       limit: Arc::new(AtomicUsize::new(0)),
+      slow_over: Arc::new(AtomicUsize::new(0)),
       seen: Arc::new(std::sync::Mutex::new(Vec::new())),
       asked_at: Arc::new(std::sync::Mutex::new(Vec::new())),
       hanging: Arc::new(AtomicBool::new(false)),
@@ -161,7 +172,7 @@ impl Gateway {
     }
   }
 
-  fn config(&self, model: &str) -> EmbeddingConfig {
+  pub(crate) fn config(&self, model: &str) -> EmbeddingConfig {
     EmbeddingConfig {
       address: self.base.clone(),
       key_file: self.key_file.clone(),
@@ -310,7 +321,7 @@ async fn a_write_wakes_the_embedder_and_it_keeps_the_rows_vector() {
       .fetch_one(&served.store.pool)
       .await
       .unwrap();
-  assert_eq!((dims, vector), (8, embedded("The automobile is parked outside.")));
+  assert_eq!((dims, vector), (DIMS as i32, embedded("The automobile is parked outside.")));
   embedder.abort();
 }
 
@@ -329,7 +340,7 @@ async fn the_backfill_embeds_every_live_row_lacking_a_vector() {
   let after = client.health().await.unwrap().embedding.unwrap();
   assert_eq!(
     (after.vectorised, after.lacking, after.model.as_str(), after.dims),
-    (3, 0, "stand-in", 8)
+    (3, 0, "stand-in", 12)
   );
   // Two batches of two at most: the gateway was asked twice.
   assert_eq!(gateway.gate.asks.load(Ordering::SeqCst), 2);

@@ -4,9 +4,9 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::NodeWant;
 use crate::wire::Labels;
 use crate::{Memory, Standing, SubjectKey};
+use crate::{NodeRef, NodeWant};
 
 /// A turn, as recall reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -42,6 +42,42 @@ pub struct RecallAsk {
   /// handed, ending none; false where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub step: Option<bool>,
+  /// Instructions alone, or everything but them; both where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub only: Option<Only>,
+  /// Whether the answer says how each row came and which the budget left out; with `record` false alone.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub explain: Option<bool>,
+}
+
+/// Which half of a recall an ask takes: the instructions (what a holder left, rules and situation rows), or
+/// everything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Only {
+  Instructions,
+  Memories,
+}
+
+/// How a row came to a turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Trail {
+  pub memory_id: i64,
+  /// The steps from a matched node or named subject; null where none leads to the row.
+  pub hops: Option<i64>,
+  /// The matched nodes and named subjects it came by, then the matters crossed to it.
+  pub through: Vec<NodeRef>,
+}
+
+/// What an explained recall says beside its block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Explained {
+  /// The trail of each row chosen, in the order chosen.
+  pub chosen: Vec<Trail>,
+  /// The trail of each row the budget left out.
+  pub left_out: Vec<Trail>,
 }
 
 /// Which part of the block a memory was chosen for.
@@ -94,9 +130,11 @@ pub struct Recall {
   pub unconsolidated_importance: i64,
   /// Whether that sum has reached the brain's threshold, so a consolidation is due.
   pub consolidation_due: bool,
-  /// The rows whose release condition this turn held, ended as invalidated by this recall.
+  /// The rows chosen that this turn may have ended, tied as ending to a node it matched; recall closes none.
   #[serde(default)]
-  pub released: Vec<i64>,
+  pub ending: Vec<i64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub explain: Option<Explained>,
 }
 
 /// A session folded or handed off.
@@ -194,6 +232,16 @@ pub struct Rules {
   /// The cosine at which a node's words and another's are near enough to be asked about before a second node is
   /// made.
   pub node_similarity: f64,
+  /// The cosine at which a turn's piece and a node's phrasing match, so the rows tied to the node are reached.
+  pub node_match: f64,
+  /// The lower cosine at which an instruction tied to the node attaches.
+  pub node_instruction: f64,
+  /// How many steps recall crosses from a matched row to rows sharing a matter with it.
+  pub node_hops: i64,
+  /// The cosine at least which a row counts as near the words in meaning where its stems alone are common ones.
+  pub meaning_floor: f64,
+  /// The share of the brain's live rows above which a stem, held by more than three, is a common one.
+  pub common_stem_share: f64,
   /// The importance at which an unconsolidated episode tags its room's episodes written around it.
   pub tag_importance: i64,
   /// The sum of importance of unconsolidated episodes that triggers a consolidation.
@@ -234,6 +282,11 @@ impl Default for Rules {
       previous_value_days: 30,
       condition_share: 0.5,
       node_similarity: 0.8,
+      node_match: 0.62,
+      node_instruction: 0.52,
+      node_hops: 2,
+      meaning_floor: 0.5,
+      common_stem_share: 0.05,
       tag_importance: 8,
       consolidation_threshold: 150,
       rumor_fade_days: 30,

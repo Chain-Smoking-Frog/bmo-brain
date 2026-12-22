@@ -17,6 +17,7 @@ mod history;
 mod holder_command;
 mod keys;
 mod learning;
+mod matching;
 mod mcp;
 mod misses;
 mod nodes;

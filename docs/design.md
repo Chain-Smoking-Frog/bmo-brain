@@ -230,8 +230,7 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
   fact or a rumor by the rule below. A `pending` row is one a person asked to be approved.
 - **A fixed row may not be overwritten.** A memory that must not change, such as a rule of a service's use,
   carries `fixed`, given as it is written or set on a live row later. No version, merge, status move but a
-  pending row's approval, learning or brain file's row of its key changes or closes it, each refused whole, and
-  no turn's release words end it. Any writer fixes a row, a head alone in an org brain. Lifting a fix is a
+  pending row's approval, learning or brain file's row of its key changes or closes it, each refused whole. Any writer fixes a row, a head alone in an org brain. Lifting a fix is a
   person's act at the console, so no tool an agent writes with lifts it. Setting and lifting a fix change the
   flag where the row stands and write no version.
 - **No row is deleted.** Letting a brain go, by its owner, is the one removal, and it removes the brain
@@ -394,9 +393,27 @@ and `concepts`, phrases naming what is being done), the session's key and the mo
 The brain answers a block and a list of what it chose.
 
 - **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
-  already: the rows that stand in the core are neither printed nor searched, and a row handed before is left out
-  rather than marked, after the reranker's cut. A step ends no row, since the words of a tool call are no one's
-  word that a situation has come true.
+  already: of the core only the instructions its words match are printed, and a row handed before is left out
+  rather than marked, after the reranker's cut.
+- **Recall closes nothing.** No words end a memory. A row tied as ending to a node the turn matches, and handed
+  out for another reason, carries a line saying it may have ended and is named in `ending`; whoever confirms it
+  closes it.
+- **Nodes are matched by meaning.** The turn's words are cut into pieces of at most 300 characters and the last
+  four embedded with no instruction, apart from the words whole, so a long turn still matches. A node's score is
+  the greatest cosine of a piece with one of its phrasings; a matter is matched too where the turn holds every
+  stem of a phrasing. The score at `node_match` matches it for memories, at the lower `node_instruction` for
+  instructions.
+- **Where a node is matched, rows are grouped:** first by how many of three kinds the turn matched of them, the
+  situation, the person or room, and the matter, item or repository, then by the steps from a match. A row
+  sharing a matter with a matched row is a step from it, up to `node_hops`. The reranker and the selection
+  reorder within a group only. A row about a person, a room or a matter none of which matched is not brought by
+  its situation alone. With no node matched, the order is that below.
+- **Instructions are chosen by their nodes:** what a holder left, `rule` rows and situation rows. One tied to no
+  node, carrying a condition no situation tie stands for, or tied to `node:always`, stands as before; the rest
+  attach where a node of theirs is matched at the lower score or could not be measured, within the budget, and
+  never outside the rooms they are tied to. `only` asks for the instructions alone or for everything else.
+- **A recall explains itself** where `explain` is asked, with `record` false alone: each row's matched nodes,
+  named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
@@ -421,7 +438,9 @@ The brain answers a block and a list of what it chose.
   those of its text and of its recall condition, are indexed the same way, so a turn's word reaches every
   memory holding a word of the same stem, and a stop word reaches none. A memory's stems below are these.
 - **The searched part's candidates** are the live rows a cue reaches, about a subject the turn names or
-  holding one of its stems, and the rows whose recall condition the turn says. Nothing drops a candidate for
+  holding one of its stems, the rows whose recall condition the turn says, and the rows tied to a matched node.
+  Where the words were found by meaning, a row only common stems reach is none: a stem held by more than three
+  rows and more than `common_stem_share` of them, on a row no nearer than `meaning_floor`. Nothing drops a candidate for
   its age or its disuse: where more rows match than the cap reads, the rows whose condition the turn may say
   come first, then the rows holding the heaviest cues, each cue weighing ln(N / fan_j), then importance.
 - **Relevance** is how strongly the turn's cues point at a row, after ACT-R's spreading activation:
@@ -518,14 +537,6 @@ The brain answers a block and a list of what it chose.
   one. A line that would carry the chosen rows past their room, what is left of the budget or the searched
   part's share of it, is passed over, and the selection runs until the candidates are spent, so a near-double
   of a row in the block comes late and is the first the room leaves out.
-- **A release condition that comes true ends the memory.** Where the turn's words hold a row's
-  `releaseCondition`, at least the share of its words the rules name, that situation has come true: the row is
-  not handed out, and recall moves it to `invalidated` with the moment and the condition as its reason, whether
-  or not the row would have been carried, committed with the rest of the recall or, where the recall waits
-  for a gateway's answer, before it does, so nothing of the database is held while it waits. The answer names
-  each row it released. A held row is never among them: only its holder's withdrawal ends it, and a turn that
-  says its release condition is handed the row all the same (「What a holder leaves」). A step and a probe end
-  none.
 - **Only live rows, with their span.** A row goes out with the dates it holds for, since its `validFrom` and,
   where it has one, until its `validTo`; a row whose predecessor was superseded lately goes out with one line
   saying what the previous value was and until when, or that the previous value was retracted.
@@ -792,9 +803,7 @@ caller gives, reads nothing in it, and lets that key alone, and nothing else, en
   gave it; the copies are read, used and closed together by the holder's acts, and never apart.
 - **Nobody changes a held row while it stands.** A version, a merge naming one, a status move, a
   restoration of its lineage, a learning that strengthens or replaces it and an injection that would stand a
-  row over its key all reach a held row and are refused, the sentence naming the holder. A turn's release
-  condition never reaches one either: a turn ends only the brain's own rows, and a held row whose release
-  condition a turn says is handed to the turn all the same (「Recall」). Its words, its type, its subjects,
+  row over its key all reach a held row and are refused, the sentence naming the holder. Its words, its type, its subjects,
   its conditions and its importance are the holder's, not the agent's whose brain holds them, not a person's
   at the screen, not another holder's. What a held row is used for is recorded like any other row's: a
   hand-out and a confirmation change nothing.
@@ -857,8 +866,8 @@ the brain decides what of it is handed. Nothing is merged or copied, and each ag
   room's number (`room`, `chat_id`, `path`, `scope`). It is handed only to a reading in that room, and a row
   that names a second room to none; a reading in no room is handed the rows bound to none.
 - **The routes are its own** (`docs/boundary-api.md`, 「Shared reading」): a list, the likes of a candidate and a
-  recall. The recall is the searched part alone, with no core, nothing owed, no replaced value and no release
-  condition ending a row, and the session's opening hides nothing, the reader having written none of it.
+  recall. The recall is the searched part alone, with no core, nothing owed, no replaced value and no ending
+  named, and the session's opening hides nothing, the reader having written none of it.
 - **The brain read keeps no trace:** no use of a row, no ask or miss counted. What a session was handed is
   marked under the reader's brain, whose fold clears it.
 

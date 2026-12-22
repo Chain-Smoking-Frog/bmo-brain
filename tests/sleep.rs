@@ -224,6 +224,8 @@ fn ask(words: &str) -> RecallAsk {
     budget_tokens: None,
     record: Some(false),
     step: None,
+    only: None,
+    explain: None,
   }
 }
 

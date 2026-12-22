@@ -29,6 +29,8 @@ pub(super) struct Block {
   pub(super) lines: Vec<String>,
   pub(super) chosen: Vec<RecallChoice>,
   pub(super) spent: i64,
+  /// The places, in the rows offered, of those the budget left out: by part, then place.
+  pub(super) left_out: Vec<(usize, usize)>,
 }
 
 /// The block: the core first, then what is owed to a named subject, then the rest of the searched part by Maximal
@@ -41,10 +43,14 @@ pub(super) fn compose(
   [core, must, standing]: [&[Weighed]; 3],
   marked: &BTreeSet<i64>,
   before: &BTreeMap<i64, Previous>,
+  ending: &BTreeSet<i64>,
 ) -> Block {
   let printed = |weighed: &Weighed| {
     let id = weighed.memory.id;
-    let line = line(&weighed.memory, marked.contains(&id), before.get(&id));
+    let mut line = line(&weighed.memory, marked.contains(&id), before.get(&id));
+    if ending.contains(&id) {
+      line.push_str(" (may have ended: check, then close it)");
+    }
     let cost = tokens(&line);
     (line, cost)
   };
@@ -52,9 +58,11 @@ pub(super) fn compose(
   let mut chosen: Vec<RecallChoice> = Vec::new();
   let mut spent = 0;
   let mut chosen_stems: Vec<&BTreeSet<String>> = Vec::new();
-  for weighed in core {
+  let mut left_out = Vec::new();
+  for (place, weighed) in core.iter().enumerate() {
     let (line, cost) = printed(weighed);
     if spent + cost > budget {
+      left_out.push((0, place));
       continue;
     }
     spent += cost;
@@ -70,26 +78,38 @@ pub(super) fn compose(
     chosen_stems.push(&weighed.stems);
   }
   let mut searched: Vec<(String, i64)> = standing.iter().map(printed).collect();
-  let offered: Vec<Offered<'_>> = standing
-    .iter()
-    .zip(&searched)
-    .map(|(weighed, (_, cost))| Offered {
-      relevance: weighed.rerank.or(weighed.activation),
-      stems: &weighed.stems,
-      cost: *cost,
-    })
-    .collect();
   let room = (budget - spent).max((budget as f64 * rules.searched_share) as i64);
-  for place in diverse(&offered, &chosen_stems, rules.mmr_lambda, room) {
-    let (weighed, (line, cost)) = (&standing[place], std::mem::take(&mut searched[place]));
-    spent += cost;
-    lines.push(line);
-    chosen.push(choice(weighed, RecallPart::Searched, false, marked.contains(&weighed.memory.id), cost));
+  let mut used = 0;
+  // Each group of the order is selected for difference apart, so none passes a group before it.
+  let mut start = 0;
+  for group in standing.chunk_by(|a, b| a.group() == b.group()) {
+    let offered: Vec<Offered<'_>> = group
+      .iter()
+      .zip(&searched[start..])
+      .map(|(weighed, (_, cost))| Offered {
+        relevance: weighed.rerank.or(weighed.activation),
+        stems: &weighed.stems,
+        cost: *cost,
+      })
+      .collect();
+    let picked = diverse(&offered, &chosen_stems, rules.mmr_lambda, room - used);
+    let passed: BTreeSet<usize> = (0..group.len()).filter(|at| !picked.contains(at)).collect();
+    left_out.extend(passed.into_iter().map(|at| (2, start + at)));
+    for at in picked {
+      let (weighed, (line, cost)) = (&group[at], std::mem::take(&mut searched[start + at]));
+      used += cost;
+      spent += cost;
+      lines.push(line);
+      chosen.push(choice(weighed, RecallPart::Searched, false, marked.contains(&weighed.memory.id), cost));
+      chosen_stems.push(&weighed.stems);
+    }
+    start += group.len();
   }
   Block {
     lines,
     chosen,
     spent,
+    left_out,
   }
 }
 

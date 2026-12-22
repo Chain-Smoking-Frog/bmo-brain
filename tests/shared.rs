@@ -292,7 +292,7 @@ async fn a_shared_recall_leaves_the_brain_read_as_it_was_and_marks_under_the_rea
   asked.ask.session_opened_at = Some(1);
   let first = client.shared_recall(brain, &asked).await.unwrap();
   assert_eq!(chosen(&first), [row]);
-  assert!(first.released.is_empty());
+  assert!(first.ending.is_empty());
   assert_eq!((first.unconsolidated_importance, first.consolidation_due), (0, false));
   let again = client.shared_recall(brain, &asked).await.unwrap();
   assert!(again.chosen.is_empty() && again.block.is_empty(), "{again:?}");

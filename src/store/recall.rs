@@ -3,13 +3,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use bmo_brain_client::{Fold, Memory, Probed, Recall, RecallAsk, RecallHealth};
+use bmo_brain_client::{Explained, Fold, Memory, Only, Probed, Recall, RecallAsk, RecallHealth};
 use sqlx::{PgConnection, Postgres, Transaction};
 use tokio::task::JoinSet;
 
 use super::block::{Block, compose};
-use super::brains::{brain_of, event_scope, given};
-use super::cues::{Cues, Situation, holds};
+use super::brains::{brain_of, given};
+use super::cues::{Cues, Situation};
+use super::matching::{Matched, Nodes, Turned, UNTIED, instruction};
 use super::misses::Asked;
 use super::ranking::{Weighed, active_before};
 use super::reading::{Offering, Reading};
@@ -20,7 +21,7 @@ use super::uses::mark;
 use super::vectors::Query;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, widened};
-use super::{Fault, Held, Store, now, publish};
+use super::{Fault, Held, Store, now};
 
 /// The types the searched part never offers: the persona goes into a prompt by its own route, and an episode
 /// is consolidation's material.
@@ -56,13 +57,41 @@ struct TurnRead<'a> {
   at: i64,
   reading: &'a Reading,
   situation: &'a Situation,
-  core_ids: &'a BTreeSet<i64>,
   offering: Offering<'a>,
 }
 
-/// What a recall's search came to: the cues it ended on, what is owed, the rest, and whether any row was reached.
+impl TurnRead<'_> {
+  /// Whether the ask takes such a row: instructions alone, everything but them, or either.
+  fn takes(&self, memory: &Memory) -> bool {
+    match self.ask.only {
+      Some(Only::Instructions) => instruction(memory),
+      Some(Only::Memories) => !instruction(memory),
+      None => true,
+    }
+  }
+}
+
+/// The vectors a recall waits for: the turn's words whole, and their last pieces.
+struct Embedding {
+  whole: JoinSet<Option<Query>>,
+  pieces: JoinSet<Vec<Vec<f32>>>,
+}
+
+/// What the searched part's rows are held to.
+struct Given<'a> {
+  matched: &'a Matched,
+  cues: &'a Cues,
+  owed: &'a BTreeSet<i64>,
+  /// Whether the turn's words were found by meaning.
+  meant: bool,
+}
+
+/// What a recall's search came to: the cues it ended on, the core, what is owed, the rest, what the turn matched
+/// and whether any row was reached.
 struct Search {
   cues: Cues,
+  matched: Matched,
+  core: Vec<Memory>,
   must: Vec<Weighed>,
   standing: Vec<Weighed>,
   any: bool,
@@ -130,7 +159,6 @@ impl Store {
     brain_id: i64,
     opened_at: Option<i64>,
     named: &[i64],
-    core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<Memory>> {
     let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
       "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' \
@@ -146,9 +174,52 @@ impl Store {
     .bind(named)
     .fetch_all(&mut *conn)
     .await?;
+    self.members(conn, rows).await
+  }
+
+  /// The instructions a turn is given before the sheet heads: of the room's situation rows and what holders
+  /// left, those that attach, then every other instruction a matched node attaches. A step is given the matched
+  /// ones alone, the rest having stood at its turn's opening.
+  async fn instructions(
+    &self,
+    conn: &mut PgConnection,
+    turn: &TurnRead<'_>,
+    matched: &Matched,
+  ) -> Held<Vec<Memory>> {
+    let mut found: Vec<Memory> = Vec::new();
+    // A probe's row is looked for in the search alone.
+    if turn.purpose.reader().is_some() || turn.purpose == Purpose::Probe {
+      return Ok(found);
+    }
+    let step = turn.purpose == Purpose::Step;
+    let standing = self.standing_rows(conn, turn.brain_id, turn.situation.room).await?;
+    let mut members = self.members(conn, standing).await?;
+    // A step is given what a measured node attaches alone: its turn's opening gave the rest.
+    let now = |memory: &Memory| {
+      matched.attaches(memory) && (!step || !matched.standing(memory) && matched.measured(memory))
+    };
+    members.retain(|memory| now(memory));
+    found.append(&mut members);
+    let ids: BTreeSet<i64> = matched
+      .attaching_nodes()
+      .into_iter()
+      .flat_map(|node| turn.reading.tied_to(node))
+      .copied()
+      .filter(|id| !found.iter().any(|memory| memory.id == *id))
+      .collect();
+    let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
+      "SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1) AND status = 'active' \
+       AND (held_by IS NOT NULL OR type IN ('rule', 'situation')) AND ($2::bigint IS NULL OR created_at <= $2) \
+       ORDER BY importance DESC, id"
+    ))
+    .bind(ids.into_iter().collect::<Vec<i64>>())
+    .bind(turn.offering.opened_at)
+    .fetch_all(&mut *conn)
+    .await?;
     let mut members = self.members(conn, rows).await?;
-    members.retain(|memory| !core_ids.contains(&memory.id));
-    Ok(members)
+    members.retain(|memory| !matched.standing(memory) && now(memory));
+    found.append(&mut members);
+    Ok(found)
   }
 
   /// A turn's recall: the core that stands on every turn of the room, and the searched part under the budget;
@@ -193,7 +264,7 @@ impl Store {
 
   /// A turn's and a step's recall are counted for the health answer, a probe handing no one anything.
   async fn recall_for(&self, brain_id: i64, ask: &RecallAsk, purpose: Purpose) -> Held<Recall> {
-    let mut watch = self.recalls.watch(purpose != Purpose::Probe);
+    let mut watch = self.recalls.watch(purpose != Purpose::Probe && ask.explain != Some(true));
     let answer = self.recalled(&mut watch, brain_id, ask, purpose).await;
     match &answer {
       Err(Fault::BadRequest(_) | Fault::NotFound(_)) => watch.refused(),
@@ -221,11 +292,18 @@ impl Store {
       }
       None => self.rules.budget_tokens,
     };
+    let explain = ask.explain == Some(true);
+    if explain && ask.record != Some(false) {
+      return Err(Fault::BadRequest("explain is asked with record false.".to_owned()));
+    }
     // The turn's words embedded beside the reading of the brain, on a task of their own that ends with the recall.
-    let mut embedding = JoinSet::new();
+    let mut embedding = Embedding {
+      whole: JoinSet::new(),
+      pieces: JoinSet::new(),
+    };
     if purpose != Purpose::Probe {
       let (store, words) = (self.clone(), ask.words.clone());
-      embedding.spawn(async move { store.query_vector(&words).await });
+      embedding.whole.spawn(async move { store.query_vector(&words).await });
     }
     let at = now();
     let mut tx = self.begin().await?;
@@ -235,18 +313,16 @@ impl Store {
       brain_of(&mut tx, reader).await?;
     }
     let situation = Situation::read(&mut tx, brain_id, ask).await?;
-
-    // The situations this turn holds, and with them the rows they end: a row whose release condition the turn
-    // says is not handed out, and is moved to invalidated with that condition as its reason. The words of a
-    // step or a probe are no one's word that a situation has come true, so they end nothing.
-    let released = if purpose == Purpose::Turn {
-      self.release_in(&mut tx, brain_id, &situation.asked, at).await?
-    } else {
-      Vec::new()
-    };
-    index_words(&mut tx, brain_id).await?;
-    // Read once the rows this turn ends are ended, so none of them is among it.
+    // An explained recall writes nothing, the index of new rows' words included.
+    if !explain {
+      index_words(&mut tx, brain_id).await?;
+    }
     let reading = Reading::of(&mut tx, &self.reading, brain_id).await?;
+    let nodes = self.read_nodes(&mut tx, brain_id).await?;
+    if purpose != Purpose::Probe && !nodes.is_empty() && self.vectors.configured() {
+      let (store, words) = (self.clone(), ask.words.clone());
+      embedding.pieces.spawn(async move { store.piece_vectors(&words).await });
+    }
 
     // What a shared reading may stand on, its room read off the ask: this brain may hold no subject for it.
     let allowed = match reader {
@@ -256,14 +332,6 @@ impl Store {
       }
       None => None,
     };
-    // A shared reading is the searched part alone.
-    let core = match reader {
-      Some(_) => Vec::new(),
-      None => self.core_rows(&mut tx, brain_id, &situation).await?,
-    };
-    let core_ids: BTreeSet<i64> = core.iter().map(|row| row.id).collect();
-    // A step and a probe are the searched part alone: the core's rows are neither printed nor searched.
-    let core = if purpose == Purpose::Turn { self.members(&mut tx, core).await? } else { Vec::new() };
 
     let turn = TurnRead {
       brain_id,
@@ -272,7 +340,6 @@ impl Store {
       at,
       reading: &reading,
       situation: &situation,
-      core_ids: &core_ids,
       // The reader writes nothing into this brain, so nothing here is its session's own.
       offering: Offering {
         unsearched: &UNSEARCHED,
@@ -280,7 +347,7 @@ impl Store {
         allowed: allowed.as_ref(),
       },
     };
-    let (mut tx, mut found) = self.search(tx, watch, embedding, &turn).await?;
+    let (mut tx, mut found) = self.search(tx, watch, embedding, nodes, &turn).await?;
 
     // The reranker is waited for with nothing of the database held: what the recall has written so far, the rows
     // it released among it, is committed first.
@@ -306,9 +373,37 @@ impl Store {
       }
     }
     watch.enter(Stage::Choosing);
-    let block = self
-      .choose(&mut tx, &turn, budget, core, found.must, found.standing, &found.cues)
+    let ending: BTreeSet<i64> = match reader {
+      Some(_) => BTreeSet::new(),
+      None => found
+        .core
+        .iter()
+        .chain(found.must.iter().chain(&found.standing).map(|weighed| &weighed.memory))
+        .filter(|memory| found.matched.ending(memory))
+        .map(|memory| memory.id)
+        .collect(),
+    };
+    let core = std::mem::take(&mut found.core);
+    let (block, offered) = self
+      .choose(&mut tx, &turn, budget, core, found.must, found.standing, &found.cues, &ending)
       .await?;
+    // Another brain's nodes are not another agent's to read.
+    let explained = (explain && reader.is_none()).then(|| {
+      let trail = |memory: &Memory| found.matched.trail(memory, &reading);
+      Explained {
+        chosen: block
+          .chosen
+          .iter()
+          .filter_map(|choice| offered.iter().flatten().find(|m| m.memory.id == choice.memory_id))
+          .map(|weighed| trail(&weighed.memory))
+          .collect(),
+        left_out: block
+          .left_out
+          .iter()
+          .map(|(part, place)| trail(&offered[*part][*place].memory))
+          .collect(),
+      }
+    });
 
     if ask.record.unwrap_or(true) {
       self.record(&mut tx, &turn, &block, found.any).await?;
@@ -324,12 +419,13 @@ impl Store {
     self.commit(tx).await?;
     Ok(Recall {
       block: block.lines.join("\n"),
+      ending: block.chosen.iter().map(|c| c.memory_id).filter(|id| ending.contains(id)).collect(),
+      explain: explained,
       chosen: block.chosen,
       token_count: block.spent,
       budget_tokens: budget,
       unconsolidated_importance,
       consolidation_due,
-      released,
     })
   }
 
@@ -355,20 +451,19 @@ impl Store {
     self.count_ask(conn, turn.brain_id, Asked::Recall, &turn.ask.words, any).await
   }
 
-  /// The core: the room's situation rules and the head of each speaker's sheet, at most the cap of their facts;
-  /// the room's rules and the rest are candidates of the searched part like any other row.
-  async fn core_rows(
+  /// The rows that stand on every turn of the room where nothing says otherwise: its situation rows by
+  /// importance, then what holders left, by their keys (「What a holder leaves」).
+  async fn standing_rows(
     &self,
     conn: &mut PgConnection,
     brain_id: i64,
-    situation: &Situation,
+    room: Option<i64>,
   ) -> Held<Vec<MemoryRow>> {
-    let room = situation.room;
-    let mut core: Vec<MemoryRow> = Vec::new();
+    let mut rows: Vec<MemoryRow> = Vec::new();
     if let Some(room) = room {
-      core.extend(
+      rows.extend(
         sqlx::query_as::<_, MemoryRow>(&format!(
-          "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' \
+          "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' AND NOT node \
            AND type = 'situation' AND id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = $2) \
            ORDER BY importance DESC, id"
         ))
@@ -378,30 +473,42 @@ impl Store {
         .await?,
       );
     }
-    // What a holder left stands on every turn of every room, by its holder's key and then its own (「What a
-    // holder leaves」), ahead of the sheet heads and never among the searched part's candidates.
-    core.extend(held_rows(conn, brain_id).await?);
-    let mut core_ids: BTreeSet<i64> = core.iter().map(|row| row.id).collect();
+    let seen: BTreeSet<i64> = rows.iter().map(|row| row.id).collect();
+    rows.extend(held_rows(conn, brain_id).await?.into_iter().filter(|row| !seen.contains(&row.id)));
+    Ok(rows)
+  }
+
+  /// The head of each speaker's sheet, at most the cap of their facts.
+  async fn sheet_heads(
+    &self,
+    conn: &mut PgConnection,
+    brain_id: i64,
+    situation: &Situation,
+  ) -> Held<Vec<Memory>> {
     let cap = Some(self.rules.core_fact_cap.max(0));
+    let mut rows: Vec<MemoryRow> = Vec::new();
+    let mut seen = BTreeSet::new();
     for speaker in &situation.speakers {
-      for row in sheet_rows(conn, brain_id, *speaker, room, cap).await? {
-        if core_ids.insert(row.id) {
-          core.push(row);
+      for row in sheet_rows(conn, brain_id, *speaker, situation.room, cap).await? {
+        if seen.insert(row.id) {
+          rows.push(row);
         }
       }
     }
-    Ok(core)
+    self.members(conn, rows).await
   }
 
-  /// The searched part: the rows the turn's cues reach and the rows nearest its words in meaning. Where none
+  /// The turn's core and searched part. The searched part is the rows the turn's cues reach, the rows nearest its
+  /// words in meaning, the rows tied to the nodes it matches and those sharing a matter with them. Where none
   /// stands, the turn's stems are widened to the brain's stems that share their beginning, and the search by
-  /// cues runs once more. A walk from both then reaches across the subjects rows share and gives every candidate
-  /// its activation.
+  /// cues runs once more. A walk from all of them then reaches across the subjects rows share and gives every
+  /// candidate its activation.
   async fn search(
     &self,
     mut tx: Transaction<'static, Postgres>,
     watch: &mut Watch<'_>,
-    mut embedding: JoinSet<Option<Query>>,
+    mut embedding: Embedding,
+    nodes: Nodes,
     turn: &TurnRead<'_>,
   ) -> Held<(Transaction<'static, Postgres>, Search)> {
     let TurnRead {
@@ -411,33 +518,76 @@ impl Store {
       at,
       reading,
       situation,
-      core_ids,
       offering,
     } = *turn;
     let (asked, named) = (&situation.asked, &situation.named);
     let mut cues = Cues::over(reading, named, &situation.stems);
-    let mut standing = self.reached(&mut tx, reading, offering, &cues, asked, core_ids).await?;
+    let nobody = BTreeSet::new();
+    let mut standing = self.reached(&mut tx, reading, offering, &cues, asked, &nobody).await?;
 
-    // The gateway is waited for with nothing of the database held: what the recall has written so far, the rows
-    // it released among it, is committed first.
-    let answered = match embedding.try_join_next() {
-      Some(answered) => Some(answered),
-      None if embedding.is_empty() => None,
-      None => {
-        self.commit(tx).await?;
-        watch.enter(Stage::Embedding);
-        let answered = embedding.join_next().await;
-        watch.enter(Stage::Reading);
-        tx = self.begin().await?;
-        answered
+    // The gateway is waited for with nothing of the database held: what the recall has written so far is
+    // committed first.
+    let mut answered = embedding.whole.try_join_next();
+    let mut pieces = embedding.pieces.try_join_next();
+    if answered.is_none() && !embedding.whole.is_empty() || pieces.is_none() && !embedding.pieces.is_empty()
+    {
+      self.commit(tx).await?;
+      watch.enter(Stage::Embedding);
+      if answered.is_none() {
+        answered = embedding.whole.join_next().await;
       }
-    };
-    let query = answered.transpose().map_err(|why| Fault::Failed(why.to_string()))?.flatten();
+      if pieces.is_none() {
+        pieces = embedding.pieces.join_next().await;
+      }
+      watch.enter(Stage::Reading);
+      tx = self.begin().await?;
+    }
+    let failed = |why: tokio::task::JoinError| Fault::Failed(why.to_string());
+    let query = answered.transpose().map_err(failed)?.flatten();
+    let pieces = pieces.transpose().map_err(failed)?.unwrap_or_default();
     if purpose != Purpose::Probe && self.vectors.configured() && !ask.words.trim().is_empty() {
       watch.meant = Some(query.is_some());
     }
+    let turned = Turned {
+      stems: &situation.stems,
+      concepts: &ask.concepts,
+      people: situation.people.clone(),
+      others: situation.others.clone(),
+    };
+    let mut matched = self.matched(nodes, turned, &pieces);
+
+    // What is owed to a named subject is a candidate however the cap on candidates fell.
+    let owed = match purpose.reader() {
+      Some(_) => Vec::new(),
+      None => self.owed(&mut tx, brain_id, offering.opened_at, named).await?,
+    };
+    let owed_ids: BTreeSet<i64> = owed.iter().map(|memory| memory.id).collect();
+    // The instructions given ahead of the search are never among its candidates; one owed to a named subject
+    // stays owed, under no budget.
+    let mut core = self.instructions(&mut tx, turn, &matched).await?;
+    core.retain(|memory| !owed.iter().any(|owed| owed.id == memory.id));
+    let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
+    if purpose == Purpose::Step || purpose == Purpose::Probe {
+      // A step prints no row that stood at its turn's opening, nor searches one.
+      let rows = self.standing_rows(&mut tx, brain_id, situation.room).await?;
+      core_ids.extend(rows.into_iter().map(|row| row.id));
+    }
+    if purpose.reader().is_none() && ask.only != Some(Only::Instructions) {
+      let mut heads = self.sheet_heads(&mut tx, brain_id, situation).await?;
+      heads.retain(|memory| !core_ids.contains(&memory.id));
+      core_ids.extend(heads.iter().map(|memory| memory.id));
+      if purpose == Purpose::Turn {
+        core.append(&mut heads);
+      }
+    }
+    if purpose == Purpose::Probe {
+      core.clear();
+    }
+    core.retain(|memory| turn.takes(memory));
+    standing.retain(|weighed| !core_ids.contains(&weighed.memory.id));
+
     if let Some(query) = &query {
-      for (memory, similarity) in self.nearest_offered(&mut tx, turn, query).await? {
+      for (memory, similarity) in self.nearest_offered(&mut tx, turn, query, &core_ids).await? {
         match standing.iter_mut().find(|weighed| weighed.memory.id == memory.id) {
           Some(weighed) => weighed.vector = similarity,
           None => {
@@ -453,40 +603,101 @@ impl Store {
       if !wider.is_empty() {
         let cue_stems: BTreeSet<String> = situation.stems.iter().cloned().chain(wider).collect();
         cues = Cues::over(reading, named, &cue_stems);
-        standing = self.reached(&mut tx, reading, offering, &cues, asked, core_ids).await?;
+        standing = self.reached(&mut tx, reading, offering, &cues, asked, &core_ids).await?;
       }
     }
-    // What is owed to a named subject is a candidate however the cap on candidates fell.
-    let owed = match purpose.reader() {
-      Some(_) => Vec::new(),
-      None => self.owed(&mut tx, brain_id, offering.opened_at, named, core_ids).await?,
-    };
-    let owed_ids: BTreeSet<i64> = owed.iter().map(|memory| memory.id).collect();
-    for memory in owed {
-      if !standing.iter().any(|weighed| weighed.memory.id == memory.id) {
+    // The rows the matched nodes lead to, and those across the matters they and the named subjects' rows hold.
+    if matched.grouped() {
+      let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
+      let tied = matched.tied(reading, offering);
+      let mut new: Vec<i64> =
+        tied.iter().copied().filter(|id| !held.contains(id) && !core_ids.contains(id)).collect();
+      new.truncate(CANDIDATES_MOST * 2);
+      // A row about someone or something else is not brought by its situation alone.
+      let mut from: Vec<i64> = tied.iter().copied().filter(|id| held.contains(id)).collect();
+      for memory in self.members_of(&mut tx, &new).await? {
+        let weighed = self.weigh(memory, reading, &cues, asked);
+        if matched.kinds(&weighed, weighed.said) > 0 {
+          from.push(weighed.memory.id);
+          standing.push(weighed);
+        }
+      }
+      for subject in &situation.others {
+        from.extend(reading.rows_about(*subject, offering, CANDIDATES_MOST).unwrap_or_default());
+      }
+      let mut crossed = matched.cross(reading, offering, &from, self.rules.node_hops, CANDIDATES_MOST);
+      let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
+      crossed.retain(|id| !held.contains(id) && !core_ids.contains(id));
+      for memory in self.members_of(&mut tx, &crossed).await? {
         standing.push(self.weigh(memory, reading, &cues, asked));
       }
     }
+    for memory in owed {
+      if !core_ids.contains(&memory.id) && !standing.iter().any(|weighed| weighed.memory.id == memory.id) {
+        standing.push(self.weigh(memory, reading, &cues, asked));
+      }
+    }
+    let given = Given {
+      matched: &matched,
+      cues: &cues,
+      owed: &owed_ids,
+      meant: query.is_some(),
+    };
+    standing.retain_mut(|weighed| self.offers(turn, &given, weighed));
     let any = !standing.is_empty();
     self
-      .activate(&mut tx, reading, offering, &cues, asked, core_ids, &mut standing, at)
+      .activate(&mut tx, reading, offering, &cues, asked, &core_ids, &mut standing, at)
       .await?;
+    // The walk adds rows of its own, held to the same.
+    standing.retain_mut(|weighed| self.offers(turn, &given, weighed));
 
-    // What is owed stands first, under no threshold; every other row is at the threshold or above.
+    // What is owed stands first, under no threshold; every other row is at the threshold or above, or a node
+    // leads to it.
     let (mut must, mut standing): (Vec<Weighed>, Vec<Weighed>) =
       standing.into_iter().partition(|weighed| owed_ids.contains(&weighed.memory.id));
-    standing.retain(|weighed| weighed.activation.is_some_and(|a| a >= self.rules.actr_threshold));
+    standing.retain(|weighed| {
+      weighed.hops != UNTIED || weighed.activation.is_some_and(|a| a >= self.rules.actr_threshold)
+    });
     must.sort_by(active_before);
     standing.sort_by(active_before);
     Ok((
       tx,
       Search {
         cues,
+        matched,
+        core,
         must,
         standing,
         any,
       },
     ))
+  }
+
+  /// Whether the searched part takes a row: one the ask takes, not an instruction that does not attach, and
+  /// where meaning answered, not one the common words alone reach. Its place by what the turn matched of it is
+  /// set, where the turn matched any node.
+  fn offers(&self, turn: &TurnRead<'_>, given: &Given<'_>, weighed: &mut Weighed) -> bool {
+    let memory = &weighed.memory;
+    if !turn.takes(memory)
+      || turn.purpose.reader().is_none() && instruction(memory) && !given.matched.attaches(memory)
+    {
+      return false;
+    }
+    if given.matched.grouped() {
+      weighed.kinds = given.matched.kinds(weighed, weighed.said);
+      weighed.hops = match given.matched.hops(weighed.memory.id) {
+        _ if weighed.kinds > 0 => 0,
+        Some(hops) => hops,
+        None => UNTIED,
+      };
+    }
+    !given.meant
+      || given.owed.contains(&weighed.memory.id)
+      || weighed.vector.is_some_and(|cosine| cosine >= self.rules.meaning_floor)
+      || weighed.memory.subjects.iter().any(|subject| turn.situation.named.contains(&subject.id))
+      || weighed.said
+      || weighed.hops != UNTIED
+      || !given.cues.only_common(&weighed.stems, self.rules.common_stem_share)
   }
 
   /// The searched rows nearest the turn's words in meaning, nearest first, each with its cosine.
@@ -495,6 +706,7 @@ impl Store {
     conn: &mut PgConnection,
     turn: &TurnRead<'_>,
     query: &Query,
+    core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<(Memory, Option<f64>)>> {
     let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
     let near = self.nearest_live(conn, turn.brain_id, query, kept).await?;
@@ -511,7 +723,7 @@ impl Store {
     .await?;
     let cosine: BTreeMap<i64, f64> = near.into_iter().collect();
     let mut found = self.members(conn, rows).await?;
-    found.retain(|memory| !turn.core_ids.contains(&memory.id) && turn.offering.allows(memory.id));
+    found.retain(|memory| !core_ids.contains(&memory.id) && turn.offering.allows(memory.id));
     found.sort_by(|a, b| {
       let (x, y) = (cosine.get(&a.id).copied().unwrap_or(0.0), cosine.get(&b.id).copied().unwrap_or(0.0));
       y.partial_cmp(&x).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id))
@@ -536,11 +748,12 @@ impl Store {
     conn: &mut PgConnection,
     turn: &TurnRead<'_>,
     budget: i64,
-    core: Vec<Memory>,
+    mut core: Vec<Memory>,
     mut must: Vec<Weighed>,
     mut standing: Vec<Weighed>,
     cues: &Cues,
-  ) -> Held<Block> {
+    ending: &BTreeSet<i64>,
+  ) -> Held<(Block, [Vec<Weighed>; 3])> {
     let session = &turn.ask.session_key;
     // One step or shared reading of a session at a time from here, so those that run at once hand a row once. A
     // whole recall takes no lock: it can still hold the rows it released, which a step holding the lock may wait
@@ -572,6 +785,7 @@ impl Store {
 
     // A step and a shared reading hand only what the session was not handed yet, cut as the whole was.
     if once {
+      core.retain(|memory| !marked.contains(&memory.id));
       must.retain(|weighed| !marked.contains(&weighed.memory.id));
       standing.retain(|weighed| !marked.contains(&weighed.memory.id));
     }
@@ -591,55 +805,8 @@ impl Store {
     // A replaced row's words were never held to the sharing condition.
     let replacing = if reader.is_some() { Vec::new() } else { replacing };
     let before = self.previous_values(conn, &replacing, turn.at).await?;
-    Ok(compose(&self.rules, budget, [&core, &must, &standing], &marked, &before))
-  }
-
-  /// The rows this turn ends: each live row whose release condition the turn's words hold, moved to
-  /// `invalidated` with the moment and the condition, in the recall's own transaction.
-  async fn release_in(
-    &self,
-    conn: &mut PgConnection,
-    brain_id: i64,
-    asked: &BTreeSet<String>,
-    at: i64,
-  ) -> Held<Vec<i64>> {
-    if asked.is_empty() {
-      return Ok(Vec::new());
-    }
-    let patterns: Vec<String> = asked.iter().map(|word| super::holding(word)).collect();
-    // A row a holder left is never among these: only its holder's withdrawal ends it (docs/design.md,
-    // 「What a holder leaves」), and a turn that says its release condition is handed it all the same. A fixed row
-    // is left standing the same way.
-    let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
-      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' \
-       AND held_by IS NULL AND NOT fixed AND release_condition IS NOT NULL AND release_condition ILIKE ANY($2) \
-       ORDER BY id"
-    ))
-    .bind(brain_id)
-    .bind(&patterns)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut released = Vec::new();
-    for row in rows {
-      let Some(condition) = row.release_condition.as_deref() else {
-        continue;
-      };
-      if !holds(condition, asked, self.rules.condition_share) {
-        continue;
-      }
-      sqlx::query(
-        "UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2, reason = $3 WHERE id = $1",
-      )
-        .bind(row.id)
-        .bind(at)
-        .bind(condition)
-        .execute(&mut *conn)
-        .await?;
-      let memory = self.member_of(conn, brain_id, row.id).await?;
-      publish(conn, "memory.moved", Some(&event_scope(brain_id)), &memory).await?;
-      released.push(row.id);
-    }
-    Ok(released)
+    let block = compose(&self.rules, budget, [&core, &must, &standing], &marked, &before, ending);
+    Ok((block, [core, must, standing]))
   }
 
   /// A session folded or handed off: its marks cleared, so what it knew may attach to the next.

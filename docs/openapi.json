@@ -752,6 +752,30 @@
         ],
         "type": "object"
       },
+      "Explained": {
+        "description": "What an explained recall says beside its block.",
+        "properties": {
+          "chosen": {
+            "description": "The trail of each row chosen, in the order chosen.",
+            "items": {
+              "$ref": "#/components/schemas/Trail"
+            },
+            "type": "array"
+          },
+          "leftOut": {
+            "description": "The trail of each row the budget left out.",
+            "items": {
+              "$ref": "#/components/schemas/Trail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "chosen",
+          "leftOut"
+        ],
+        "type": "object"
+      },
       "Fold": {
         "description": "A session folded or handed off.",
         "properties": {
@@ -2370,6 +2394,14 @@
         ],
         "type": "object"
       },
+      "Only": {
+        "description": "Which half of a recall an ask takes: the instructions (what a holder left, rules and situation rows), or\neverything else.",
+        "enum": [
+          "instructions",
+          "memories"
+        ],
+        "type": "string"
+      },
       "OrgTopic": {
         "description": "One topic as it stands for a member: the memories of the one unit whose word on it holds.",
         "properties": {
@@ -2502,14 +2534,24 @@
             "description": "Whether that sum has reached the brain's threshold, so a consolidation is due.",
             "type": "boolean"
           },
-          "released": {
+          "ending": {
             "default": [],
-            "description": "The rows whose release condition this turn held, ended as invalidated by this recall.",
+            "description": "The rows chosen that this turn may have ended, tied as ending to a node it matched; recall closes none.",
             "items": {
               "format": "int64",
               "type": "integer"
             },
             "type": "array"
+          },
+          "explain": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Explained"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tokenCount": {
             "format": "int64",
@@ -2528,7 +2570,7 @@
           "budgetTokens",
           "unconsolidatedImportance",
           "consolidationDue",
-          "released"
+          "ending"
         ],
         "type": "object"
       },
@@ -2550,6 +2592,24 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "explain": {
+            "description": "Whether the answer says how each row came and which the budget left out; with `record` false alone.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "only": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Only"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instructions alone, or everything but them; both where none is given."
           },
           "record": {
             "description": "Whether the hand-out is recorded as uses and marks; true where none is given.",
@@ -3081,6 +3141,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "common_stem_share": {
+            "default": 0.05,
+            "description": "The share of the brain's live rows above which a stem, held by more than three, is a common one.",
+            "format": "double",
+            "type": "number"
+          },
           "condition_share": {
             "default": 0.5,
             "description": "The share of a condition's words the turn must hold for the condition to match it.",
@@ -3123,6 +3189,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "meaning_floor": {
+            "default": 0.5,
+            "description": "The cosine at least which a row counts as near the words in meaning where its stems alone are common ones.",
+            "format": "double",
+            "type": "number"
+          },
           "misses_kept": {
             "default": 5000,
             "description": "The most misses of its searches by words a brain keeps, the newest.",
@@ -3132,6 +3204,24 @@
           "mmr_lambda": {
             "default": 0.7,
             "description": "The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.",
+            "format": "double",
+            "type": "number"
+          },
+          "node_hops": {
+            "default": 2,
+            "description": "How many steps recall crosses from a matched row to rows sharing a matter with it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "node_instruction": {
+            "default": 0.52,
+            "description": "The lower cosine at which an instruction tied to the node attaches.",
+            "format": "double",
+            "type": "number"
+          },
+          "node_match": {
+            "default": 0.62,
+            "description": "The cosine at which a turn's piece and a node's phrasing match, so the rows tied to the node are reached.",
             "format": "double",
             "type": "number"
           },
@@ -3242,6 +3332,11 @@
           "previous_value_days",
           "condition_share",
           "node_similarity",
+          "node_match",
+          "node_instruction",
+          "node_hops",
+          "meaning_floor",
+          "common_stem_share",
           "tag_importance",
           "consolidation_threshold",
           "rumor_fade_days",
@@ -3354,6 +3449,24 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "explain": {
+            "description": "Whether the answer says how each row came and which the budget left out; with `record` false alone.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "only": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Only"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instructions alone, or everything but them; both where none is given."
           },
           "readerBrainId": {
             "description": "The brain of the agent whose turn it is, under which the session's hand-outs are marked.",
@@ -3764,6 +3877,36 @@
           "subject"
         ],
         "type": "string"
+      },
+      "Trail": {
+        "description": "How a row came to a turn.",
+        "properties": {
+          "hops": {
+            "description": "The steps from a matched node or named subject; null where none leads to the row.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memoryId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "through": {
+            "description": "The matched nodes and named subjects it came by, then the matters crossed to it.",
+            "items": {
+              "$ref": "#/components/schemas/NodeRef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "memoryId",
+          "hops",
+          "through"
+        ],
+        "type": "object"
       },
       "TypeCount": {
         "description": "A type in use in a brain, and how many rows carry it.",
@@ -10349,6 +10492,24 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "explain": {
+            "description": "Whether the answer says how each row came and which the budget left out; with `record` false alone.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "only": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Only"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Instructions alone, or everything but them; both where none is given."
           },
           "record": {
             "description": "Whether the hand-out is recorded as uses and marks; true where none is given.",

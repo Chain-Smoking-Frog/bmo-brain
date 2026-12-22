@@ -348,6 +348,8 @@ async fn recall_core_carries_the_cap_of_a_speakers_facts_newest_first_and_keeps_
     budget_tokens: budget,
     record: None,
     step: None,
+    only: None,
+    explain: None,
   };
 
   let recall = client.recall(brain, &ask(None)).await.unwrap();

@@ -1211,6 +1211,13 @@ export interface components {
             /** @description Whether anything stands past the last item. */
             more: boolean;
         };
+        /** @description What an explained recall says beside its block. */
+        Explained: {
+            /** @description The trail of each row chosen, in the order chosen. */
+            chosen: components["schemas"]["Trail"][];
+            /** @description The trail of each row the budget left out. */
+            leftOut: components["schemas"]["Trail"][];
+        };
         /** @description A session folded or handed off. */
         Fold: {
             sessionKey: string;
@@ -1842,6 +1849,12 @@ export interface components {
             phrasings?: string[];
             text?: string | null;
         };
+        /**
+         * @description Which half of a recall an ask takes: the instructions (what a holder left, rules and situation rows), or
+         *     everything else.
+         * @enum {string}
+         */
+        Only: "instructions" | "memories";
         /** @description One topic as it stands for a member: the memories of the one unit whose word on it holds. */
         OrgTopic: {
             /**
@@ -1891,10 +1904,11 @@ export interface components {
             /** @description Whether that sum has reached the brain's threshold, so a consolidation is due. */
             consolidationDue: boolean;
             /**
-             * @description The rows whose release condition this turn held, ended as invalidated by this recall.
+             * @description The rows chosen that this turn may have ended, tied as ending to a node it matched; recall closes none.
              * @default []
              */
-            released: number[];
+            ending: number[];
+            explain?: components["schemas"]["Explained"] | null;
             /** Format: int64 */
             tokenCount: number;
             /**
@@ -1915,6 +1929,10 @@ export interface components {
              * @default []
              */
             concepts: string[];
+            /** @description Whether the answer says how each row came and which the budget left out; with `record` false alone. */
+            explain?: boolean | null;
+            /** @description Instructions alone, or everything but them; both where none is given. */
+            only?: components["schemas"]["Only"] | null;
             /** @description Whether the hand-out is recorded as uses and marks; true where none is given. */
             record?: boolean | null;
             /** @description The room the turn is in. */
@@ -2156,6 +2174,12 @@ export interface components {
             budget_tokens: number;
             /**
              * Format: double
+             * @description The share of the brain's live rows above which a stem, held by more than three, is a common one.
+             * @default 0.05
+             */
+            common_stem_share: number;
+            /**
+             * Format: double
              * @description The share of a condition's words the turn must hold for the condition to match it.
              * @default 0.5
              */
@@ -2198,6 +2222,12 @@ export interface components {
              */
             hit_times_kept: number;
             /**
+             * Format: double
+             * @description The cosine at least which a row counts as near the words in meaning where its stems alone are common ones.
+             * @default 0.5
+             */
+            meaning_floor: number;
+            /**
              * Format: int64
              * @description The most misses of its searches by words a brain keeps, the newest.
              * @default 5000
@@ -2209,6 +2239,24 @@ export interface components {
              * @default 0.7
              */
             mmr_lambda: number;
+            /**
+             * Format: int64
+             * @description How many steps recall crosses from a matched row to rows sharing a matter with it.
+             * @default 2
+             */
+            node_hops: number;
+            /**
+             * Format: double
+             * @description The lower cosine at which an instruction tied to the node attaches.
+             * @default 0.52
+             */
+            node_instruction: number;
+            /**
+             * Format: double
+             * @description The cosine at which a turn's piece and a node's phrasing match, so the rows tied to the node are reached.
+             * @default 0.62
+             */
+            node_match: number;
             /**
              * Format: double
              * @description The cosine at which a node's words and another's are near enough to be asked about before a second node is
@@ -2337,6 +2385,10 @@ export interface components {
              * @default []
              */
             concepts: string[];
+            /** @description Whether the answer says how each row came and which the budget left out; with `record` false alone. */
+            explain?: boolean | null;
+            /** @description Instructions alone, or everything but them; both where none is given. */
+            only?: components["schemas"]["Only"] | null;
             /**
              * Format: int64
              * @description The brain of the agent whose turn it is, under which the session's hand-outs are marked.
@@ -2493,6 +2545,18 @@ export interface components {
          * @enum {string}
          */
         TallyBy: "status" | "type" | "layer" | "subject";
+        /** @description How a row came to a turn. */
+        Trail: {
+            /**
+             * Format: int64
+             * @description The steps from a matched node or named subject; null where none leads to the row.
+             */
+            hops: number | null;
+            /** Format: int64 */
+            memoryId: number;
+            /** @description The matched nodes and named subjects it came by, then the matters crossed to it. */
+            through: components["schemas"]["NodeRef"][];
+        };
         /** @description A type in use in a brain, and how many rows carry it. */
         TypeCount: {
             /**

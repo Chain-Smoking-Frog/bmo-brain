@@ -159,6 +159,8 @@ fn ask(words: &str) -> RecallAsk {
     budget_tokens: None,
     record: Some(false),
     step: None,
+    only: None,
+    explain: None,
   }
 }
 
@@ -381,11 +383,11 @@ async fn every_turn_is_handed_a_held_row_and_no_turn_ends_it() {
     .map(|choice| choice.memory_id)
     .collect();
   assert_eq!(held.len(), 1, "the held row stands in the core");
-  assert!(turn.released.is_empty(), "nothing was ended");
+  assert!(turn.ending.is_empty(), "nothing was ended");
 
   // A turn that says the row's own release condition neither ends it nor leaves it out.
   let said = client.recall(brain, &ask("the holder is gone now")).await.unwrap();
-  assert!(said.released.is_empty(), "a turn never withdraws what a holder left");
+  assert!(said.ending.is_empty(), "a turn never withdraws what a holder left");
   assert_eq!(said.chosen.len(), 1, "the row is still handed out");
 
   // A withdrawal of the key ends it, and the next turn holds nothing of it.

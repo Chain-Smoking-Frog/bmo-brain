@@ -463,13 +463,16 @@ async fn a_learning_probes_for_its_row_and_marks_it_for_its_session() {
   let missed = missed.probe.unwrap();
   assert_eq!((missed.found, missed.rank), (false, None));
 
-  let learned = client.learn(brain, &probed("Ask the owner before closing.", "closing")).await.unwrap();
+  let learned = client
+    .learn(brain, &probed("Ask the owner before closing.", "checking it live"))
+    .await
+    .unwrap();
   assert!(learned.probe.unwrap().found);
   let written = learned.written.unwrap().id;
   assert_eq!(client.memory(brain, written).await.unwrap().use_count, 0);
 
   let step = |session: &str| RecallAsk {
-    words: "closing".to_owned(),
+    words: "checking it live".to_owned(),
     session_key: Some(session.to_owned()),
     step: Some(true),
     ..Default::default()

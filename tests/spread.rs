@@ -36,6 +36,8 @@ fn ask(words: &str, record: bool) -> RecallAsk {
     budget_tokens: None,
     record: Some(record),
     step: None,
+    only: None,
+    explain: None,
   }
 }
 

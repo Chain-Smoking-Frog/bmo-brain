@@ -257,7 +257,7 @@ async fn a_members_proposal_replaces_no_fixed_row() {
 }
 
 #[tokio::test]
-async fn a_turns_words_end_no_fixed_row_and_a_confirmation_is_recorded_on_it() {
+async fn a_turns_words_end_no_row_and_a_confirmation_is_recorded_on_it() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain(client, BrainKind::Agent, "account-a", "agent-a").await;
@@ -283,11 +283,13 @@ async fn a_turns_words_end_no_fixed_row_and_a_confirmation_is_recorded_on_it() {
         budget_tokens: None,
         record: Some(false),
         step: None,
+        only: None,
+        explain: None,
       },
     )
     .await
     .unwrap();
-  assert_eq!(turn.released, [loose.id]);
+  assert_eq!(client.memory(brain, loose.id).await.unwrap().status, MemoryStatus::Active);
   assert!(turn.chosen.iter().any(|choice| choice.memory_id == kept.id), "{:?}", turn.chosen);
   assert_eq!(client.memory(brain, kept.id).await.unwrap().status, MemoryStatus::Active);
 

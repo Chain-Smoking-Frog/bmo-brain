@@ -63,6 +63,8 @@ fn ask(subjects: Vec<SubjectKey>) -> RecallAsk {
     budget_tokens: None,
     record: Some(false),
     step: None,
+    only: None,
+    explain: None,
   }
 }
 

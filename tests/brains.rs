@@ -641,6 +641,8 @@ async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps
     budget_tokens: None,
     record: None,
     step: None,
+    only: None,
+    explain: None,
   };
   let recall = client.recall(brain, &ask).await.unwrap();
   let chosen: Vec<(i64, RecallPart, bool)> =
@@ -1198,6 +1200,8 @@ async fn recall_core_carries_no_rule_and_the_rooms_rules_are_owed_in_the_searche
     budget_tokens: budget,
     record: Some(false),
     step: None,
+    only: None,
+    explain: None,
   };
   let core_of = |recall: &bmo_brain_client::Recall| -> Vec<i64> {
     recall
@@ -1394,6 +1398,8 @@ async fn recall_brings_a_memory_out_by_its_situation_and_ends_the_one_a_turn_rel
     budget_tokens: None,
     record: Some(false),
     step: None,
+    only: None,
+    explain: None,
   };
   let chosen =
     |recall: &bmo_brain_client::Recall| -> Vec<i64> { recall.chosen.iter().map(|c| c.memory_id).collect() };
@@ -1401,26 +1407,15 @@ async fn recall_brings_a_memory_out_by_its_situation_and_ends_the_one_a_turn_rel
   // The turn says the row's situation though its words never name the row: the condition brings it out.
   let asked = client.recall(brain, &ask("does anyone know about the roof")).await.unwrap();
   assert!(chosen(&asked).contains(&roof.id), "{:?}", asked.chosen);
-  assert!(asked.released.is_empty(), "{:?}", asked.released);
+  assert!(asked.ending.is_empty(), "{:?}", asked.ending);
 
   // A turn that says neither reaches neither.
   let quiet = client.recall(brain, &ask("what is for dinner tonight")).await.unwrap();
   assert!(!chosen(&quiet).contains(&roof.id), "{:?}", quiet.chosen);
 
-  // The turn says the promise's release condition: the row is not handed out, and is ended with its reason.
+  // The turn says the promise's release condition: recall closes nothing by words.
   let ended = client.recall(brain, &ask("the back fence is painted at last")).await.unwrap();
-  assert_eq!(ended.released, [promise.id]);
-  assert!(!chosen(&ended).contains(&promise.id), "{:?}", ended.chosen);
-  let closed = client.memory(brain, promise.id).await.unwrap();
-  assert_eq!(
-    (closed.status, closed.reason.as_deref()),
-    (MemoryStatus::Invalidated, Some("the back fence is painted"))
-  );
-  assert!(closed.valid_to.is_some());
+  assert_eq!(client.memory(brain, promise.id).await.unwrap().status, MemoryStatus::Active);
   // A row with no condition is reached by its words as it was.
   assert!(chosen(&ended).contains(&plain.id), "{:?}", ended.chosen);
-  assert!(
-    served.event_kinds().await.iter().any(|kind| kind == "memory.moved"),
-    "the release is published"
-  );
 }
