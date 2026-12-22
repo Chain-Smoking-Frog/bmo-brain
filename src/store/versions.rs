@@ -1,28 +1,25 @@
 //! A brain's memories, each row one version (docs/design.md, 「Memories」, 「Versions」, 「Writing」 and
-//! 「Use」): listed, written, superseded, moved, used and confirmed.
+//! 「Use」): listed, written, superseded and moved.
 
 use std::collections::BTreeMap;
 
 use bmo_brain_client::{
-  Confirmations, Hits, Labels, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
-  MemoryVersion, NewMemory, Page, Restoration, SubjectKey, SubjectRef, TypeCount, TypesQuery,
+  Labels, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion,
+  NewMemory, Page, Restoration, SubjectKey, SubjectRef,
 };
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 
 use super::brains::{brain_of, event_scope, given, layer_of, subject_found_or_made, subjects_of};
+use super::filter::{Filter, order, push_page};
 use super::misses::Asked;
 use super::orgs::{
   About, Given, Marks, PROPOSAL, about_row, heads_only, judged, people_among, person_rule, proposes,
 };
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
 use super::sheets::{SHEET, written_type};
-use super::vectors::fuse;
-use super::{Fault, Held, Store, TEXT_MOST, holding, limit, listed, now, page, publish, rows_of, text};
-
-/// The types code depends on the meaning of.
-pub const RESERVED_TYPES: [&str; 9] =
-  ["episode", "fact", "rumor", "situation", "rule", "name", "persona", "lore", "knowledge"];
+use super::vectors::{Query, fuse};
+use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
   superseded_by, superseded_at, valid_from, valid_to, recall_condition, release_condition, importance, hits, \
@@ -140,28 +137,6 @@ pub(crate) async fn subjects_by_row(
   Ok(by_row)
 }
 
-/// Each row marked as handed to a session.
-pub(crate) async fn mark(
-  conn: &mut PgConnection,
-  brain_id: i64,
-  session: &str,
-  memory_ids: &[i64],
-  at: i64,
-) -> Held<()> {
-  given("sessionKey", session)?;
-  sqlx::query(
-    "INSERT INTO handouts (brain_id, session_key, memory_id, at) \
-     SELECT $1, $2, id, $4 FROM UNNEST($3::bigint[]) AS id ON CONFLICT DO NOTHING",
-  )
-  .bind(brain_id)
-  .bind(session)
-  .bind(memory_ids)
-  .bind(at)
-  .execute(&mut *conn)
-  .await?;
-  Ok(())
-}
-
 impl Store {
   /// These rows of the database as the members they are.
   pub(super) async fn members_of(&self, conn: &mut PgConnection, ids: &[i64]) -> Held<Vec<Memory>> {
@@ -235,74 +210,14 @@ impl Store {
       QueryBuilder::<Postgres>::new(format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = "));
     sql.push_bind(brain_id);
     filter.push(&mut sql);
-    let (beyond, direction) = if descending { ("<", "DESC") } else { (">", "") };
-    // The page walks the order the list stands in, the field then id, from past the row last seen.
-    if let Some(after) = query.after {
-      if field == "id" {
-        sql.push(format!(" AND id {beyond} ")).push_bind(after);
-      } else {
-        sql
-          .push(format!(
-            " AND ({field}, id) {beyond} (SELECT {field}, id FROM memories WHERE brain_id = "
-          ))
-          .push_bind(brain_id)
-          .push(" AND id = ")
-          .push_bind(after)
-          .push(")");
-      }
-    }
-    if field == "id" {
-      sql.push(format!(" ORDER BY id {direction}"));
-    } else {
-      sql.push(format!(" ORDER BY {field} {direction}, id {direction}"));
-    }
+    push_page(&mut sql, brain_id, (field, descending), query.after);
     sql.push(" LIMIT ").push_bind(limit + 1);
     let mut rows: Vec<MemoryRow> = sql.build_query_as().fetch_all(&mut *conn).await?;
     let most = usize::try_from(limit).unwrap_or(usize::MAX);
     let mut more = rows.len() > most;
     rows.truncate(most);
-    // The rows nearest the words in meaning that pass every other filter, fused with the word matches by
-    // Reciprocal Rank Fusion, the page cut at its limit.
     if let Some(meaning) = &by_meaning {
-      let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
-      let near = self.nearest_live(&mut conn, brain_id, meaning, kept).await?;
-      let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
-      let mut others = filter.clone();
-      others.words = None;
-      let mut sql =
-        QueryBuilder::<Postgres>::new(format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = "));
-      sql.push_bind(brain_id).push(" AND id = ANY(").push_bind(ids).push(")");
-      others.push(&mut sql);
-      let found: Vec<MemoryRow> = sql.build_query_as().fetch_all(&mut *conn).await?;
-      let mut found: BTreeMap<i64, MemoryRow> = found.into_iter().map(|row| (row.id, row)).collect();
-      // The word matches stand in the list's own order, each its own rank.
-      let word_list: Vec<(i64, f64)> =
-        rows.iter().enumerate().map(|(place, row)| (row.id, -(place as f64))).collect();
-      let mut vector_list: Vec<(i64, f64)> = Vec::new();
-      for (id, cosine) in &near {
-        if vector_list.len() >= kept {
-          break;
-        }
-        if found.contains_key(id) {
-          vector_list.push((*id, *cosine));
-        }
-      }
-      let fused = fuse(&[&word_list, &vector_list], self.rules.rrf_k);
-      let mut union: Vec<MemoryRow> = rows;
-      for (id, _) in &vector_list {
-        if !word_list.iter().any(|(word, _)| word == id)
-          && let Some(row) = found.remove(id)
-        {
-          union.push(row);
-        }
-      }
-      union.sort_by(|a, b| {
-        let (x, y) = (fused.get(&a.id).copied().unwrap_or(0.0), fused.get(&b.id).copied().unwrap_or(0.0));
-        y.partial_cmp(&x).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id))
-      });
-      more = more || union.len() > most;
-      union.truncate(most);
-      rows = union;
+      (rows, more) = self.with_meaning(&mut conn, brain_id, meaning, &filter, rows, more, most).await?;
     }
     if query.record.unwrap_or(true) && filter.is_explicit() {
       let live: Vec<i64> = rows
@@ -343,6 +258,60 @@ impl Store {
       items: members,
       more,
     })
+  }
+
+  /// The rows nearest the words in meaning that pass every other filter, fused with a page of word matches by
+  /// Reciprocal Rank Fusion, the page cut at its limit, and whether more stand.
+  #[allow(clippy::too_many_arguments)]
+  async fn with_meaning(
+    &self,
+    conn: &mut PgConnection,
+    brain_id: i64,
+    meaning: &Query,
+    filter: &Filter,
+    rows: Vec<MemoryRow>,
+    more: bool,
+    most: usize,
+  ) -> Held<(Vec<MemoryRow>, bool)> {
+    let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
+    let near = self.nearest_live(conn, brain_id, meaning, kept).await?;
+    let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
+    let mut others = filter.clone();
+    others.words = None;
+    let mut sql =
+      QueryBuilder::<Postgres>::new(format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = "));
+    sql.push_bind(brain_id).push(" AND id = ANY(").push_bind(ids).push(")");
+    others.push(&mut sql);
+    let found: Vec<MemoryRow> = sql.build_query_as().fetch_all(&mut *conn).await?;
+    let mut found: BTreeMap<i64, MemoryRow> = found.into_iter().map(|row| (row.id, row)).collect();
+    // The word matches stand in the list's own order, each its own rank.
+    let word_list: Vec<(i64, f64)> =
+      rows.iter().enumerate().map(|(place, row)| (row.id, -(place as f64))).collect();
+    let mut vector_list: Vec<(i64, f64)> = Vec::new();
+    for (id, cosine) in &near {
+      if vector_list.len() >= kept {
+        break;
+      }
+      if found.contains_key(id) {
+        vector_list.push((*id, *cosine));
+      }
+    }
+    let fused = fuse(&[&word_list, &vector_list], self.rules.rrf_k);
+    let mut union: Vec<MemoryRow> = rows;
+    for (id, _) in &vector_list {
+      if !word_list.iter().any(|(word, _)| word == id)
+        && let Some(row) = found.remove(id)
+      {
+        union.push(row);
+      }
+    }
+    union.sort_by(|a, b| {
+      let (x, y) = (fused.get(&a.id).copied().unwrap_or(0.0), fused.get(&b.id).copied().unwrap_or(0.0));
+      y.partial_cmp(&x).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id))
+    });
+    let more = more || union.len() > most;
+    union.truncate(most);
+    Ok((union, more))
   }
 
   /// One memory.
@@ -1100,170 +1069,7 @@ impl Store {
     publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &memory).await?;
     Ok(memory)
   }
-
-  /// A hand-out, or the rows the agent used, recorded: a use of each row, and each marked for the session where
-  /// one is named.
-  pub async fn hits_record(&self, brain_id: i64, body: &Hits) -> Held<i64> {
-    given("actorName", &body.actor_name)?;
-    if body.memory_ids.is_empty() {
-      return Err(Fault::BadRequest("memoryIds names no row.".to_owned()));
-    }
-    let at = body.at.unwrap_or_else(now);
-    let mut tx = self.begin().await?;
-    brain_of(&mut tx, brain_id).await?;
-    let count = self.hit(&mut tx, brain_id, &body.memory_ids, body.session_key.as_deref(), at).await?;
-    self.commit(tx).await?;
-    Ok(count)
-  }
-
-  /// A use of each row recorded at `at`, its moment kept among its newest, and each marked for `session` where
-  /// one is named; how many rows the ids reached.
-  pub(crate) async fn hit(
-    &self,
-    conn: &mut PgConnection,
-    brain_id: i64,
-    memory_ids: &[i64],
-    session: Option<&str>,
-    at: i64,
-  ) -> Held<i64> {
-    let mut ids = memory_ids.to_vec();
-    ids.sort_unstable();
-    ids.dedup();
-    let kept = self.rules.hit_times_kept.max(1);
-    let hit: Vec<i64> = sqlx::query_scalar(
-      "UPDATE memories SET hits = hits + 1, last_hit_at = $3, \
-       hit_times = (array_append(hit_times, $3))[GREATEST(1, array_length(hit_times, 1) + 2 - $4):] \
-       WHERE brain_id = $1 AND id = ANY($2) RETURNING id",
-    )
-    .bind(brain_id)
-    .bind(&ids)
-    .bind(at)
-    .bind(kept)
-    .fetch_all(&mut *conn)
-    .await?;
-    if let Some(session) = session {
-      mark(conn, brain_id, session, &hit, at).await?;
-    }
-    Ok(hit.len() as i64)
-  }
-
-  /// Confirmations recorded: a use of each row, and its moment of confirmation set.
-  pub async fn confirmations_record(&self, brain_id: i64, body: &Confirmations) -> Held<i64> {
-    given("actorName", &body.actor_name)?;
-    if body.memory_ids.is_empty() {
-      return Err(Fault::BadRequest("memoryIds names no row.".to_owned()));
-    }
-    let mut tx = self.begin().await?;
-    let count = self
-      .confirm_in(&mut tx, brain_id, &body.memory_ids, body.at.unwrap_or_else(now))
-      .await?;
-    self.commit(tx).await?;
-    Ok(count)
-  }
-
-  /// Confirmations recorded, within a transaction: a use of each row, and its moment of confirmation set; how
-  /// many rows the ids reached.
-  pub(crate) async fn confirm_in(
-    &self,
-    tx: &mut PgConnection,
-    brain_id: i64,
-    memory_ids: &[i64],
-    at: i64,
-  ) -> Held<i64> {
-    brain_of(&mut *tx, brain_id).await?;
-    let confirmed = self.hit(&mut *tx, brain_id, memory_ids, None, at).await?;
-    sqlx::query("UPDATE memories SET last_confirmed_at = $3 WHERE brain_id = $1 AND id = ANY($2)")
-      .bind(brain_id)
-      .bind(memory_ids)
-      .bind(at)
-      .execute(&mut *tx)
-      .await?;
-    Ok(confirmed)
-  }
-
-  /// The types in use in a brain, with the count of live memories each, the reserved ones first and every other
-  /// by its name: a type whose rows are all closed is not in use. A page of that list, `after` the type the
-  /// page read last ended on. Words narrow it by the type's own word and by the names the caller sends, each
-  /// `type=name`: a screen shows a type under its own language's name, and sends that name with the words.
-  pub async fn types(&self, brain_id: i64, query: &TypesQuery) -> Held<Page<TypeCount>> {
-    let limit = limit(query.limit)?;
-    let mut conn = self.connection().await?;
-    brain_of(&mut conn, brain_id).await?;
-    let words = query.q.as_deref().map(str::trim).filter(|words| !words.is_empty());
-    let words = words.map(str::to_lowercase);
-    let by_name = named_types(query.names.as_deref(), words.as_deref());
-    let mut sql = QueryBuilder::<Postgres>::new("SELECT type, COUNT(*) FROM memories WHERE brain_id = ");
-    sql.push_bind(brain_id);
-    sql.push(" AND status IN ('active', 'pending')");
-    if let Some(words) = &words {
-      sql.push(" AND (type ILIKE ").push_bind(holding(words));
-      if !by_name.is_empty() {
-        sql.push(" OR type = ANY(").push_bind(by_name.clone()).push(")");
-      }
-      sql.push(")");
-    }
-    sql.push(" GROUP BY type ORDER BY type");
-    let counted: Vec<(String, i64)> = sql.build_query_as().fetch_all(&mut *conn).await?;
-    let named = |kind: &str| match &words {
-      None => true,
-      Some(words) => kind.to_lowercase().contains(words) || by_name.iter().any(|named| named == kind),
-    };
-    // Where a type stands in the list: the reserved ones first, in the order code depends on them, then every
-    // other by its name. The same key cuts the page, so a page walks the order the list stands in.
-    fn rank(kind: &str) -> (usize, &str) {
-      (
-        RESERVED_TYPES.iter().position(|name| *name == kind).unwrap_or(RESERVED_TYPES.len()),
-        kind,
-      )
-    }
-    // A reserved type stands whether or not a live row carries it, and its count is the live rows that do.
-    let mut types: Vec<TypeCount> = RESERVED_TYPES
-      .iter()
-      .copied()
-      .filter(|kind| named(kind))
-      .map(|kind| TypeCount {
-        count: counted.iter().find(|(name, _)| name.as_str() == kind).map_or(0, |(_, count)| *count),
-        reserved: true,
-        kind: kind.to_owned(),
-      })
-      .collect();
-    types.extend(counted.into_iter().filter(|(kind, _)| !RESERVED_TYPES.contains(&kind.as_str())).map(
-      |(kind, count)| TypeCount {
-        kind,
-        count,
-        reserved: false,
-      },
-    ));
-    types.sort_by(|first, second| rank(&first.kind).cmp(&rank(&second.kind)));
-    // The page stands past the type it read last, in the order the list stands in.
-    let from = query
-      .after
-      .as_deref()
-      .map_or(0, |seen| types.partition_point(|held| rank(&held.kind) <= rank(seen.trim())));
-    Ok(page(types.into_iter().skip(from).collect(), limit))
-  }
 }
-
-/// The types a caller's names find under the words given: each pair `type=name`, comma-separated, and a type
-/// stands where the name it is given holds the words, in any case. The names are read only where words are, and
-/// the words are already folded to lowercase.
-fn named_types(names: Option<&str>, words: Option<&str>) -> Vec<String> {
-  let Some(words) = words else { return Vec::new() };
-
-  names
-    .unwrap_or("")
-    .split(',')
-    .filter_map(|pair| pair.split_once('='))
-    .filter(|(_, name)| name.trim().to_lowercase().contains(words))
-    .map(|(kind, _)| kind.to_owned())
-    .filter(|kind| !kind.is_empty())
-    .collect()
-}
-
-/// The rows that held at the moment `$AT` stands for, whatever their status now: their span covers it, or,
-/// with no end to their span, nothing closed them before it; a retracted row never held.
-pub(crate) const HELD_AT: &str = "(status <> 'retracted' AND valid_from <= $AT AND CASE WHEN valid_to IS NULL \
-  THEN superseded_at IS NULL OR $AT < superseded_at ELSE $AT < valid_to END)";
 
 /// The reason a row written behind the live row it would replace carries.
 pub const EARLIER_THAN_LIVE: &str = "earlier-than-live";
@@ -1314,139 +1120,6 @@ pub(crate) async fn resolve_subjects(
   Ok(all)
 }
 
-/// The filters a memory list and a tally share, read from the query and checked.
-#[derive(Clone)]
-pub(crate) struct Filter {
-  kinds: Vec<String>,
-  statuses: Vec<MemoryStatus>,
-  excluded: Vec<String>,
-  layer_id: Option<i64>,
-  unfiled: bool,
-  subject_id: Option<i64>,
-  key: Option<String>,
-  lineage_id: Option<i64>,
-  ids: Option<Vec<i64>>,
-  superseded_by: Option<Vec<i64>>,
-  held: Option<bool>,
-  label: Option<String>,
-  words: Option<String>,
-  situation: Option<String>,
-  as_of: Option<i64>,
-}
-
-/// The ids a comma-separated list names, or why one does not read.
-fn ids_listed(field: &str, value: Option<&str>) -> Held<Option<Vec<i64>>> {
-  value
-    .map(|value| {
-      listed(Some(value))
-        .iter()
-        .map(|id| {
-          id.parse()
-            .map_err(|_| Fault::BadRequest(format!("{field} names {id:?}, which is no id.")))
-        })
-        .collect()
-    })
-    .transpose()
-}
-
-impl Filter {
-  /// Whether the list is an explicit read: by key, subject, type or words.
-  pub(crate) fn is_explicit(&self) -> bool {
-    self.key.is_some()
-      || self.subject_id.is_some()
-      || !self.kinds.is_empty()
-      || self.words.is_some()
-      || self.situation.is_some()
-  }
-
-  /// The filters a memory list's query names.
-  pub(crate) fn of(query: &MemoriesQuery) -> Held<Self> {
-    let statuses = listed(query.status.as_deref())
-      .iter()
-      .map(|name| {
-        MemoryStatus::named(name)
-          .ok_or_else(|| Fault::BadRequest(format!("status names {name:?}, which is no status.")))
-      })
-      .collect::<Held<Vec<_>>>()?;
-    Ok(Self {
-      kinds: listed(query.kind.as_deref()),
-      statuses,
-      excluded: listed(query.exclude_types.as_deref()),
-      layer_id: query.layer_id,
-      unfiled: query.unfiled.unwrap_or(false),
-      subject_id: query.subject_id,
-      key: query.key.clone(),
-      lineage_id: query.lineage_id,
-      ids: ids_listed("ids", query.ids.as_deref())?,
-      superseded_by: ids_listed("supersededBy", query.superseded_by.as_deref())?,
-      held: query.held,
-      label: query.label.clone(),
-      words: query.q.clone(),
-      situation: query.situation.clone(),
-      as_of: query.as_of,
-    })
-  }
-
-  /// The conditions pushed onto a query over `memories` already narrowed to one brain.
-  pub(crate) fn push(&self, sql: &mut QueryBuilder<'_, Postgres>) {
-    if !self.kinds.is_empty() {
-      sql.push(" AND type = ANY(").push_bind(self.kinds.clone()).push(")");
-    }
-    if !self.statuses.is_empty() {
-      let names: Vec<&str> = self.statuses.iter().map(|status| status.name()).collect();
-      sql.push(" AND status = ANY(").push_bind(names).push(")");
-    }
-    if !self.excluded.is_empty() {
-      sql.push(" AND NOT (type = ANY(").push_bind(self.excluded.clone()).push("))");
-    }
-    if let Some(layer) = self.layer_id {
-      sql.push(" AND layer_id = ").push_bind(layer);
-    }
-    if self.unfiled {
-      sql.push(" AND layer_id IS NULL");
-    }
-    if let Some(subject) = self.subject_id {
-      sql
-        .push(" AND id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = ")
-        .push_bind(subject)
-        .push(")");
-    }
-    if let Some(key) = &self.key {
-      sql.push(" AND key = ").push_bind(key.clone());
-    }
-    if let Some(lineage) = self.lineage_id {
-      sql.push(" AND lineage_id = ").push_bind(lineage);
-    }
-    if let Some(ids) = &self.ids {
-      sql.push(" AND id = ANY(").push_bind(ids.clone()).push(")");
-    }
-    if let Some(ids) = &self.superseded_by {
-      sql.push(" AND superseded_by = ANY(").push_bind(ids.clone()).push(")");
-    }
-    // The rows a holder left, or the brain's own, or both where the query does not say.
-    if let Some(held) = self.held {
-      sql.push(if held { " AND held_by IS NOT NULL" } else { " AND held_by IS NULL" });
-    }
-    if let Some(label) = &self.label {
-      match label.split_once('=') {
-        Some((key, value)) => {
-          sql.push(" AND labels @> ").push_bind(Json(serde_json::json!({ key: value })))
-        }
-        None => sql.push(" AND labels ? ").push_bind(label.clone()),
-      };
-    }
-    if let Some(words) = &self.words {
-      sql.push(" AND text ILIKE ").push_bind(holding(words));
-    }
-    if let Some(words) = &self.situation {
-      sql.push(" AND recall_condition ILIKE ").push_bind(holding(words));
-    }
-    if let Some(at) = self.as_of {
-      sql.push(" AND ").push(HELD_AT.replace("$AT", &at.to_string()));
-    }
-  }
-}
-
 /// The conditions given, each not blank and a condition's length where one is given.
 fn conditions(recall: Option<&str>, release: Option<&str>) -> Held<()> {
   if let Some(words) = recall {
@@ -1466,26 +1139,4 @@ fn shared(rows: &[MemoryRow], of: impl Fn(&MemoryRow) -> Option<&str>) -> Option
   } else {
     None
   }
-}
-
-/// The column a memory list is ordered by and whether it runs descending, as `order` names it.
-fn order(asked: Option<&str>) -> Held<(&'static str, bool)> {
-  let asked = asked.map(str::trim).unwrap_or("id");
-  let (name, descending) = match asked.strip_prefix('-') {
-    Some(name) => (name, true),
-    None => (asked, false),
-  };
-  let column = match name {
-    "id" => "id",
-    "position" => "position",
-    "validFrom" => "valid_from",
-    "importance" => "importance",
-    "useCount" => "hits",
-    _ => {
-      return Err(Fault::BadRequest(format!(
-        "order is {asked:?}; it is id, position, validFrom, importance or useCount, descending with a leading -."
-      )));
-    }
-  };
-  Ok((column, descending))
 }

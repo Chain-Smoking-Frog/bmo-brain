@@ -10,12 +10,14 @@ use std::collections::BTreeSet;
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, description, given, subject_found_or_made, subject_id};
+use super::filter::HELD_AT;
 use super::misses::Asked;
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::recall::{Cues, cue_order};
 use super::sheets::written_type;
+use super::uses::mark;
 use super::vectors::fuse;
-use super::versions::{HELD_AT, MEMORY_COLUMNS, MemoryRow, mark};
+use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, row_stems, stems, widened};
 use super::{Fault, Held, Store, UNCOMPARED, limit_within, now};
 

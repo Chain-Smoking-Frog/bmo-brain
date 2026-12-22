@@ -8,7 +8,7 @@ use bmo_brain_client::{MemoriesQuery, TalliesQuery, Tally, TallyBy};
 use sqlx::{FromRow, Postgres, QueryBuilder};
 
 use super::brains::brain_of;
-use super::versions::Filter;
+use super::filter::Filter;
 use super::{Held, Store, listed};
 
 #[derive(FromRow)]
