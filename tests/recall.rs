@@ -746,3 +746,49 @@ async fn a_brain_naming_no_gateway_is_neither_unranked_nor_words_only() {
   assert_eq!((health.state, health.recalls), (RecallState::Well, 5), "{health:?}");
   assert_eq!((health.late, health.unranked, health.words_only), (0, 0, 0), "{health:?}");
 }
+
+#[tokio::test]
+async fn a_row_a_session_was_handed_takes_no_place_in_the_searched_share() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let room = subject("room", "room:a");
+  let owe = async |places: [&str; 4]| {
+    let mut ids = Vec::new();
+    for place in places {
+      let rule = NewMemory {
+        kind: "rule".to_owned(),
+        ..memory(&format!("Members may ask about the {place}."), 5, std::slice::from_ref(&room))
+      };
+      ids.push(client.memory_add(brain, &rule).await.unwrap().id);
+    }
+    ids
+  };
+  let mut notes = Vec::new();
+  for n in 0..6 {
+    let note = memory(&format!("The kiln log {n} is kept by the door."), 5, &[]);
+    notes.push(client.memory_add(brain, &note).await.unwrap().id);
+  }
+  let step = RecallAsk {
+    room: Some(room.clone()),
+    session_key: Some("session-a".to_owned()),
+    record: None,
+    step: Some(true),
+    ..ask(&[], "kiln", Some(90))
+  };
+
+  let mut handed: Vec<i64> = Vec::new();
+  let mut found = Vec::new();
+  for places in [["shed", "well", "barn", "gate"], ["yard", "loft", "pond", "lane"]] {
+    let rules = owe(places).await;
+    let recall = client.recall(brain, &step).await.unwrap();
+    let owed: Vec<i64> = recall.chosen.iter().filter(|c| c.must).map(|c| c.memory_id).collect();
+    assert_eq!(owed, rules, "{:?}", recall.chosen);
+    let rest: Vec<i64> = recall.chosen.iter().filter(|c| !c.must).map(|c| c.memory_id).collect();
+    assert!(!rest.is_empty(), "{:?}", recall.chosen);
+    assert!(rest.iter().all(|id| notes.contains(id) && !handed.contains(id)), "{:?}", recall.chosen);
+    handed.extend(&rest);
+    found.push(rest.len());
+  }
+  assert_eq!(found[0], found[1]);
+}
