@@ -680,14 +680,13 @@ host's call protocol states.
   names the agent's brain, and stands under `base` beside the agent's own; where no base stands it is empty, and
   where the base cannot be read the agent's own answer stands alone. Every write stays the agent's own brain's.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
-  `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the session key the record's
-  `BMO_RUN_NAME`), `brain_recall` (`POST …/recall`, the room the turn's and the session key the record's
-  `BMO_RUN_NAME`), `brain_move`
+  `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
+  `brain_recall` (`POST …/recall`, the room the turn's and the session key the call's), `brain_move`
   (`PATCH …/memories/{memoryId}`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
-  (`GET …/memories`), `brain_unconsolidated`
-  (`GET …/unconsolidated`), `brain_consolidated` (`POST …/consolidated`), `brain_fold`
-  (`POST …/folds`, the session key the record's `BMO_RUN_NAME`, refused where the record names none),
-  `brain_duplicates` (`GET …/duplicates`) and `brain_merge` (`POST …/merges`). It writes as `agent-session`.
+  (`GET …/memories`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
+  (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
+  has none), `brain_duplicates` (`GET …/duplicates`) and `brain_merge` (`POST …/merges`). It writes as
+  `agent-session`.
 - **The recall of each step has a switch:** where the record's `BMO_BRAIN_LOOP_RECALL` is `off`, a
   `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
 - **Its manual, `tools/brain/manual.md`, is how the entries are used:** reading the recall and looking up what
@@ -696,18 +695,9 @@ host's call protocol states.
   language of a memory, and each refusal with what to do next. Every entry names it, so the tool host's
   describe answers it and the session is handed it with its first call of one; the deployment places it beside
   the manifest.
-- **Its marks and its fold are keyed by the turn's run, not the session.** `brain_recall` and `brain_learn`
-  mark under the record's `BMO_RUN_NAME`, and `brain_fold` reports under it: the run's name, which the agency
-  gives every turn of a chat session afresh
-  (`chat:<room>:<moment>`), while the marks a recall keeps are cleared by the key the receiver reports a fold
-  under, the agency's id of the session (the receiver's `docs/boundary-api.md`, 「The brain」). No part of the
-  record carries that id: its variables are the data root, the turn's (`BMO_TURN_AGENT`, `BMO_TURN_BEGAN`,
-  `BMO_TURN_CHAT`, `BMO_TURN_VIA`, `BMO_TURN_MESSAGES`), the run's (`BMO_RUN_NAME`,
-  `BMO_TASK_LOCKED`, `BMO_WORK_ORDER_STEP`) and the line's, and its labels name the line, the checkout, the
-  archive, the agent's place, the role and the supervisor a double stands for, the place outliving every fold.
-  A fold keyed by the session needs the agency to hand that id in a variable of the record, `BMO_SESSION_ID`,
-  the agency's id of the session the turn runs in; the tool's fold clears only the marks kept under its own
-  turn's run name.
+- **Its marks and its fold are keyed by the call's session key:** the record's `BMO_RUN_NAME`, else
+  `BMO_SESSION_KEY` of the tool's own environment, an empty value counting as none. `brain_recall` and
+  `brain_learn` mark under it and `brain_fold` clears the marks under it. A call with neither marks nothing.
 - **A call waits for the brain's answer** however long it takes: each entry is unbounded to the tool host, so
   no timeout ends it, only the brain's answer, a refused or broken connection, or its caller going away.
 - **A deployment places it** in `tools/brain/.placed/` inside the release: the executable, the manifest, the

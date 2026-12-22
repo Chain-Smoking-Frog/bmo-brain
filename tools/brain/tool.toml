@@ -129,7 +129,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_fold"
 title = "Fold"
-description = "Clear the recall marks the brain keeps for this run's session."
+description = "Clear the recall marks the brain keeps for this session."
 input = "brain_fold.json"
 manual = "manual.md"
 hints = { idempotent = true }

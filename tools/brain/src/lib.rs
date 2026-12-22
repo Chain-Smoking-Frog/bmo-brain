@@ -23,8 +23,10 @@ pub const AGENT_VARIABLE: &str = "BMO_TURN_AGENT";
 /// The variable naming the chat agent a run works for, whose brain its calls read and write.
 pub const BRAIN_AGENT_VARIABLE: &str = "BMO_BRAIN_AGENT";
 pub const CHAT_VARIABLE: &str = "BMO_TURN_CHAT";
-/// The record's variable naming the turn's run, the session key of the marks its calls leave and a fold clears.
+/// The record's variable naming the turn's run, the key of the marks its calls leave and a fold clears.
 const RUN_VARIABLE: &str = "BMO_RUN_NAME";
+/// The variable of the process's environment naming that key where the record names no run.
+const SESSION_KEY_VARIABLE: &str = "BMO_SESSION_KEY";
 /// The variable turning the base off for the session's readings, where it says `off`.
 pub const BASE_VARIABLE: &str = "BMO_BRAIN_BASE";
 /// The variable turning the recall of each step of a turn off for the session, where it says `off`.
@@ -231,9 +233,10 @@ pub fn room_of(session: &Session) -> Option<String> {
   session.variables.get(CHAT_VARIABLE).cloned().filter(|room| !room.is_empty())
 }
 
-/// The turn's run, where the record names one.
-fn run_of(session: &Session) -> Option<String> {
-  session.variables.get(RUN_VARIABLE).cloned().filter(|run| !run.is_empty())
+/// The key of the session's marks: the record's run, else the session key of the process's environment.
+fn session_key_of(session: &Session) -> Option<String> {
+  let run = session.variables.get(RUN_VARIABLE).cloned().filter(|run| !run.is_empty());
+  run.or_else(|| variable(SESSION_KEY_VARIABLE, &[]))
 }
 
 /// Whether the session's steps are asked of the brain: unless the record says `off`.
@@ -562,7 +565,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             valid_from,
             recall_condition: string(arguments, "recallCondition"),
             release_condition: string(arguments, "releaseCondition"),
-            session_key: run_of(session),
+            session_key: session_key_of(session),
             probe: string(arguments, "probe"),
             key: string(arguments, "key"),
             layer_id: None,
@@ -678,7 +681,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           words: string(arguments, "words").unwrap_or_default(),
           subjects: subjects(arguments, "subjects"),
           concepts: strings(arguments, "concepts"),
-          session_key: run_of(session),
+          session_key: session_key_of(session),
           step,
           ..Default::default()
         },
@@ -712,9 +715,9 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       .await
       .map(|recorded| json!({ "recordedCount": recorded.recorded_count })),
     "brain_fold" => {
-      let Some(session_key) = run_of(session) else {
+      let Some(session_key) = session_key_of(session) else {
         return Ok(Answer::refusal(format!(
-          "the record names no {RUN_VARIABLE}: the fold has no run to clear the marks of"
+          "the call names neither {RUN_VARIABLE} nor {SESSION_KEY_VARIABLE}: the fold has no marks to clear"
         )));
       };
       client

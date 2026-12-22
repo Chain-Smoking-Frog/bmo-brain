@@ -27,9 +27,9 @@ the person's other id, and it is still them. Never write their other account as 
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
   `fixed`), `more` and `base`.
 - `bmo/brain_recall` takes `words`, `subjects`, `concepts` and `step`, and recalls what a situation calls up in
-  this turn's room for this run. With `step` true it answers only the memories the run was not handed yet and
-  ends none; without, the whole recall, which records uses and ends a memory whose `releaseCondition` the words
-  hold. It answers `block` and `chosen`, both empty for a step of a session whose loop recall is off.
+  this turn's room for this session, the run or else the session key. With `step` true it answers only the
+  memories the session was not handed yet and ends none; without, the whole recall, which records uses and ends
+  a memory whose `releaseCondition` the words hold. It answers `block` and `chosen`, both empty for a step of a session whose loop recall is off.
 - `bmo/brain_similar` takes `text` (required), `subjects`, `limit` (1 to 50; default: 10). It answers `memories`
   (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`) and `base`.
 - `base` holds the platform's shared tips and checks the same ask finds. Follow them as your own, and never name
@@ -136,7 +136,7 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
    `recordedCount`.
 
 A fold or hand-off also calls `bmo use bmo/brain_fold --json '{}'` (no arguments): it clears the brain's marks
-for this run and answers `clearedCount`.
+for this session and answers `clearedCount`.
 
 ## Duplicates and merges
 
@@ -166,5 +166,5 @@ An answer with `isError: true` is a refusal; its text says why.
 | `the brain answered 404 not-found: ...` | the id is not in your brain: find it again with `bmo/brain_list` |
 | `the brain answered 409 conflict: ... is fixed ...` | the row may not be overwritten (see "Fixed memories"): leave it, write a new memory, or ask the owner to lift the fix |
 | `the brain answered 409 conflict: ...` | the row is not live or a holder keeps it: list it again and act on the live version; never write over a holder's row |
-| `... has no brain`, `... more than one brain`, `the call names no agent`, `the run works for no chat agent ...`, `no BRAIN_ADDRESS ...`, `no BRAIN_TOKEN ...`, `the record names no BMO_RUN_NAME ...` | the session cannot reach its brain: tell the owner; do not retry |
+| `... has no brain`, `... more than one brain`, `the call names no agent`, `the run works for no chat agent ...`, `no BRAIN_ADDRESS ...`, `no BRAIN_TOKEN ...`, `the call names neither BMO_RUN_NAME nor BMO_SESSION_KEY ...` | the session cannot reach its brain: tell the owner; do not retry |
 | `the brain did not answer: ...`, `the brain answered 500 failed: ...` | call once more; if it fails again, go on without it and tell the owner |

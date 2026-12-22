@@ -227,7 +227,67 @@ async fn a_fold_whose_record_names_no_run_is_refused_rather_than_keyed_by_the_ag
   let said = refused["content"][0]["text"].as_str().unwrap_or_default();
 
   assert_eq!(refused["isError"], json!(true), "{refused}");
-  assert!(said.contains("BMO_RUN_NAME"), "{said}");
+  assert!(said.contains("BMO_RUN_NAME") && said.contains("BMO_SESSION_KEY"), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_session_key_keys_the_marks_where_the_record_names_no_run() {
+  let served = Served::new().await;
+
+  served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+
+  let session = |variables: Value| {
+    json!({
+      "holderName": "agent-a",
+      "namespaces": ["bmo"],
+      "capabilities": ["room.chat"],
+      "variables": variables,
+    })
+  };
+  let unnamed = session(json!({ "BMO_TURN_AGENT": "agent-a", "BMO_RUN_NAME": "" }));
+  let named = session(json!({ "BMO_TURN_AGENT": "agent-a", "BMO_RUN_NAME": "run-1" }));
+  let call = |entry: &str, arguments: Value, record: &Value, key: &str| {
+    let answer = called_in(&served, entry, arguments, record.clone(), &[("BMO_SESSION_KEY", key)]);
+    assert_eq!(answer["isError"], json!(false), "{answer}");
+    answer["structuredContent"].clone()
+  };
+  let step = |record: &Value, key: &str| {
+    let asked = json!({ "words": "running the suite", "step": true });
+    call("brain_recall", asked, record, key)["block"].as_str().unwrap().to_owned()
+  };
+  let learn = |text: &str, key: &str| {
+    let learning =
+      json!({ "type": "tip", "text": text, "source": "inferred", "probe": "running the suite" });
+    call("brain_learn", learning, &unnamed, key);
+  };
+
+  learn("The suite needs its database up.", "session-z");
+  assert!(step(&unnamed, "session-a").contains("database up"));
+  assert_eq!(step(&unnamed, "session-a"), "");
+
+  learn("The suite runs from the root.", "session-a");
+  assert_eq!(step(&unnamed, "session-a"), "");
+
+  assert!(step(&unnamed, "session-a:2").contains("database up"));
+
+  call("brain_fold", json!({}), &unnamed, "session-a");
+  assert!(step(&unnamed, "session-a").contains("database up"));
+
+  // The record's run wins over the session key: the marks of the key are not its marks.
+  assert!(step(&named, "session-a").contains("database up"));
+  assert_eq!(step(&named, "session-b"), "");
+
+  let empty = called_in(&served, "brain_fold", json!({}), unnamed.clone(), &[("BMO_SESSION_KEY", "")]);
+  assert_eq!(empty["isError"], json!(true), "{empty}");
 }
 
 #[test]
@@ -436,6 +496,17 @@ fn called(served: &Served, entry: &str, arguments: Value, agent: &str, chat: &st
 
 /// The executable handed one call under the session record given.
 fn called_under(served: &Served, entry: &str, arguments: Value, session: Value) -> Value {
+  called_in(served, entry, arguments, session, &[])
+}
+
+/// The same call, with these variables in the tool's environment too.
+fn called_in(
+  served: &Served,
+  entry: &str,
+  arguments: Value,
+  session: Value,
+  environment: &[(&str, &str)],
+) -> Value {
   let handed = json!({
     "protocol": 1,
     "kind": "call",
@@ -447,6 +518,7 @@ fn called_under(served: &Served, entry: &str, arguments: Value, session: Value) 
     .env_clear()
     .env("BRAIN_ADDRESS", &served.base)
     .env("BRAIN_TOKEN", TOKEN)
+    .envs(environment.iter().copied())
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
