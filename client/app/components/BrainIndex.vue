@@ -207,9 +207,7 @@ import { carriedTo, PIECE_DRAG } from "../domain/brain-order";
 
 import type { Layer, Subject, Tally, TypeCount } from "../domain/brain-api";
 import type { Carried } from "../domain/brain-order";
-import type { Place } from "../domain/brain-place";
-
-type Tab = "layers" | "subjects" | "types";
+import type { IndexTab as Tab, Place } from "../domain/brain-place";
 
 const props = defineProps<{
   brainId: number | null;
@@ -224,7 +222,7 @@ const props = defineProps<{
   // Whether more stands past the last member of each list, whether a page is on its way, and how one more is read.
   more: Record<Tab, boolean>;
   busy: Record<Tab, boolean>;
-  next: (tab: Tab) => Promise<void>;
+  next: (tab: Tab) => Promise<boolean>;
   // Bumped when a first page lands or a chosen member stands in a list, never as a next page lands.
   reveal: number;
 }>();

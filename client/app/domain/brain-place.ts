@@ -6,6 +6,9 @@ import type { MemoryFilter } from "./brain-api";
 // brain, the view, the filters and the memory open. An address handed on opens the same place.
 
 export const VIEWS = ["list", "map", "bubbles", "timeline", "book"] as const;
+// The index's three lists.
+export type IndexTab = "layers" | "subjects" | "types";
+
 export type View = (typeof VIEWS)[number];
 
 // The status choices of the toolbar: the live rows by default, each status, or every row.

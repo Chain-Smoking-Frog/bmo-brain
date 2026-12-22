@@ -52,6 +52,7 @@
 </template>
 
 <script setup lang="ts">
+import { stamp } from "../domain/brain-dates";
 import { useIsland } from "bmo-ui/app/domain/island";
 import BrainHeading from "./BrainHeading.vue";
 import * as api from "../domain/brain-api";
@@ -136,10 +137,6 @@ const placed = computed(() => {
     r: 8 + Math.sqrt(group.count / most) * 40
   }));
 });
-
-function stamp(at: number): string {
-  return new Date(at).toLocaleString();
-}
 
 function narrow(key: string): void {
   if (props.by === "type") emit("narrow", { type: key });

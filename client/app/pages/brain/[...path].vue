@@ -191,12 +191,13 @@ import BrainTimeline from "../../components/BrainTimeline.vue";
 import * as api from "../../domain/brain-api";
 import { EVERY_TYPE, EVERY_TYPE_BUT_EPISODES, ORDERS, STATUS_CHOICES, cleared, filterOf, honours, orderOf, pathOf, placeOf, queryOf, standing } from "../../domain/brain-place";
 import { subjectTypeName, typeName, typeSearchNames } from "../../domain/brain-names";
+import { pagedList } from "../../domain/brain-pages";
 import { ENGLISH, useReading } from "../../domain/brain-reading";
 import { useBrainStream } from "../../domain/brain-stream";
 
 import type { Brain, Layer, Memory, Subject, Tally, TypeCount } from "../../domain/brain-api";
 import type { Heading, HeadingChip } from "../../domain/brain-heading";
-import type { Choice, Order, Place, StatusChoice, View } from "../../domain/brain-place";
+import type { Choice, IndexTab, Order, Place, StatusChoice, View } from "../../domain/brain-place";
 import type { BarAction } from "bmo-ui/app/domain/tabs";
 import type { DropdownMenuItem, SplitterItem } from "@nuxt/ui";
 
@@ -238,45 +239,24 @@ const reader = useReading();
 const translating = computed(() => reader.language.value !== ENGLISH);
 
 const brainList = ref<Brain[] | null>(null);
-const layerList = ref<Layer[]>([]);
-const subjectList = ref<Subject[]>([]);
-const typeList = ref<TypeCount[]>([]);
 const layerCounts = ref<Tally[]>([]);
 const subjectCounts = ref<Tally[]>([]);
 const statusCounts = ref<Tally[]>([]);
 const typeCounts = ref<Tally[]>([]);
-// The index's three lists, each read a page at a time: whether a list stands loaded, whether a page is on its way,
-// whether more stands past its last page, the cursor the last page ended on, and the words it was read under.
-type IndexTab = "layers" | "subjects" | "types";
+// The index's three lists, each read a page at a time under the brain and the words standing when it was.
 const indexTab = ref<IndexTab>("layers");
 const indexWords = ref("");
 // The names the reader's language gives the types, sent with the words so a type is found by the name it shows
 // (docs/design.md, 「The screen」, "Names in the reader's language").
 const typeNames = computed(() => typeSearchNames(t, te));
-const layerMore = ref(false);
-const subjectMore = ref(false);
 // The type filter's own first page, read at the brain for the choices it opens with, and the chosen type among them.
 const choiceTypes = ref<TypeCount[]>([]);
-const typeMore = ref(false);
-const layerBusy = ref(false);
-const subjectBusy = ref(false);
-const typeBusy = ref(false);
-const layerLoaded = ref(false);
-const subjectLoaded = ref(false);
-const typeLoaded = ref(false);
-const layerCursor = ref<number | null>(null);
-const subjectCursor = ref<number | null>(null);
-const typeCursor = ref<string | null>(null);
-// The words each list was read under, so a tab opened after the search changed reads it afresh.
-const wordsOf: Record<IndexTab, string> = { layers: "", subjects: "", types: "" };
 // Bumped when a first page lands or a chosen member stands in a list, so the index brings the chosen row into sight
 // then, and never as a next page lands under a reader scrolled down.
 const reveal = ref(0);
 // The names of the layers and the subjects the memories on screen hold, read for those the index's pages do not carry.
 const namedLayers = ref(new Map<number, string>());
 const namedSubjects = ref(new Map<number, string>());
-const memories = ref<Memory[] | null>(null);
-const more = ref(false);
 const listFailure = ref("");
 const indexOpen = ref(false);
 const teachOpen = ref(false);
@@ -450,8 +430,6 @@ async function findTypes(words: string): Promise<{ value: string; label: string;
 
   // A reserved type is shown by its name in the reader's language, so the choices read already are searched by that
   // name; the road adds the types the brain finds by their own word, which is the word a type of the writer's has.
-  const countOf = (kind: string): string =>
-    (typeCounts.value.find((tally) => tally.group === kind)?.count ?? 0).toLocaleString();
   const choice = (type: TypeCount, count: string) => {
     const name = typeName(t, te, type.type);
 
@@ -460,7 +438,7 @@ async function findTypes(words: string): Promise<{ value: string; label: string;
   const lower = asked.toLocaleLowerCase();
   const local = choiceTypes.value
     .filter((type) => typeName(t, te, type.type).toLocaleLowerCase().includes(lower))
-    .map((type) => choice(type, countOf(type.type)));
+    .map((type) => choice(type, countOf(typeCounts.value, [type.type]).toLocaleString()));
 
   try {
     const page = await api.typePage(brainId, { q: asked, names: typeNames.value, limit: INDEX_PAGE });
@@ -473,7 +451,7 @@ async function findTypes(words: string): Promise<{ value: string; label: string;
       ...local,
       ...page.items
         .filter((type) => !found.has(type.type))
-        .map((type) => choice(type, (counted.find((tally) => tally.group === type.type)?.count ?? 0).toLocaleString()))
+        .map((type) => choice(type, countOf(counted, [type.type]).toLocaleString()))
     ];
   } catch {
     return local;
@@ -589,18 +567,6 @@ async function readBrains(): Promise<void> {
 
 const TABS: IndexTab[] = ["layers", "subjects", "types"];
 
-function shownOf(tab: IndexTab): { length: number } {
-  return tab === "layers" ? layerList.value : tab === "subjects" ? subjectList.value : typeList.value;
-}
-
-function busyOf(tab: IndexTab) {
-  return tab === "layers" ? layerBusy : tab === "subjects" ? subjectBusy : typeBusy;
-}
-
-function loadedOf(tab: IndexTab) {
-  return tab === "layers" ? layerLoaded : tab === "subjects" ? subjectLoaded : typeLoaded;
-}
-
 // A count's groups merged into those already counted, the later read winning for a group.
 function mergeCounts(kept: Tally[], counted: Tally[]): Tally[] {
   const byGroup = new Map(kept.map((tally) => [tally.group, tally]));
@@ -647,6 +613,56 @@ function usedTypes(types: TypeCount[]): TypeCount[] {
   return types.filter((type) => type.count > 0 || type.type === place.value.type);
 }
 
+interface IndexQuery {
+  brainId: number;
+  q: string;
+  // The names the reader's language gives the types, sent where there are words.
+  names?: string;
+}
+
+function indexQuery(brainId: number): IndexQuery {
+  const q = indexWords.value;
+
+  return { brainId, q, names: q.trim() === "" ? undefined : typeNames.value };
+}
+
+const layers = pagedList<Layer, IndexQuery, number>({
+  size: INDEX_PAGE,
+  read: ({ brainId, q }, after, limit) => api.layerPage(brainId, { q, after, limit }),
+  cursor: (layer) => layer.id,
+  merge: (held, added) => mergeById(held, added).sort(byPosition)
+});
+const subjects = pagedList<Subject, IndexQuery, number>({
+  size: INDEX_PAGE,
+  read: ({ brainId, q }, after, limit) => api.subjectPage(brainId, { q, after, limit }),
+  cursor: (subject) => subject.id,
+  merge: (held, added) => mergeById(held, added).sort(byId)
+});
+const types = pagedList<TypeCount, IndexQuery, string>({
+  size: INDEX_PAGE,
+  read: ({ brainId, q, names }, after, limit) => api.typePage(brainId, { q, names, after, limit }),
+  cursor: (type) => type.type,
+  shown: usedTypes,
+  merge: (held, added) => usedTypes(mergeTypes(held, added))
+});
+const lists = { layers, subjects, types };
+const layerList = computed(() => layers.items.value ?? []);
+const subjectList = computed(() => subjects.items.value ?? []);
+const typeList = computed(() => types.items.value ?? []);
+
+interface ListQuery {
+  brainId: number;
+  filter: api.MemoryFilter;
+  order: string;
+}
+
+// The memory list, read a page at a time as its own end comes into view.
+const memoryList = pagedList<Memory, ListQuery, number>({
+  size: PAGE,
+  read: ({ brainId, filter, order }, after, limit) => api.memoryPage(brainId, filter, order, after, limit),
+  cursor: (memory) => memory.id
+});
+
 // The live rows of the layers and the subjects a page holds, and the unfiled's on its own.
 async function readLayerCounts(brainId: number, shown: Layer[]): Promise<void> {
   const counted =
@@ -680,7 +696,7 @@ async function ensureLayer(brainId: number, id: number | null): Promise<void> {
   try {
     const found = await api.layer(brainId, id);
 
-    layerList.value = mergeById(layerList.value, [found]).sort(byPosition);
+    layers.items.value = mergeById(layerList.value, [found]).sort(byPosition);
     reveal.value++;
     await readLayerCounts(brainId, [found]);
   } catch {
@@ -697,7 +713,7 @@ async function ensureSubject(brainId: number, id: number | null): Promise<void> 
 
     if (found === undefined) return;
 
-    subjectList.value = mergeById(subjectList.value, [found]).sort(byId);
+    subjects.items.value = mergeById(subjectList.value, [found]).sort(byId);
     reveal.value++;
     await readSubjectCounts(brainId, [found]);
   } catch {
@@ -718,7 +734,7 @@ async function ensureType(brainId: number, kind: string): Promise<void> {
 
     if (found === undefined) return;
 
-    typeList.value = mergeTypes(typeList.value, [found]);
+    types.items.value = mergeTypes(typeList.value, [found]);
     reveal.value++;
   } catch {
     // A type the brain no longer holds stands by its word in the heading.
@@ -760,162 +776,67 @@ async function readFilterTypes(brainId: number): Promise<void> {
   }
 }
 
-// Each tab's reads are taken in turn: a read a newer one overtook leaves the list as the newer one found it, so a
-// brain changed or words typed while a page is on its way never has the older answer drawn over it.
-const tokens: Record<IndexTab, number> = { layers: 0, subjects: 0, types: 0 };
-
-function claims(tab: IndexTab): number {
-  return ++tokens[tab];
-}
-
-function current(tab: IndexTab, token: number): boolean {
-  return tokens[tab] === token;
-}
-
-function release(tab: IndexTab, token: number): void {
-  if (current(tab, token)) busyOf(tab).value = false;
-}
-
 // A list's first page, or as many members as were read already where the list is read again.
 async function readFirst(brainId: number, tab: IndexTab, wanted = INDEX_PAGE): Promise<void> {
-  const token = claims(tab);
-
-  busyOf(tab).value = true;
+  const asked = indexQuery(brainId);
 
   try {
     if (tab === "layers") {
-      const page = await api.layerPage(brainId, { q: indexWords.value, limit: Math.min(wanted, 500) });
-
-      if (!current(tab, token)) return;
-
-      layerList.value = page.items;
-      layerMore.value = page.more;
-      layerCursor.value = page.items.at(-1)?.id ?? null;
-      layerLoaded.value = true;
-      wordsOf.layers = indexWords.value;
-      layerCounts.value = [];
-      await readLayerCounts(brainId, page.items);
-      if (!current(tab, token)) return;
-      await ensureLayer(brainId, chosenLayer());
-      reveal.value++;
+      await layers.first(asked, wanted, async (page, current) => {
+        layerCounts.value = [];
+        await readLayerCounts(brainId, page);
+        if (!current()) return;
+        await ensureLayer(brainId, chosenLayer());
+        reveal.value++;
+      });
     } else if (tab === "subjects") {
-      const page = await api.subjectPage(brainId, { q: indexWords.value, limit: Math.min(wanted, 500) });
-
-      if (!current(tab, token)) return;
-
-      subjectList.value = page.items;
-      subjectMore.value = page.more;
-      subjectCursor.value = page.items.at(-1)?.id ?? null;
-      subjectLoaded.value = true;
-      wordsOf.subjects = indexWords.value;
-      subjectCounts.value = [];
-      await readSubjectCounts(brainId, page.items);
-      if (!current(tab, token)) return;
-      await ensureSubject(brainId, place.value.subject);
-      reveal.value++;
+      await subjects.first(asked, wanted, async (page, current) => {
+        subjectCounts.value = [];
+        await readSubjectCounts(brainId, page);
+        if (!current()) return;
+        await ensureSubject(brainId, place.value.subject);
+        reveal.value++;
+      });
     } else {
-      const page = await api.typePage(brainId, { q: indexWords.value, names: indexWords.value.trim() === "" ? undefined : typeNames.value, limit: Math.min(wanted, 500) });
-
-      if (!current(tab, token)) return;
-
-      typeList.value = usedTypes(page.items);
-      typeMore.value = page.more;
-      typeCursor.value = page.items.at(-1)?.type ?? null;
-      typeLoaded.value = true;
-      wordsOf.types = indexWords.value;
-      if (!current(tab, token)) return;
-      // The first page under no words is the type filter's own list, counted under the filters it opens with.
-      if (indexWords.value === "") {
-        choiceTypes.value = usedTypes(page.items);
-        await readCounts(brainId);
-        if (!current(tab, token)) return;
-        await ensureChoiceType(brainId, place.value.type);
-      }
-      await ensureType(brainId, place.value.type);
-      reveal.value++;
+      await types.first(asked, wanted, async (page, current) => {
+        // The first page under no words is the type filter's own list, counted under the filters it opens with.
+        if (asked.q === "") {
+          choiceTypes.value = usedTypes(page);
+          await readCounts(brainId);
+          if (!current()) return;
+          await ensureChoiceType(brainId, place.value.type);
+        }
+        await ensureType(brainId, place.value.type);
+        reveal.value++;
+      });
     }
   } catch (error) {
-    if (current(tab, token)) {
-      loadedOf(tab).value = false;
-      island.fail(error, t("brain.error.read"));
-    }
-  } finally {
-    release(tab, token);
+    island.fail(error, t("brain.error.read"));
   }
 }
 
-// One page more, after the member the last page ended on; a failure is thrown to the foot, which keeps what was read
-// and stands its retry in place of the page.
-async function readNext(tab: IndexTab): Promise<void> {
+// One page more of an index list, with its groups counted; a failure is thrown to the foot.
+function readNext(tab: IndexTab): Promise<boolean> {
   const brainId = place.value.brainId;
 
-  if (brainId === null) return;
+  if (brainId === null) return Promise.resolve(false);
+  if (tab === "layers") return layers.next((page) => readLayerCounts(brainId, page));
+  if (tab === "subjects") return subjects.next((page) => readSubjectCounts(brainId, page));
 
-  const token = claims(tab);
-
-  busyOf(tab).value = true;
-
-  try {
-    if (tab === "layers") {
-      const page = await api.layerPage(brainId, { q: indexWords.value, after: layerCursor.value, limit: INDEX_PAGE });
-
-      if (!current(tab, token)) return;
-
-      layerList.value = mergeById(layerList.value, page.items).sort(byPosition);
-      layerMore.value = page.more;
-      layerCursor.value = page.items.at(-1)?.id ?? layerCursor.value;
-      await readLayerCounts(brainId, page.items);
-    } else if (tab === "subjects") {
-      const page = await api.subjectPage(brainId, { q: indexWords.value, after: subjectCursor.value, limit: INDEX_PAGE });
-
-      if (!current(tab, token)) return;
-
-      subjectList.value = mergeById(subjectList.value, page.items).sort(byId);
-      subjectMore.value = page.more;
-      subjectCursor.value = page.items.at(-1)?.id ?? subjectCursor.value;
-      await readSubjectCounts(brainId, page.items);
-    } else {
-      const page = await api.typePage(brainId, { q: indexWords.value, names: indexWords.value.trim() === "" ? undefined : typeNames.value, after: typeCursor.value, limit: INDEX_PAGE });
-
-      if (!current(tab, token)) return;
-
-      typeList.value = usedTypes(mergeTypes(typeList.value, page.items));
-      typeMore.value = page.more;
-      typeCursor.value = page.items.at(-1)?.type ?? typeCursor.value;
-    }
-  } finally {
-    release(tab, token);
-  }
+  return types.next();
 }
 
 // A list taken back to nothing, so the tab that opens next reads it afresh; a read on its way is overtaken.
 function clearTab(tab: IndexTab): void {
-  tokens[tab]++;
-  busyOf(tab).value = false;
+  lists[tab].clear();
 
-  if (tab === "layers") {
-    layerList.value = [];
-    layerMore.value = false;
-    layerLoaded.value = false;
-    layerCursor.value = null;
-    layerCounts.value = [];
-  } else if (tab === "subjects") {
-    subjectList.value = [];
-    subjectMore.value = false;
-    subjectLoaded.value = false;
-    subjectCursor.value = null;
-    subjectCounts.value = [];
-  } else {
-    typeList.value = [];
-    typeMore.value = false;
-    typeLoaded.value = false;
-    typeCursor.value = null;
-  }
+  if (tab === "layers") layerCounts.value = [];
+  else if (tab === "subjects") subjectCounts.value = [];
 }
 
 // The open tab reads its first page, under the words standing now; one not yet opened reads when it is.
 function ensureTab(brainId: number, tab: IndexTab): void {
-  if (loadedOf(tab).value && wordsOf[tab] === indexWords.value) return;
+  if (lists[tab].loaded.value && lists[tab].query.value?.q === indexWords.value) return;
 
   clearTab(tab);
   void readFirst(brainId, tab);
@@ -947,38 +868,31 @@ async function readCounts(brainId: number): Promise<void> {
   }
 }
 
-// The list's first page, or as many pages as were read already where the list is read again.
+// The memory list's first page, or as many members as were read already where the list is read again.
 async function readList(brainId: number, keepLength = false): Promise<void> {
-  const wanted = keepLength && memories.value !== null ? Math.max(PAGE, memories.value.length) : PAGE;
+  const asked = { brainId, filter: filterOf(place.value), order: orderOf(place.value) };
 
   try {
-    const page = await api.memoryPage(brainId, filterOf(place.value), orderOf(place.value), null, Math.min(wanted, 500));
-
-    memories.value = page.items;
-    more.value = page.more;
-    listFailure.value = "";
-    void nameLayers(brainId, page.items);
-    void nameSubjects(brainId, page.items);
+    await memoryList.first(asked, keepLength ? (memoryList.items.value?.length ?? PAGE) : PAGE, async (page) => {
+      listFailure.value = "";
+      void nameLayers(brainId, page);
+      void nameSubjects(brainId, page);
+    });
   } catch (error) {
     listFailure.value = t("brain.error.read");
     island.fail(error, t("brain.error.read"));
   }
 }
 
-// One page more, after the last memory held, read as the list's foot comes into view; a failure is thrown to the foot,
-// which keeps the memories already read and offers the retry in the failed page's place.
-async function readMore(): Promise<void> {
-  const brainId = place.value.brainId;
-  const last = memories.value?.[memories.value.length - 1];
+// One page more, after the last memory held; a failure is thrown to the foot, which keeps the memories already read
+// and offers the retry in the failed page's place.
+function readMore(): Promise<boolean> {
+  return memoryList.next(async (page) => {
+    const brainId = memoryList.query.value!.brainId;
 
-  if (brainId === null || last === undefined) return;
-
-  const page = await api.memoryPage(brainId, filterOf(place.value), orderOf(place.value), last.id, PAGE);
-
-  memories.value = [...(memories.value ?? []), ...page.items];
-  more.value = page.more;
-  void nameLayers(brainId, page.items);
-  void nameSubjects(brainId, page.items);
+    void nameLayers(brainId, page);
+    void nameSubjects(brainId, page);
+  });
 }
 
 // The names of the layers named, read for those the index's pages do not carry.
@@ -1036,7 +950,7 @@ function reread(): void {
   if (brainId === null) return;
 
   const tab = indexTab.value;
-  const depth = Math.min(500, Math.max(INDEX_PAGE, shownOf(tab).length));
+  const depth = lists[tab].items.value?.length ?? INDEX_PAGE;
 
   for (const other of TABS) if (other !== tab) clearTab(other);
   void readFirst(brainId, tab, depth);
@@ -1057,7 +971,6 @@ watch(
   (brainId) => {
     if (brainId === null) return;
 
-    memories.value = null;
     namedLayers.value = new Map();
     namedSubjects.value = new Map();
     choiceTypes.value = [];
@@ -1110,12 +1023,16 @@ watch(
   { immediate: true }
 );
 
+let listedBrain: number | null = null;
 watch(
   listKey,
   () => {
     const brainId = place.value.brainId;
 
     if (brainId === null) return;
+    // Another brain's memories never stand under this one's name while its own are on their way.
+    if (brainId !== listedBrain) memoryList.clear();
+    listedBrain = brainId;
 
     void readList(brainId);
     void readCounts(brainId);
@@ -1154,8 +1071,8 @@ const indexProps = computed(() => ({
   types: typeList.value,
   place: place.value,
   readOnly: orgChosen.value,
-  more: { layers: layerMore.value, subjects: subjectMore.value, types: typeMore.value },
-  busy: { layers: layerBusy.value, subjects: subjectBusy.value, types: typeBusy.value },
+  more: { layers: layers.more.value, subjects: subjects.more.value, types: types.more.value },
+  busy: { layers: layers.busy.value, subjects: subjects.busy.value, types: types.busy.value },
   next: readNext,
   reveal: reveal.value
 }));
@@ -1231,8 +1148,9 @@ const viewProps = computed(() => {
       return {
         ...common,
         count: listCount.value,
-        memories: memories.value,
-        more: more.value,
+        memories: memoryList.items.value,
+        more: memoryList.more.value,
+        busy: memoryList.busy.value,
         next: readMore,
         failure: listFailure.value,
         layerNames: layerNames.value,

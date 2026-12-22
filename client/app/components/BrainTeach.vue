@@ -58,6 +58,7 @@
 </template>
 
 <script setup lang="ts">
+import { layerChoices } from "../domain/brain-layers";
 import { useIsland } from "bmo-ui/app/domain/island";
 import * as api from "../domain/brain-api";
 import { faultKey, useEnglishWords, useReading } from "../domain/brain-reading";
@@ -110,16 +111,7 @@ const keeping = computed(() => judgements.value.filter((judgement) => judgement.
 
 const layerItems = computed(() => props.layers.map((found) => ({ value: String(found.id), label: found.name })));
 
-// The layers the picker finds at the brain for the words typed, past the pages the index had read.
-async function findLayers(words: string): Promise<{ value: string; label: string }[]> {
-  try {
-    const page = await api.layerPage(props.brainId, { q: words.trim(), limit: 50 });
-
-    return page.items.map((found) => ({ value: String(found.id), label: found.name }));
-  } catch {
-    return [];
-  }
-}
+const findLayers = (words: string) => layerChoices(props.brainId, words);
 
 watch(open, (opened) => {
   if (!opened) return;

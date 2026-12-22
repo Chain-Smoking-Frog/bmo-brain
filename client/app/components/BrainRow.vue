@@ -195,6 +195,8 @@
 </template>
 
 <script setup lang="ts">
+import { layerChoices } from "../domain/brain-layers";
+import { stamp } from "../domain/brain-dates";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { askQuestion } from "bmo-ui/app/domain/question";
 import BrainStatus from "./BrainStatus.vue";
@@ -326,26 +328,10 @@ const layerItems = computed(() => [
     .map((layer) => ({ value: String(layer.id), label: layer.name }))
 ]);
 
-// The layers the picker finds at the brain for the words typed, past the pages the index had read.
-async function findLayers(words: string): Promise<{ value: string; label: string }[]> {
-  try {
-    const page = await api.layerPage(props.brainId, { q: words.trim(), limit: 50 });
-
-    return [
-      { value: NO_LAYER, label: t("brain.label.unfiled") },
-      ...page.items.map((layer) => ({ value: String(layer.id), label: layer.name }))
-    ];
-  } catch {
-    return [];
-  }
-}
+const findLayers = (words: string) => layerChoices(props.brainId, words, [{ value: NO_LAYER, label: t("brain.label.unfiled") }]);
 
 function layerName(id: number): string {
   return props.layers.find((layer) => layer.id === id)?.name ?? (ownLayer.value?.id === id ? ownLayer.value.name : `#${id}`);
-}
-
-function stamp(at: number): string {
-  return new Date(at).toLocaleString();
 }
 
 // An episode ground is a subject keyed by the episode's id.

@@ -46,7 +46,7 @@
         <template #validFrom-cell="{ row }">{{ day(row.original.validFrom) }}</template>
         <!-- The next page is read as the table's end comes into view inside its own scroll. -->
         <template #body-bottom>
-          <NextPageFoot :more="more" :next="next" :span="columns.length" :failed-words="t('brain.error.read')" :loading-label="t('brain.status.loading')" list-class="flex flex-col">
+          <NextPageFoot :more="more" :next="next" :busy="busy" :span="columns.length" :failed-words="t('brain.error.read')" :loading-label="t('brain.status.loading')" list-class="flex flex-col">
             <div class="flex h-8 items-center px-4"><SkeletonBar class="h-4 w-4/5" /></div>
           </NextPageFoot>
         </template>
@@ -80,7 +80,7 @@
           </button>
         </li>
       </MovingList>
-      <NextPageFoot v-if="stacked" :more="more" :next="next" :failed-words="t('brain.error.read')" :loading-label="t('brain.status.loading')" list-class="flex flex-col">
+      <NextPageFoot v-if="stacked" :more="more" :next="next" :busy="busy" :failed-words="t('brain.error.read')" :loading-label="t('brain.status.loading')" list-class="flex flex-col">
         <div class="flex flex-col gap-1 border-b border-default px-3 py-2">
           <SkeletonLine width="w-1/3" />
           <SkeletonLine width="w-full" />
@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { day } from "../domain/brain-dates";
 import BrainHeading from "./BrainHeading.vue";
 import BrainSheet from "./BrainSheet.vue";
 import BrainSleep from "./BrainSleep.vue";
@@ -110,7 +111,8 @@ const props = defineProps<{
   memories: Memory[] | null;
   more: boolean;
   // Reads one more page into the memories; it throws where the page failed.
-  next: () => Promise<void>;
+  next: () => Promise<boolean>;
+  busy: boolean;
   failure: string;
   layerNames: Map<number, string>;
   subjectNames: Map<number, string>;
@@ -186,9 +188,5 @@ function layerName(id: number | null | undefined): string {
   if (id === null || id === undefined) return "";
 
   return props.layerNames.get(id) ?? `#${id}`;
-}
-
-function day(at: number): string {
-  return new Date(at).toLocaleDateString();
 }
 </script>

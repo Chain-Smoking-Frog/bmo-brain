@@ -70,6 +70,7 @@
 </template>
 
 <script setup lang="ts">
+import { day, stamp } from "../domain/brain-dates";
 import { useIsland } from "bmo-ui/app/domain/island";
 import BrainHeading from "./BrainHeading.vue";
 import BrainStatus from "./BrainStatus.vue";
@@ -181,12 +182,4 @@ const change = computed(() => {
 
   return before === undefined ? [{ text: current.text, change: "same" as const }] : wordChange(before.text, current.text);
 });
-
-function day(at: number): string {
-  return new Date(at).toLocaleDateString();
-}
-
-function stamp(at: number): string {
-  return new Date(at).toLocaleString();
-}
 </script>
