@@ -473,6 +473,13 @@ The brain answers a block and a list of what it chose.
 - **A failing reranker is paused:** after a failed ask no recall asks it for 10 seconds; then one recall asks,
   the others still passing it by. Each such ask that fails doubles the pause, up to 5 minutes, and an answer
   ends it.
+- **The health answer says how recall went** over the turns' and steps' recalls that ended in the last quarter
+  hour; a probe and a refused ask are not counted, and one whose caller left before its answer is counted as
+  cut, with the time up to then. Its `state` is the first of these that holds, and `well` where none does or
+  fewer than five ended: `late`, more than a fifth ran past `recall_ms`; `unranked`, the reranker ranked none
+  of the rows of more than half of those that had rows for it; `words-only`, more than half of those to search
+  by meaning searched by words alone. A brain naming no reranker is never `unranked`, and one naming no
+  embedding model never `words-only`.
 - **What is owed always stands.** Every live `followup`, `promise`, `check` and `state` row about an `item`
   subject the turn names, and every live `rule` about a `room` or `person` subject it names, its room and its
   speakers among them, is handed out first in the searched part, whatever its activation, the budget and the

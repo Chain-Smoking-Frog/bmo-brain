@@ -11,10 +11,10 @@ use bmo_brain::store::words::{overlap, stems};
 use std::collections::BTreeSet;
 
 use bmo_brain_client::{
-  BrainClient, Hits, MemoryMove, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, Rules,
-  SimilarAsk, SubjectKey,
+  BrainClient, Hits, MemoryMove, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
+  RecallState, Rules, SimilarAsk, SubjectKey,
 };
-use support::{Served, labels};
+use support::{Served, labels, later};
 
 fn subject(kind: &str, key: &str) -> SubjectKey {
   SubjectKey {
@@ -700,4 +700,49 @@ async fn the_searched_part_keeps_its_share_past_a_core_and_owed_rows_that_spend_
   assert!(!found(with).is_empty(), "{:?}", with.chosen);
   assert!(found(with).iter().sum::<i64>() <= 30, "{:?}", with.chosen);
   assert_eq!(with.chosen[..without.chosen.len()], without.chosen[..]);
+}
+
+#[tokio::test]
+async fn five_recalls_past_their_time_say_late_until_a_quarter_hour_has_passed() {
+  // No recall keeps to no time at all.
+  let served = Served::ruled(Rules {
+    recall_ms: 0,
+    ..Rules::default()
+  })
+  .await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let health = async || client.health().await.unwrap().recall.unwrap();
+  for _ in 0..4 {
+    client.recall(brain, &ask(&[], "orchard", None)).await.unwrap();
+  }
+  assert!(client.recall(brain + 1, &ask(&[], "orchard", None)).await.is_err());
+  let four = health().await;
+  assert_eq!((four.state, four.recalls, four.late), (RecallState::Well, 4, 4), "{four:?}");
+  client.recall(brain, &ask(&[], "orchard", None)).await.unwrap();
+  let five = health().await;
+  assert_eq!((five.state, five.recalls), (RecallState::Late, 5), "{five:?}");
+  assert!(five.longest.is_some_and(|longest| !longest.cut));
+
+  later(15 * 60 + 1).await;
+  let after = health().await;
+  assert_eq!((after.state, after.recalls, after.longest), (RecallState::Well, 0, None));
+}
+
+#[tokio::test]
+async fn a_brain_naming_no_gateway_is_neither_unranked_nor_words_only() {
+  let served = Served::ruled(Rules {
+    recall_ms: 60_000,
+    ..Rules::default()
+  })
+  .await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  client.memory_add(brain, &memory("The orchard gate sticks.", 5, &[])).await.unwrap();
+  for _ in 0..5 {
+    client.recall(brain, &ask(&[], "orchard", None)).await.unwrap();
+  }
+  let health = client.health().await.unwrap().recall.unwrap();
+  assert_eq!((health.state, health.recalls), (RecallState::Well, 5), "{health:?}");
+  assert_eq!((health.late, health.unranked, health.words_only), (0, 0, 0), "{health:?}");
 }

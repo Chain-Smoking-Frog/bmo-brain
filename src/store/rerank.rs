@@ -120,6 +120,11 @@ impl Reranker {
     }
   }
 
+  /// Whether the configuration names a reranker.
+  pub(crate) fn configured(&self) -> bool {
+    self.config.is_some()
+  }
+
   /// The ask a recall of these words with `left` of its time may make; none where no reranker is named, there
   /// are no words, too little time is left, or a pause stands. Past a pause one recall is let ask, the pause
   /// standing again for the others until its answer.

@@ -85,6 +85,12 @@ why = "The testbed waits on the brain's health after a deployment."
 
 [[relation]]
 subject = "service:agency"
+relation = "viewer"
+object = "brain/health:root"
+why = "The agency unit reads how the recalls have gone, to tell the owner where they are late or short."
+
+[[relation]]
+subject = "service:agency"
 relation = "editor"
 object = "brain/declaration:*"
 why = "The agency unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."

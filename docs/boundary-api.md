@@ -89,8 +89,11 @@ longer pause), `unknownModel` (what such an answer said about the model, or null
 and `lastError` (why the last ask of the gateway failed, or null); and `reranker`: `address`, `keyFile` and
 `model`, each null where the configuration names none, `rerankedAsks` and `unrerankedAsks` (the recalls since
 the service started with rows past the threshold that the reranker ranked, and that the threshold alone cut),
-and `lastError` (why the last ask of the reranker failed, or null). The service is ready where its database
-answers.
+and `lastError` (why the last ask of the reranker failed, or null); and `recall`, how the turns' and steps'
+recalls that ended in the last quarter hour went: `recalls`, `late` (past `recall_ms`), `unranked`,
+`wordsOnly`, `state` and `longest`, null where none ended, else the slowest one's `totalMs`, `cut`,
+`readingMs`, `embeddingMs`, `rankingMs` and `choosingMs` (`docs/design.md`, 「Recall」). The service is ready
+where its database answers.
 
 ## Events
 

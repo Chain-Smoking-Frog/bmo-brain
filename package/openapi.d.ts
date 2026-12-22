@@ -1104,6 +1104,11 @@ export interface components {
             /** @description Why it is not ready, or null. */
             reason: string | null;
             /**
+             * @description How the recalls of the last quarter hour went; null from a brain that does not say.
+             * @default null
+             */
+            recall: components["schemas"]["RecallHealth"] | null;
+            /**
              * @description The reranker and what the recalls came to.
              * @default {
              *       "address": null,
@@ -1780,8 +1785,54 @@ export interface components {
              */
             vectorSimilarity: number | null;
         };
+        /** @description The turns' and steps' recalls that ended in the last quarter hour. */
+        RecallHealth: {
+            /**
+             * Format: int64
+             * @description Those past `recall_ms`.
+             */
+            late: number;
+            /** @description The one that took the longest; null where none ended. */
+            longest: components["schemas"]["RecallTimes"] | null;
+            /** Format: int64 */
+            recalls: number;
+            state: components["schemas"]["RecallState"];
+            /**
+             * Format: int64
+             * @description Those with rows a named reranker did not rank.
+             */
+            unranked: number;
+            /**
+             * Format: int64
+             * @description Those that were to search by meaning and searched by words alone.
+             */
+            wordsOnly: number;
+        };
         /** @description Which part of the block a memory was chosen for. */
         RecallPart: "core" | "searched";
+        /**
+         * @description What the recalls of the last quarter hour come to: the first of these that holds, `well` where none does or
+         *     fewer than five recalls ended.
+         */
+        RecallState: "well" | "late" | "unranked" | "words-only";
+        /** @description One recall's time, in milliseconds, whole and by stage. */
+        RecallTimes: {
+            /** Format: int64 */
+            choosingMs: number;
+            /** @description Whether its caller left before it ended. */
+            cut: boolean;
+            /**
+             * Format: int64
+             * @description The wait for the words' vector left once the brain was read.
+             */
+            embeddingMs: number;
+            /** Format: int64 */
+            rankingMs: number;
+            /** Format: int64 */
+            readingMs: number;
+            /** Format: int64 */
+            totalMs: number;
+        };
         /** @description How many rows a recording reached. */
         Recorded: {
             /** Format: int64 */

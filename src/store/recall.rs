@@ -6,15 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bmo_brain_client::{
-  Fold, Memory, MemoryStatus, Probed, Recall, RecallAsk, RecallChoice, RecallPart, SubjectKey,
+  Fold, Memory, MemoryStatus, Probed, Recall, RecallAsk, RecallChoice, RecallHealth, RecallPart, SubjectKey,
 };
 use sqlx::PgConnection;
 use tokio::task::JoinSet;
-use tokio::time::Instant;
 
 use super::brains::{brain_of, event_scope, given, subject_id};
 use super::misses::Asked;
 use super::reading::{Offering, Reading};
+use super::recalls::{Stage, Watch};
 use super::rerank::{Turn, before_cliff};
 use super::rules::{Rules, tokens};
 use super::sheets::sheet_rows;
@@ -541,8 +541,34 @@ impl Store {
     })
   }
 
+  /// How the recalls of the last quarter hour went.
+  pub fn recall_health(&self) -> RecallHealth {
+    self.recalls.health(self.recall_time())
+  }
+
+  /// The time a recall keeps to.
+  fn recall_time(&self) -> Duration {
+    Duration::from_millis(u64::try_from(self.rules.recall_ms).unwrap_or(0))
+  }
+
+  /// A turn's and a step's recall are counted for the health answer, a probe handing no one anything.
   async fn recall_for(&self, brain_id: i64, ask: &RecallAsk, purpose: Purpose) -> Held<Recall> {
-    let started = Instant::now();
+    let mut watch = self.recalls.watch(purpose != Purpose::Probe);
+    let answer = self.recalled(&mut watch, brain_id, ask, purpose).await;
+    match &answer {
+      Err(Fault::BadRequest(_) | Fault::NotFound(_)) => watch.refused(),
+      _ => watch.ended(),
+    }
+    answer
+  }
+
+  async fn recalled(
+    &self,
+    watch: &mut Watch<'_>,
+    brain_id: i64,
+    ask: &RecallAsk,
+    purpose: Purpose,
+  ) -> Held<Recall> {
     if let Some(session) = &ask.session_key {
       given("sessionKey", session)?;
     }
@@ -654,12 +680,17 @@ impl Store {
       None if embedding.is_empty() => None,
       None => {
         self.commit(tx).await?;
+        watch.enter(Stage::Embedding);
         let answered = embedding.join_next().await;
+        watch.enter(Stage::Reading);
         tx = self.begin().await?;
         answered
       }
     };
     let query = answered.transpose().map_err(|why| Fault::Failed(why.to_string()))?.flatten();
+    if purpose != Purpose::Probe && self.vectors.configured() && !ask.words.trim().is_empty() {
+      watch.meant = Some(query.is_some());
+    }
     if let Some(query) = &query {
       let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
       let near = self.nearest_live(&mut tx, brain_id, query, kept).await?;
@@ -725,16 +756,27 @@ impl Store {
     // The reranker is waited for with nothing of the database held: what the recall has written so far, the rows
     // it released among it, is committed first.
     if !standing.is_empty() {
-      let kept_to = Duration::from_millis(u64::try_from(self.rules.recall_ms).unwrap_or(0));
-      match self.reranker.admit(&ask.words, kept_to.saturating_sub(started.elapsed())) {
+      let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
+      match self.reranker.admit(&ask.words, self.recall_time().saturating_sub(watch.elapsed())) {
         Some(turn) => {
           self.commit(tx).await?;
+          watch.enter(Stage::Ranking);
           self.rerank(turn, &ask.words, &mut standing).await;
+          if to_rank {
+            watch.ranked = Some(standing.first().is_some_and(|weighed| weighed.rerank.is_some()));
+          }
+          watch.enter(Stage::Choosing);
           tx = self.begin().await?;
         }
-        None => self.reranker.passed(),
+        None => {
+          self.reranker.passed();
+          if to_rank {
+            watch.ranked = Some(false);
+          }
+        }
       }
     }
+    watch.enter(Stage::Choosing);
 
     // One step of a session at a time from here, so steps that run at once hand a row once. A whole recall takes
     // no lock: it can still hold the rows it released, which a step holding the lock may wait for.

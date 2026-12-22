@@ -1,0 +1,167 @@
+//! How the recalls of the last quarter hour went (docs/design.md, 「Recall」): each turn's and step's recall kept
+//! as it ends, a cut one among them, with the time each of its stages took, and the state the health answer says.
+
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use bmo_brain_client::{RecallHealth, RecallState, RecallTimes};
+use tokio::time::Instant;
+
+/// How long a recall counts in the health answer after it ended.
+const WINDOW: Duration = Duration::from_secs(15 * 60);
+
+/// The fewest recalls in the window that say anything but `well`.
+const JUDGED_LEAST: usize = 5;
+
+/// What a recall spends its time on.
+#[derive(Clone, Copy)]
+pub(crate) enum Stage {
+  Reading,
+  /// The wait for the words' vector left once the brain is read.
+  Embedding,
+  Ranking,
+  Choosing,
+}
+
+#[derive(Debug)]
+struct Ended {
+  at: Instant,
+  took: Duration,
+  stages: [Duration; 4],
+  cut: bool,
+  /// Whether the reranker ranked its rows; none where there was nothing for one to rank.
+  ranked: Option<bool>,
+  /// Whether it searched by meaning; none where it was not to.
+  meant: Option<bool>,
+}
+
+/// The recalls that ended within the window.
+#[derive(Debug, Default)]
+pub(crate) struct Recalls {
+  ended: Mutex<VecDeque<Ended>>,
+}
+
+/// One recall under way. It is counted as it goes: finished, failed, or cut where its future is dropped first.
+pub(crate) struct Watch<'a> {
+  recalls: &'a Recalls,
+  started: Instant,
+  entered: Instant,
+  stage: Stage,
+  stages: [Duration; 4],
+  counted: bool,
+  cut: bool,
+  pub(crate) ranked: Option<bool>,
+  pub(crate) meant: Option<bool>,
+}
+
+impl Watch<'_> {
+  /// The time since the recall started.
+  pub(crate) fn elapsed(&self) -> Duration {
+    self.started.elapsed()
+  }
+
+  /// The stage under way closed and this one begun; a stage entered again adds to its time.
+  pub(crate) fn enter(&mut self, stage: Stage) {
+    let now = Instant::now();
+    self.stages[self.stage as usize] += now - self.entered;
+    (self.entered, self.stage) = (now, stage);
+  }
+
+  /// The recall came to an answer or a failure of its own.
+  pub(crate) fn ended(&mut self) {
+    self.cut = false;
+  }
+
+  /// The recall is not one to count: what it was asked was refused.
+  pub(crate) fn refused(&mut self) {
+    self.counted = false;
+  }
+}
+
+impl Drop for Watch<'_> {
+  fn drop(&mut self) {
+    if !self.counted {
+      return;
+    }
+    self.enter(self.stage);
+    let mut ended = self.recalls.ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    prune(&mut ended);
+    ended.push_back(Ended {
+      at: self.entered,
+      took: self.entered - self.started,
+      stages: self.stages,
+      cut: self.cut,
+      ranked: self.ranked,
+      meant: self.meant,
+    });
+  }
+}
+
+fn prune(ended: &mut VecDeque<Ended>) {
+  while ended.front().is_some_and(|recall| recall.at.elapsed() > WINDOW) {
+    ended.pop_front();
+  }
+}
+
+impl Recalls {
+  /// A recall starting now, counted where `counted` says so.
+  pub(crate) fn watch(&self, counted: bool) -> Watch<'_> {
+    let now = Instant::now();
+    Watch {
+      recalls: self,
+      started: now,
+      entered: now,
+      stage: Stage::Reading,
+      stages: [Duration::ZERO; 4],
+      counted,
+      cut: true,
+      ranked: None,
+      meant: None,
+    }
+  }
+
+  /// What the window's recalls came to, a recall being late where it ran past `kept_to`.
+  pub(crate) fn health(&self, kept_to: Duration) -> RecallHealth {
+    let mut ended = self.ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    prune(&mut ended);
+    let count = |holds: &dyn Fn(&Ended) -> bool| ended.iter().filter(|recall| holds(recall)).count();
+    let late = count(&|recall| recall.took > kept_to);
+    let to_rank = count(&|recall| recall.ranked.is_some());
+    let unranked = count(&|recall| recall.ranked == Some(false));
+    let to_mean = count(&|recall| recall.meant.is_some());
+    let words_only = count(&|recall| recall.meant == Some(false));
+    let state = if ended.len() < JUDGED_LEAST {
+      RecallState::Well
+    } else if late * 5 > ended.len() {
+      RecallState::Late
+    } else if unranked * 2 > to_rank {
+      RecallState::Unranked
+    } else if words_only * 2 > to_mean {
+      RecallState::WordsOnly
+    } else {
+      RecallState::Well
+    };
+    let ms = |time: Duration| i64::try_from(time.as_millis()).unwrap_or(i64::MAX);
+    let longest = ended.iter().max_by_key(|recall| recall.took).map(|recall| {
+      let [reading, embedding, ranking, choosing] = recall.stages.map(ms);
+      RecallTimes {
+        total_ms: ms(recall.took),
+        cut: recall.cut,
+        reading_ms: reading,
+        embedding_ms: embedding,
+        ranking_ms: ranking,
+        choosing_ms: choosing,
+      }
+    });
+    let number = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
+    RecallHealth {
+      state,
+      recalls: number(ended.len()),
+      late: number(late),
+      unranked: number(unranked),
+      words_only: number(words_only),
+      longest,
+    }
+  }
+}

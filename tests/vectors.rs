@@ -15,12 +15,12 @@ use bmo_brain::store::Store;
 use bmo_brain::store::vectors::{EmbedFailure, EmbeddingConfig, says_the_model_is_unknown};
 use bmo_brain_client::{
   BrainClient, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
-  SimilarAsk, SubjectKey,
+  RecallState, Rules, SimilarAsk, SubjectKey,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
-use crate::support::{Served, labels, later, until};
+use crate::support::{Served, TOKEN, labels, later, until};
 
 const KEY: &str = "stand-in-key";
 const DIMS: usize = 8;
@@ -775,4 +775,55 @@ async fn a_gateway_that_does_not_answer_is_waited_for_its_time_and_words_alone_a
   assert_eq!((health.vector_asks, health.word_asks, health.vector_skipped), (0, 1, 1));
   // The backlog's ask names no wait; the query's names its own.
   assert_eq!(*gateway.gate.patience.lock().unwrap(), [None, Some("5".to_owned())]);
+}
+
+#[tokio::test]
+async fn recalls_their_callers_left_past_their_time_are_counted_as_cut_and_late() {
+  let gateway = Gateway::new().await;
+  let served = Served::embedding(gateway.config("stand-in")).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  client.memory_add(brain, &memory("The car is red.")).await.unwrap();
+  served.store.embed_backlog().await.unwrap();
+  gateway.gate.hanging.store(true, Ordering::SeqCst);
+  let callers: Vec<_> = (0..5)
+    .map(|_| {
+      let client = served.with_token(TOKEN);
+      tokio::spawn(async move { recall(&client, brain, "where is my car").await })
+    })
+    .collect();
+  until(|| gateway.gate.asks.load(Ordering::SeqCst) == 6).await;
+  later(5).await;
+  callers.iter().for_each(|caller| caller.abort());
+
+  let from = std::time::Instant::now();
+  let health = loop {
+    let health = client.health().await.unwrap().recall.unwrap();
+    if health.recalls == 5 {
+      break health;
+    }
+    assert!(from.elapsed().as_secs() < 60, "{health:?}");
+    tokio::task::yield_now().await;
+  };
+  assert_eq!((health.state, health.late), (RecallState::Late, 5), "{health:?}");
+  assert!(health.longest.is_some_and(|longest| longest.cut && longest.total_ms >= 5_000));
+}
+
+#[tokio::test]
+async fn recalls_mostly_answered_by_words_alone_say_so() {
+  let gateway = Gateway::new().await;
+  let rules = Rules {
+    recall_ms: 60_000,
+    ..Rules::default()
+  };
+  let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  client.memory_add(brain, &memory("The car is red.")).await.unwrap();
+  gateway.holds_no_model();
+  for _ in 0..5 {
+    recall(client, brain, "where is my car").await;
+  }
+  let health = client.health().await.unwrap().recall.unwrap();
+  assert_eq!((health.state, health.words_only), (RecallState::WordsOnly, 5), "{health:?}");
 }

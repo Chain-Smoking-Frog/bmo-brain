@@ -128,6 +128,53 @@ pub struct Health {
   /// The reranker and what the recalls came to.
   #[serde(default)]
   pub reranker: RerankerHealth,
+  /// How the recalls of the last quarter hour went; null from a brain that does not say.
+  #[serde(default)]
+  pub recall: Option<RecallHealth>,
+}
+
+/// What the recalls of the last quarter hour come to: the first of these that holds, `well` where none does or
+/// fewer than five recalls ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecallState {
+  Well,
+  /// More than a fifth ran past `recall_ms`, a cut one's time being that up to the cut.
+  Late,
+  /// More than half of those with rows to rerank were not reranked.
+  Unranked,
+  /// More than half of those to search by meaning searched by words alone.
+  WordsOnly,
+}
+
+/// The turns' and steps' recalls that ended in the last quarter hour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallHealth {
+  pub state: RecallState,
+  pub recalls: i64,
+  /// Those past `recall_ms`.
+  pub late: i64,
+  /// Those with rows a named reranker did not rank.
+  pub unranked: i64,
+  /// Those that were to search by meaning and searched by words alone.
+  pub words_only: i64,
+  /// The one that took the longest; null where none ended.
+  pub longest: Option<RecallTimes>,
+}
+
+/// One recall's time, in milliseconds, whole and by stage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallTimes {
+  pub total_ms: i64,
+  /// Whether its caller left before it ended.
+  pub cut: bool,
+  pub reading_ms: i64,
+  /// The wait for the words' vector left once the brain was read.
+  pub embedding_ms: i64,
+  pub ranking_ms: i64,
+  pub choosing_ms: i64,
 }
 
 /// The reranker that ranks a recall's searched part again, and what the recalls since the service started came

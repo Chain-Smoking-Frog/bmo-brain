@@ -226,6 +226,17 @@ fn each_unit_that_declares_a_set_is_given_the_declarations() {
 }
 
 #[test]
+fn the_agency_unit_reads_the_brains_health() {
+  let lines = bmo_brain::chain::designed().expect("relations.toml reads");
+  let given = lines
+    .iter()
+    .filter(|line| line.subject == "service:agency" && line.object == "brain/health:root")
+    .map(|line| line.relation.as_str())
+    .collect::<Vec<_>>();
+  assert_eq!(given, ["viewer"]);
+}
+
+#[test]
 fn the_declared_relations_stand_inside_the_brains_own_namespace() {
   let lines = bmo_brain::chain::designed().expect("relations.toml reads");
   let objects = [

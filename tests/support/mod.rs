@@ -72,6 +72,11 @@ impl Served {
     Self::serving(None, vec![], Some(config), None, None).await
   }
 
+  /// The service searching by meaning with the embedding model named, reading by these rules.
+  pub async fn embedding_by(config: bmo_brain::store::vectors::EmbeddingConfig, rules: Rules) -> Served {
+    Self::serving(None, vec![], Some(config), None, Some((None, rules))).await
+  }
+
   /// The service serving the console bundle built into this folder, where it holds one.
   pub async fn with_bundle(folder: &std::path::Path) -> Served {
     Self::serving(Some(folder), vec![], None, None, None).await

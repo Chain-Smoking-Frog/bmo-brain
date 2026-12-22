@@ -4,7 +4,9 @@
 
 use crate::support;
 
-use bmo_brain_client::{BrainClient, NewBrain, NewMemory, Recall, RecallAsk, Rules, SubjectKey};
+use bmo_brain_client::{
+  BrainClient, NewBrain, NewMemory, Recall, RecallAsk, RecallState, Rules, SubjectKey,
+};
 use support::{Reranking, Served, labels, later, until};
 
 /// The rules with a recall's time far past what a busy machine takes, so the reranker is always asked.
@@ -316,4 +318,22 @@ fn a_rerank_that_could_keep_no_row_is_refused_as_the_configuration_is_read() {
     assert!(read(bad).is_err(), "{bad}");
   }
   std::fs::remove_file(&file).unwrap();
+}
+
+#[tokio::test]
+async fn recalls_mostly_left_unranked_by_a_failing_reranker_say_so() {
+  let gateway = Reranking::new().await;
+  let served = Served::reranking(gateway.config(), rules()).await;
+  let client = &served.client;
+  let (brain, _) = orchard(client).await;
+  gateway.refuse();
+  for _ in 0..5 {
+    client.recall(brain, &ask(vec![])).await.unwrap();
+  }
+  let health = client.health().await.unwrap().recall.unwrap();
+  assert_eq!(
+    (health.state, health.unranked, health.late),
+    (RecallState::Unranked, 5, 0),
+    "{health:?}"
+  );
 }
