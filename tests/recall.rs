@@ -506,3 +506,39 @@ async fn a_step_hands_a_session_only_what_it_was_not_handed_and_neither_core_nor
   assert_eq!(searched(&second), [fresh.id]);
   assert_eq!(second.block.lines().count(), 1, "{}", second.block);
 }
+
+#[tokio::test]
+async fn steps_of_one_session_run_at_once_hand_each_row_once() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let room = subject("room", "room:a");
+  let mut rules = Vec::new();
+  for text in ["Answer briefly.", "Name the sources.", "Greet first.", "Keep to the topic."] {
+    let rule = NewMemory {
+      kind: "rule".to_owned(),
+      ..memory(text, 5, std::slice::from_ref(&room))
+    };
+    rules.push(client.memory_add(brain, &rule).await.unwrap().id);
+  }
+
+  // Session after session, so all but the first start on open connections, where their steps overlap.
+  for session in ["session-a", "session-b", "session-c", "session-d"] {
+    let step = RecallAsk {
+      room: Some(room.clone()),
+      session_key: Some(session.to_owned()),
+      record: None,
+      step: Some(true),
+      ..ask(&[], "hello", None)
+    };
+    let mut steps = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+      let (client, step) = (client.clone(), step.clone());
+      steps.spawn(async move { client.recall(brain, &step).await.unwrap() });
+    }
+    let mut handed: Vec<i64> = steps.join_all().await.iter().flat_map(searched).collect();
+    handed.sort_unstable();
+
+    assert_eq!(handed, rules, "{session}");
+  }
+}

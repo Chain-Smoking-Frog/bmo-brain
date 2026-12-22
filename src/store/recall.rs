@@ -648,6 +648,16 @@ impl Store {
       self.reranker.passed();
     }
 
+    // One step of a session at a time from here, so steps that run at once hand a row once. A whole recall takes
+    // no lock: it can still hold the rows it released, which a step holding the lock may wait for.
+    if let (Purpose::Step, Some(session)) = (purpose, &ask.session_key) {
+      sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))")
+        .bind(brain_id.to_string())
+        .bind(session)
+        .execute(&mut *tx)
+        .await?;
+    }
+
     // The marks: what this session was handed before, in these versions.
     let marked: BTreeSet<i64> = match &ask.session_key {
       Some(session) => {
