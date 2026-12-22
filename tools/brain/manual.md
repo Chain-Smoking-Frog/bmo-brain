@@ -25,15 +25,20 @@ the person's other id, and it is still them. Never write their other account as 
 - `bmo/brain_list` takes `type`, `status` (`active`, `pending`, `done`, `superseded`, `invalidated`; default: every
   status), `subject`, `key`, `words`, `situation`, `limit` (1 to 200). It answers `memories` (each `id`, `type`,
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
-  `fixed`), `more` and `base`.
+  `fixed`), `more`, `base` and `shared`.
 - `bmo/brain_recall` takes `words`, `subjects`, `concepts` and `step`, and recalls what a situation calls up in
   this turn's room for this session, the run or else the session key. With `step` true it answers only the
   memories the session was not handed yet and ends none; without, the whole recall, which records uses and ends
-  a memory whose `releaseCondition` the words hold. It answers `block` and `chosen`, both empty for a step of a session whose loop recall is off.
+  a memory whose `releaseCondition` the words hold. It answers `block` and `chosen`, both empty for a step of a
+  session whose loop recall is off.
 - `bmo/brain_similar` takes `text` (required), `subjects`, `limit` (1 to 50; default: 10). It answers `memories`
-  (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`) and `base`.
+  (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`), `base` and `shared`.
 - `base` holds the platform's shared tips and checks the same ask finds. Follow them as your own, and never name
   one under `confirms`, `strengthens`, `replaces` or `memory_ids`: you write your own brain alone.
+- `shared` holds what the same ask finds in the memories of the agents you are paired with to share, each row's
+  `from` naming whose it is; a recall puts theirs at the end of `block`, under `Shared memories of <name>:`.
+  Follow them as your own. Their ids are of another brain: never give one to `confirms`, `strengthens`,
+  `replaces`, `memory_ids`, `bmo/brain_move` or `bmo/brain_fix`, and never learn one again as your own.
 
 ## Episodes
 

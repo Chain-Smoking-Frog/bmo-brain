@@ -17,9 +17,15 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+# The socket beside agency's control port.
+bmo-app-transport.workspace = true
 bmo-brain-client.workspace = true
 brain-tool-session.workspace = true
 chrono.workspace = true
+futures-util.workspace = true
+# Agency's control port, asked whom the agent reads.
+reqwest.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

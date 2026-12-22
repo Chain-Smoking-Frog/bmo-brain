@@ -29,7 +29,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_similar"
 title = "Likes of a candidate"
-description = "The live memories most like a candidate fact, with the platform's shared ones under base."
+description = "The live memories most like a candidate fact, with the platform's shared ones under base and paired agents' under shared."
 input = "brain_similar.json"
 manual = "manual.md"
 hints = { read_only = true }
@@ -79,7 +79,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_list"
 title = "List memories"
-description = "Your brain's memories by type, status, subject, key, words or situation, with the platform's shared ones under base."
+description = "Your brain's memories by type, status, subject, key, words or situation, with the platform's shared ones under base and paired agents' under shared."
 input = "brain_list.json"
 manual = "manual.md"
 hints = { read_only = true }
@@ -93,7 +93,7 @@ shown = ["type", "status", "subject", "key", "words", "situation", "limit"]
 namespace = "bmo"
 name = "brain_recall"
 title = "Recall"
-description = "The memories your brain calls up for the words of a situation; with step true, only those this session was not handed yet."
+description = "The memories your brain calls up for the words of a situation; paired agents' follow under a line naming each; with step true, only those this session was not handed yet."
 input = "brain_recall.json"
 manual = "manual.md"
 hints = { idempotent = false }

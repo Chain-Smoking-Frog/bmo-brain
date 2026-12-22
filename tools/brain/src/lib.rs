@@ -1,16 +1,19 @@
 //! The brain's tool (docs/boundary-api.md, 「Its tool」): one call handed by the tool host on standard input,
 //! answered on standard output. It finds the brain through the data root's env file, the agent's brain by the
 //! turn's agent, and answers each entry with one call of the brain's client; a reading also asks the platform's
-//! base, unless the record turns it off.
+//! base, unless the record turns it off, and the brains of the agents agency pairs the agent with.
+
+mod agency;
 
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Consolidated, DuplicatesQuery, Fold, Learning,
-  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, RecallAsk,
-  SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
+  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, Recall, RecallAsk,
+  SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
 };
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 
 /// The variable naming the chat agent a run works for, whose brain its calls read and write.
@@ -201,6 +204,134 @@ async fn base_liked(client: &BrainClient, brain: i64, ask: &SimilarAsk) -> Vec<V
   }
 }
 
+/// The brains the agent reads beside its own, each under its agent's name: the one brain of each partner agency
+/// names, found by the partner's account and name; a partner without exactly one is left out.
+async fn shared_brains(client: &BrainClient, session: &Session, agent: &str) -> Vec<(String, i64)> {
+  let partners = agency::partners(session, agent).await;
+  let found = join_all(partners.into_iter().map(|partner| async move {
+    let page = client
+      .brains(&BrainsQuery {
+        kind: Some(BrainKind::Agent),
+        account_key: Some(partner.account),
+        agent_key: Some(partner.name.clone()),
+        limit: Some(2),
+        ..Default::default()
+      })
+      .await
+      .ok()?;
+    match page.items.as_slice() {
+      [brain] => Some((partner.name, brain.id)),
+      _ => None,
+    }
+  }))
+  .await;
+
+  found.into_iter().flatten().collect()
+}
+
+/// A row of a partner's brain, saying whose it is.
+fn from(mut row: Value, name: &str) -> Value {
+  row["from"] = json!(name);
+  row
+}
+
+/// The same list asked of each partner's shared reading in this room, its active rows alone; a partner that
+/// holds none of the named subject, or cannot be read, hands nothing.
+async fn shared_listed(
+  client: &BrainClient,
+  shared: &[(String, i64)],
+  named: Option<&SubjectKey>,
+  query: &MemoriesQuery,
+  room: Option<String>,
+) -> Vec<Value> {
+  let room = SharedRoomQuery { room };
+  let listed = join_all(shared.iter().map(|(name, brain)| {
+    let room = &room;
+    async move {
+      let subject_id = match named {
+        None => None,
+        Some(named) => match subject_in(client, *brain, named).await {
+          Ok(Some(id)) => Some(id),
+          Ok(None) | Err(_) => return vec![],
+        },
+      };
+      let asked = MemoriesQuery {
+        status: Some(MemoryStatus::Active.name().to_owned()),
+        subject_id,
+        ..query.clone()
+      };
+      match client.shared_memories(*brain, &asked, room).await {
+        Ok(page) => page.items.iter().map(|m| from(listed_memory(m), name)).collect(),
+        Err(_) => vec![],
+      }
+    }
+  }))
+  .await;
+
+  listed.into_iter().flatten().collect()
+}
+
+/// The same ask of each partner's shared reading in this room.
+async fn shared_liked(
+  client: &BrainClient,
+  shared: &[(String, i64)],
+  ask: &SimilarAsk,
+  room: Option<String>,
+) -> Vec<Value> {
+  let asked = SharedSimilarAsk {
+    ask: ask.clone(),
+    room,
+  };
+  let liked = join_all(shared.iter().map(|(name, brain)| {
+    let asked = &asked;
+    async move {
+      match client.shared_similar(*brain, asked).await {
+        Ok(likes) => likes.iter().map(|m| from(liked_memory(m), name)).collect(),
+        Err(_) => vec![],
+      }
+    }
+  }))
+  .await;
+
+  liked.into_iter().flatten().collect()
+}
+
+/// The agent's own recall block with each partner's shared recall under a line naming it. The partners split a
+/// third of the budget the own recall ran under.
+async fn with_shared(
+  client: &BrainClient,
+  reader: i64,
+  shared: &[(String, i64)],
+  ask: &RecallAsk,
+  own: &Recall,
+) -> String {
+  let share = own.budget_tokens / 3 / i64::try_from(shared.len().max(1)).unwrap_or(i64::MAX);
+  let mut blocks = vec![own.block.clone()];
+
+  if share > 0 {
+    let asked = SharedRecallAsk {
+      ask: RecallAsk {
+        budget_tokens: Some(share),
+        ..ask.clone()
+      },
+      reader_brain_id: reader,
+    };
+    let recalled = join_all(shared.iter().map(|(name, brain)| {
+      let asked = &asked;
+      async move {
+        let recall = client.shared_recall(*brain, asked).await.ok()?;
+        (!recall.block.is_empty()).then(|| format!("Shared memories of {name}:\n{}", recall.block))
+      }
+    }))
+    .await;
+
+    blocks.extend(recalled.into_iter().flatten());
+  }
+
+  blocks.retain(|block| !block.is_empty());
+  blocks.join("\n\n")
+}
+
 fn string(arguments: &Value, name: &str) -> Option<String> {
   arguments.get(name).and_then(Value::as_str).map(str::to_owned).filter(|s| !s.is_empty())
 }
@@ -332,9 +463,11 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       match client.similar(brain, &ask).await {
         Ok(likes) => {
           let base = if reads_base(session) { base_liked(&client, brain, &ask).await } else { vec![] };
+          let partners = shared_brains(&client, session, &agent).await;
           Ok(json!({
             "memories": likes.iter().map(liked_memory).collect::<Vec<_>>(),
             "base": base,
+            "shared": shared_liked(&client, &partners, &ask, room_of(session)).await,
           }))
         }
         Err(why) => Err(why),
@@ -463,11 +596,15 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       } else {
         vec![]
       };
+      let partners = shared_brains(&client, session, &agent).await;
+      let shared = shared_listed(&client, &partners, named.as_ref(), &query, room_of(session)).await;
       let subject_id = match &named {
         Some(named) => match subject_in(&client, brain, named).await {
           Ok(Some(id)) => Some(id),
           Ok(None) => {
-            return Ok(Answer::structured(json!({ "memories": [], "more": false, "base": base })));
+            return Ok(Answer::structured(
+              json!({ "memories": [], "more": false, "base": base, "shared": shared }),
+            ));
           }
           Err(why) => return Ok(Answer::refusal(failed(why))),
         },
@@ -487,24 +624,30 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             "memories": page.items.iter().map(listed_memory).collect::<Vec<_>>(),
             "more": page.more,
             "base": base,
+            "shared": shared,
           })
         })
     }
-    "brain_recall" => client
-      .recall(
-        brain,
-        &RecallAsk {
-          room: room_of(session).map(|room| subject("room", &room)),
-          words: string(arguments, "words").unwrap_or_default(),
-          subjects: subjects(arguments, "subjects"),
-          concepts: strings(arguments, "concepts"),
-          session_key: session_key_of(session),
-          step,
-          ..Default::default()
-        },
-      )
-      .await
-      .map(|recall| json!({ "block": recall.block, "chosen": recall.chosen })),
+    "brain_recall" => {
+      let ask = RecallAsk {
+        room: room_of(session).map(|room| subject("room", &room)),
+        words: string(arguments, "words").unwrap_or_default(),
+        subjects: subjects(arguments, "subjects"),
+        concepts: strings(arguments, "concepts"),
+        session_key: session_key_of(session),
+        step,
+        ..Default::default()
+      };
+      let (own, partners) =
+        tokio::join!(client.recall(brain, &ask), shared_brains(&client, session, &agent));
+      match own {
+        Ok(own) => {
+          let block = with_shared(&client, brain, &partners, &ask, &own).await;
+          Ok(json!({ "block": block, "chosen": own.chosen }))
+        }
+        Err(why) => Err(why),
+      }
+    }
     "brain_unconsolidated" => client
       .unconsolidated(
         brain,

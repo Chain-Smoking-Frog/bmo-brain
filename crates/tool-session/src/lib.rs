@@ -116,7 +116,7 @@ pub fn variable(name: &str, file: &[(String, String)]) -> Option<String> {
 }
 
 /// The `KEY=value` lines of an env file, none where there is no such file.
-fn env_lines(path: &Path) -> Vec<(String, String)> {
+pub fn env_lines(path: &Path) -> Vec<(String, String)> {
   std::fs::read_to_string(path)
     .map(|text| {
       text
@@ -130,7 +130,7 @@ fn env_lines(path: &Path) -> Vec<(String, String)> {
 
 /// The key the unit stands under, read from the data root's key file; none where there is no such file or it is
 /// empty.
-fn unit_key(root: &Path) -> Option<String> {
+pub fn unit_key(root: &Path) -> Option<String> {
   std::fs::read_to_string(root.join(KEY_FILE))
     .ok()
     .map(|key| key.trim().to_owned())
@@ -160,7 +160,7 @@ pub fn brain_at(session: &Session) -> Result<BrainClient, String> {
 
 /// The data root: the record's `BMO_DATA_DIR`, else this process's, else the deployment's conventional one under
 /// the home the host passes through; none where neither variable nor `HOME` is set.
-fn data_root(session: &Session) -> Option<PathBuf> {
+pub fn data_root(session: &Session) -> Option<PathBuf> {
   let set = |value: &str| Some(value.to_owned()).filter(|value| !value.is_empty());
   session
     .variables

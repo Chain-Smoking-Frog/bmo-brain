@@ -298,10 +298,14 @@ name = "brain-tool"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "bmo-app-transport",
  "bmo-brain",
  "bmo-brain-client",
  "brain-tool-session",
  "chrono",
+ "futures-util",
+ "reqwest",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

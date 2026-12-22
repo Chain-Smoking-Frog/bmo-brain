@@ -4,7 +4,12 @@
 
 use std::io::Write as _;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
+use axum::Router;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::get;
 use bmo_brain::api::{Brain, Stopping, router};
 use bmo_brain::store::Store;
 use bmo_brain_client::{BrainClient, MemoriesQuery, NewBrain};
@@ -732,4 +737,233 @@ async fn a_reading_takes_the_base_in_beside_the_agents_brain_unless_the_record_t
   let without = called_under(&served, "brain_list", json!({ "words": "formatter" }), off);
   assert_eq!(ids(&without, "base"), Vec::<i64>::new(), "{without}");
   assert_eq!(ids(&without, "memories").len(), 1, "{without}");
+}
+
+/// A stand-in agency pairing `agent-a` with `agent-b` of account-b; it answers 404 for every other name and keeps
+/// each name it was asked for.
+async fn paired() -> (u16, Asked, tokio::task::JoinHandle<()>) {
+  async fn shares(
+    State(asked): State<Asked>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+  ) -> (StatusCode, axum::Json<Value>) {
+    let bearer = headers.get("authorization").and_then(|value| value.to_str().ok());
+
+    assert_eq!(bearer, Some(format!("Bearer {UNIT_KEY}").as_str()));
+    asked.lock().unwrap().push(name.clone());
+
+    if name != "agent-a" {
+      return (StatusCode::NOT_FOUND, axum::Json(json!({ "code": "not-found" })));
+    }
+
+    let reads = json!([{ "name": "agent-b", "label": "B", "ownerAccount": "account-b" }]);
+
+    (StatusCode::OK, axum::Json(json!({ "with": ["agent-b"], "reads": reads })))
+  }
+
+  let asked = Asked::default();
+  let app = Router::new()
+    .route("/supervisors/{name}/memory-shares", get(shares))
+    .with_state(asked.clone());
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let port = listener.local_addr().unwrap().port();
+  let serving = tokio::spawn(async move {
+    axum::serve(listener, app).await.unwrap();
+  });
+
+  (port, asked, serving)
+}
+
+type Asked = Arc<Mutex<Vec<String>>>;
+
+const UNIT_KEY: &str = "the-unit-key";
+
+/// A data root of this test's own holding the unit's key and naming the port agency answers on.
+struct AgencyRoot(std::path::PathBuf);
+
+impl AgencyRoot {
+  fn new(name: &str, port: u16) -> Self {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brain-shared-{name}"));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("env/identity")).unwrap();
+    std::fs::write(root.join(brain_tool_session::KEY_FILE), UNIT_KEY).unwrap();
+    std::fs::write(root.join("env/agency.env"), format!("AGENCY_CONTROL_PORT={port}\n")).unwrap();
+    Self(root)
+  }
+
+  fn session(&self, agent: &str, run: &str) -> Value {
+    json!({
+      "holderName": agent,
+      "namespaces": ["bmo"],
+      "capabilities": ["room.chat"],
+      "variables": {
+        "BMO_TURN_AGENT": agent, "BMO_TURN_CHAT": "7", "BMO_RUN_NAME": run,
+        "BMO_DATA_DIR": self.0.to_string_lossy(),
+      },
+    })
+  }
+}
+
+impl Drop for AgencyRoot {
+  fn drop(&mut self) {
+    let _ = std::fs::remove_dir_all(&self.0);
+  }
+}
+
+/// A brain of its own for the agent, holding one tip for each text, about its subjects, brought out by the words
+/// `firing the kiln`.
+async fn holding(served: &Served, account: &str, agent: &str, tips: &[(&str, Value)]) -> i64 {
+  let brain = served
+    .client
+    .brain_add(&NewBrain {
+      account_key: account.to_owned(),
+      agent_key: agent.to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+
+  for (text, subjects) in tips {
+    let tip = serde_json::from_value(json!({
+      "type": "tip", "text": text, "subjects": subjects, "recallCondition": "firing the kiln",
+      "actorName": "tester",
+    }))
+    .unwrap();
+
+    served.client.memory_add(brain.id, &tip).await.unwrap();
+  }
+
+  brain.id
+}
+
+/// The texts of the rows an answer holds under `shared`, sorted, each said to be `agent-b`'s.
+fn shared_texts(answer: &Value) -> Vec<String> {
+  let rows = answer["structuredContent"]["shared"].as_array().unwrap_or_else(|| panic!("{answer}"));
+
+  assert!(rows.iter().all(|row| row["from"] == json!("agent-b")), "{answer}");
+
+  let mut texts: Vec<String> = rows.iter().map(|row| row["text"].as_str().unwrap().to_owned()).collect();
+
+  texts.sort();
+  texts
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paired_agents_memories_are_read_beside_the_agents_own_and_no_other_agents() {
+  let served = Served::new().await;
+  let (port, asked, serving) = paired().await;
+  let root = AgencyRoot::new("paired", port);
+  let room = |key: &str| json!([{ "type": "room", "key": key }]);
+
+  holding(&served, "account-a", "agent-a", &[("Own kiln tip.", json!([]))]).await;
+  holding(
+    &served,
+    "account-b",
+    "agent-b",
+    &[
+      ("Paired kiln tip.", json!([{ "type": "topic", "key": "glaze" }])),
+      ("Paired kiln tip of this room.", room("7")),
+      ("Paired kiln tip of another room.", room("9")),
+    ],
+  )
+  .await;
+  holding(&served, "account-c", "agent-c", &[("Unpaired kiln tip.", json!([]))]).await;
+  // The same agent name under another account is another agent.
+  holding(&served, "account-z", "agent-b", &[("Namesake kiln tip.", json!([]))]).await;
+
+  let both = ["Paired kiln tip of this room.", "Paired kiln tip."];
+  let listed = called_under(&served, "brain_list", json!({}), root.session("agent-a", "run-1"));
+
+  assert_eq!(shared_texts(&listed), both, "{listed}");
+  assert_eq!(listed["structuredContent"]["memories"].as_array().unwrap().len(), 1, "{listed}");
+
+  // A subject the agent's own brain holds none of is still looked up in the partner's.
+  let glaze = json!({ "subject": { "type": "topic", "key": "glaze" } });
+  let about = called_under(&served, "brain_list", glaze, root.session("agent-a", "run-1"));
+
+  assert_eq!(shared_texts(&about), ["Paired kiln tip."], "{about}");
+  assert_eq!(about["structuredContent"]["memories"], json!([]), "{about}");
+
+  let nothing = json!({ "subject": { "type": "topic", "key": "clay" } });
+  let none = called_under(&served, "brain_list", nothing, root.session("agent-a", "run-1"));
+
+  assert!(shared_texts(&none).is_empty(), "{none}");
+
+  let liked = called_under(
+    &served,
+    "brain_similar",
+    json!({ "text": "kiln tip" }),
+    root.session("agent-a", "run-1"),
+  );
+
+  assert_eq!(shared_texts(&liked), both, "{liked}");
+
+  let words = json!({ "words": "firing the kiln" });
+  let step = json!({ "words": "firing the kiln", "step": true });
+
+  for (arguments, run) in [(&words, "run-2"), (&step, "run-3")] {
+    let recalled = called_under(&served, "brain_recall", arguments.clone(), root.session("agent-a", run));
+    let block = recalled["structuredContent"]["block"].as_str().unwrap();
+    let (own, shared) =
+      block.split_once("Shared memories of agent-b:").unwrap_or_else(|| panic!("{block}"));
+
+    assert!(own.contains("Own kiln tip."), "{block}");
+    assert!(shared.contains("Paired kiln tip of this room."), "{block}");
+
+    for hidden in ["another room", "Unpaired", "Namesake"] {
+      assert!(!block.contains(hidden), "{block}");
+    }
+  }
+
+  // What the session was handed of the partner is not handed to its next step again.
+  let again = called_under(&served, "brain_recall", step, root.session("agent-a", "run-3"));
+  let block = again["structuredContent"]["block"].as_str().unwrap();
+
+  assert!(!block.contains("Paired kiln tip"), "{block}");
+
+  // A run working for agent-a reads what agent-a is paired with.
+  asked.lock().unwrap().clear();
+
+  let mut job = root.session("worker-a", "job-1");
+
+  job["capabilities"] = json!(["brain.lessons"]);
+  job["variables"]["BMO_BRAIN_AGENT"] = json!("agent-a");
+
+  let worked = called_under(&served, "brain_list", json!({}), job);
+
+  assert_eq!(shared_texts(&worked), both, "{worked}");
+  assert_eq!(*asked.lock().unwrap(), ["agent-a"]);
+  serving.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agency_answering_404_or_nothing_leaves_the_agents_own_memories_alone() {
+  let served = Served::new().await;
+  let (port, _, serving) = paired().await;
+  // A port nothing listens on once its listener is dropped.
+  let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+
+  holding(&served, "account-d", "agent-d", &[("Own kiln tip.", json!([]))]).await;
+  holding(&served, "account-b", "agent-b", &[("Paired kiln tip.", json!([]))]).await;
+
+  for (name, port) in [("unknown", port), ("closed", closed)] {
+    let root = AgencyRoot::new(name, port);
+    let listed = called_under(&served, "brain_list", json!({}), root.session("agent-d", "run-1"));
+
+    assert!(shared_texts(&listed).is_empty(), "{listed}");
+    assert_eq!(listed["structuredContent"]["memories"].as_array().unwrap().len(), 1, "{listed}");
+
+    let recalled = called_under(
+      &served,
+      "brain_recall",
+      json!({ "words": "firing the kiln" }),
+      root.session("agent-d", name),
+    );
+    let block = recalled["structuredContent"]["block"].as_str().unwrap();
+
+    assert!(block.contains("Own kiln tip.") && !block.contains("Paired"), "{recalled}");
+  }
+
+  serving.abort();
 }

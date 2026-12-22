@@ -671,6 +671,16 @@ host's call protocol states.
   answer is the same ask of the base, its live `active` rows alone, less the rows whose `sourceBrainId` label
   names the agent's brain, and stands under `base` beside the agent's own; where no base stands it is empty, and
   where the base cannot be read the agent's own answer stands alone. Every write stays the agent's own brain's.
+- **It reads the paired agents' brains beside the agent's own** for `brain_list`, `brain_similar` and
+  `brain_recall` (`docs/design.md`, 「Shared reading」). On every call it asks agency
+  `GET /supervisors/{agent}/memory-shares` under the key above, on this machine's `AGENCY_CONTROL_PORT`, read
+  from its own environment, else `env/agency.env` of the data root, else 3220, and reads each agent `reads`
+  names: the one brain of the kind `agent` under that name and its `ownerAccount`, over the shared routes, in the
+  turn's room. A list and the likes carry those rows under `shared`, each saying whose it is in `from`. A recall
+  asks its own brain first, then each partner's under an equal part of a third of the own answer's
+  `budgetTokens`, and puts each partner's block under a line naming it at the end of `block`; `chosen` names the
+  agent's own rows alone. Only this part drops where the data root names no agency or holds no key, agency does
+  not answer within 3 seconds or answers anything but the pairs, or a partner's brain cannot be read.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
   `brain_recall` (`POST …/recall`, the room the turn's and the session key the call's), `brain_move`
