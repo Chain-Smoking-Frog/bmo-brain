@@ -54,7 +54,8 @@ pub const EVENTS: [&str; 9] = [
   "memory.marked",
 ];
 
-/// One route as the document states it.
+/// One route as the document states it; what it leaves unsaid it has none of.
+#[derive(Default)]
 struct Route {
   method: &'static str,
   path: &'static str,
@@ -205,11 +206,8 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       id: "readDiscipline",
       tag: "writing",
       summary: "The discipline a chat agent's system prompt carries: how it reads and writes its brain every turn.",
-      parameters: vec![],
-      body: None,
-      raw_body: None,
       answers: vec![(200, Some(json!({ "text/plain": { "schema": { "type": "string" } } })))],
-      codes: vec![],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -218,10 +216,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "The brains, by kind, account and agent.",
       parameters: query::<BrainsQuery>(g),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<Brain>>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -229,11 +226,10 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       id: "createBrain",
       tag: "brains",
       summary: "Make a brain, an agent's or an org unit's, at a pair of keys where none stands.",
-      parameters: vec![],
       body: body::<NewBrain>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Brain>(g))],
       codes: vec![BadRequest, Conflict],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -243,10 +239,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "What stands for a member of an organisation: each topic the org brains of the member's units hold, \
         answered from the farthest unit holding it locked, else the nearest holding it.",
       parameters: query::<OrgTopicsQuery>(g),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Vec<OrgTopic>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -255,10 +250,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "One brain.",
       parameters: brain(g),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Brain>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "delete",
@@ -267,10 +261,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "Let a brain go whole, with everything it held.",
       parameters: brain(g),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Brain>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -279,10 +272,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "What letting go of every agent brain keyed by the account would take now, nothing changed.",
       parameters: vec![named(g, "accountKey")],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<RemovalCounts>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "delete",
@@ -291,10 +283,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "Let go of every agent brain keyed by the account, each whole; zeros where none stands.",
       parameters: vec![named(g, "accountKey")],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Removed>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -303,10 +294,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "What letting go of the org brain keyed by the company and the unit would take now, nothing changed.",
       parameters: [vec![named(g, "unitKey")], query::<OrgUnitQuery>(g)].concat(),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<RemovalCounts>(g))],
       codes: vec![BadRequest, Conflict],
+      ..Default::default()
     },
     Route {
       method: "delete",
@@ -315,10 +305,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "Let go of the org brain keyed by the company and the unit, whole; zeros where none stands.",
       parameters: [vec![named(g, "unitKey")], query::<OrgUnitQuery>(g)].concat(),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Removed>(g))],
       codes: vec![BadRequest, Conflict],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -327,11 +316,10 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "Move a room whose number changed, in every brain: its subject and the labels naming it or its \
         messages; zeros where nothing names the old number.",
-      parameters: vec![],
       body: body::<RoomMove>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<RoomMoved>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -340,11 +328,10 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "Join the keys one person is known by, in every brain: the subjects under any of them become one, \
         found by each; zeros where nothing was left to join.",
-      parameters: vec![],
       body: body::<PersonJoin>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<PersonJoined>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -353,11 +340,10 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "Stand a holder's whole set in every agent's brain: what is declared is written, what no longer \
                 stands for the key is closed, and what already stands as declared is left.",
-      parameters: vec![],
       body: body::<Declaration>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Declared>(g)), (200, json_answer::<Declared>(g))],
       codes: vec![BadRequest, Conflict],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -366,10 +352,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "The holders that stand: each key and how many brains hold its rows and how many rows stand.",
       parameters: query::<HoldersQuery>(g),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<Holder>>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -378,10 +363,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brains",
       summary: "What withdrawing one holder's rows would close now, nothing changed.",
       parameters: vec![named(g, "holderKey")],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<WithdrawalCounts>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "delete",
@@ -391,10 +375,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Withdraw what one holder left: every live row of its key closed in every brain and no other row \
                 touched; zeros where nothing stands.",
       parameters: vec![named(g, "holderKey")],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Withdrawn>(g))],
       codes: vec![BadRequest],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -407,10 +390,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<SubjectsQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<Subject>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -420,9 +402,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Add a subject, or the one standing at its type and key with its description set.",
       parameters: brain(g),
       body: body::<NewSubject>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Subject>(g)), (200, json_answer::<Subject>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -431,10 +413,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "subjects",
       summary: "One subject.",
       parameters: under(g, "subjectId"),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Subject>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "patch",
@@ -444,9 +425,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Change a subject's description.",
       parameters: under(g, "subjectId"),
       body: body::<SubjectChange>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Subject>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -459,10 +440,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<SheetQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, Some(json!({ "text/plain": { "schema": { "type": "string" } } })))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -475,10 +455,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<LayersQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<Layer>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -488,9 +467,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Add a layer, or the one standing at its name.",
       parameters: brain(g),
       body: body::<NewLayer>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Layer>(g)), (200, json_answer::<Layer>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -499,10 +478,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "layers",
       summary: "One layer.",
       parameters: under(g, "layerId"),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Layer>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "patch",
@@ -512,9 +490,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Change a layer's description or position.",
       parameters: under(g, "layerId"),
       body: body::<LayerChange>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Layer>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -528,10 +506,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<MemoriesQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<Memory>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -541,9 +518,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Write a memory as a first version.",
       parameters: brain(g),
       body: body::<NewMemory>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -552,10 +529,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brain-memories",
       summary: "One memory in one version, with its subjects and its use.",
       parameters: under(g, "memoryId"),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "patch",
@@ -565,9 +541,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Move a memory's status: approved, done or invalidated.",
       parameters: under(g, "memoryId"),
       body: body::<MemoryMove>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -577,9 +553,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Write a new version of a memory, superseding the one named.",
       parameters: under(g, "memoryId"),
       body: body::<MemoryVersion>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -589,9 +565,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Write one memory over several live ones, superseding each of them.",
       parameters: brain(g),
       body: body::<MemoryMerge>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -601,9 +577,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Restore a done or invalidated lineage: a new active version after its newest, closed one.",
       parameters: under(g, "memoryId"),
       body: body::<Restoration>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "put",
@@ -613,9 +589,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Fix a live memory, so that it may not be overwritten.",
       parameters: under(g, "memoryId"),
       body: body::<MemoryFix>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "delete",
@@ -624,10 +600,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brain-memories",
       summary: "Lift a live memory's fix; the console alone lifts it.",
       parameters: under(g, "memoryId"),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Memory>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -636,10 +611,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brain-memories",
       summary: "Every version of a lineage, oldest first.",
       parameters: under(g, "lineageId"),
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Vec<Memory>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -649,9 +623,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Record a hand-out or the rows used: a use of each, marked for the session named.",
       parameters: brain(g),
       body: body::<Hits>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Recorded>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -661,9 +635,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Record confirmations: a use of each row, and its moment of confirmation set.",
       parameters: brain(g),
       body: body::<Confirmations>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Recorded>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -676,10 +650,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<TypesQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<TypeCount>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -692,10 +665,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<TalliesQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Vec<Tally>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -705,9 +677,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "What a turn is handed: the room's core and the searched part, under the budget.",
       parameters: brain(g),
       body: body::<RecallAsk>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Recall>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -717,9 +689,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "A session folded or handed off: its marks cleared.",
       parameters: brain(g),
       body: body::<Fold>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Folded>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -729,9 +701,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Apply a learning whole: confirm, version, close and write by its judgement and source.",
       parameters: brain(g),
       body: body::<Learning>(g),
-      raw_body: None,
       answers: vec![(201, json_answer::<Learned>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -741,9 +713,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "The live memories most like a candidate, the write judgement's material.",
       parameters: brain(g),
       body: body::<SimilarAsk>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Vec<Memory>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -756,10 +728,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<UnconsolidatedQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Vec<UnconsolidatedEpisode>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -772,10 +743,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<ConsolidationQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<ConsolidationState>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -788,10 +758,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<DuplicatesQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Vec<DuplicateCandidate>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -801,9 +770,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       summary: "Mark episodes consolidated.",
       parameters: brain(g),
       body: body::<Consolidated>(g),
-      raw_body: None,
       answers: vec![(200, json_answer::<Recorded>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -816,10 +785,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<MissesQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Page<SearchMiss>>(g))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -832,10 +800,9 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<PersonaQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(200, Some(json!({ "text/plain": { "schema": { "type": "string" } } })))],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -848,13 +815,12 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters.extend(query::<ExportQuery>(g));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(
         200,
         Some(json!({ "application/vnd.sqlite3": { "schema": { "type": "string", "format": "binary" } } })),
       )],
       codes: vec![BadRequest, NotFound],
+      ..Default::default()
     },
     Route {
       method: "post",
@@ -863,10 +829,10 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "brain-files",
       summary: "Read a brain file into the brain: keyed rows supersede, the rest are added, nothing overwritten.",
       parameters: brain(g),
-      body: None,
       raw_body: Some("application/vnd.sqlite3"),
       answers: vec![(201, json_answer::<Injected>(g))],
       codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
     },
   ]
 }
@@ -886,11 +852,8 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       id: "readHealth",
       tag: "health",
       summary: "Readiness and version.",
-      parameters: vec![],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<Health>(g))],
-      codes: vec![],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -909,8 +872,6 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         }));
         parameters
       },
-      body: None,
-      raw_body: None,
       answers: vec![(
         200,
         Some(json!({
@@ -919,6 +880,7 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         })),
       )],
       codes: vec![BadRequest, Gone],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -926,11 +888,9 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       id: "readConsoleManifest",
       tag: "console",
       summary: "The console bundle's manifest.",
-      parameters: vec![],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<ConsoleManifest>(g))],
       codes: vec![NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -938,11 +898,9 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       id: "readConsoleWords",
       tag: "console",
       summary: "The console bundle's words, each locale's tree under the locale's code.",
-      parameters: vec![],
-      body: None,
-      raw_body: None,
       answers: vec![(200, json_answer::<ConsoleWords>(g))],
       codes: vec![NotFound],
+      ..Default::default()
     },
     Route {
       method: "get",
@@ -951,8 +909,6 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "console",
       summary: "The console bundle's module or stylesheet, at the name the manifest gives it.",
       parameters: vec![named(g, "file")],
-      body: None,
-      raw_body: None,
       answers: vec![(
         200,
         Some(json!({
@@ -961,6 +917,7 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         })),
       )],
       codes: vec![NotFound],
+      ..Default::default()
     },
   ]
 }

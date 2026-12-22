@@ -269,23 +269,14 @@ async fn base_candidates(config: &Config, run: bmo_brain::base::Run) -> Result<(
   Ok(())
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-  let Command { config, verb } = Command::parse();
-  let ended = match verb {
-    Verb::Serve => match configured(config.as_ref()) {
-      Ok(config) => serve(&config).await,
-      Err(why) => Err(why),
-    },
-    Verb::Health => match configured(config.as_ref()) {
-      Ok(config) => bmo_brain::health::ask(&config).await,
-      Err(why) => Err(why),
-    },
-    Verb::Embed => match configured(config.as_ref()) {
-      Ok(config) => embed(&config).await,
-      Err(why) => Err(why),
-    },
-    Verb::Mcp { brain, token } => mcp(&brain, token).await,
+/// The verb carried out, the configuration read for those that take one; why not where it failed.
+async fn run(path: Option<PathBuf>, verb: Verb) -> Result<ExitCode, String> {
+  let config = || configured(path.as_ref());
+  match verb {
+    Verb::Serve => serve(&config()?).await?,
+    Verb::Health => bmo_brain::health::ask(&config()?).await?,
+    Verb::Embed => embed(&config()?).await?,
+    Verb::Mcp { brain, token } => mcp(&brain, token).await?,
     Verb::Holder { word } => {
       let outcome = match word {
         HolderWord::Declare { file } => bmo_brain::holder::declare(&file).await,
@@ -294,28 +285,22 @@ async fn main() -> ExitCode {
 
       println!("{}", outcome.line);
 
-      return std::process::ExitCode::from(outcome.code);
+      return Ok(ExitCode::from(outcome.code));
     }
-    Verb::Openapi => {
-      print!("{}", openapi_json());
-      Ok(())
+    Verb::Openapi => print!("{}", openapi_json()),
+    Verb::ToolEnv { data_root } => {
+      let config = config()?;
+      let root = data_root
+        .or_else(|| config.data_root.clone())
+        .ok_or("--data-root names no data root, and the configuration names none")?;
+      match bmo_brain::tool_env::write_env(&config, &root)? {
+        bmo_brain::tool_env::Written::Written(path) => println!("written {}", path.display()),
+        bmo_brain::tool_env::Written::Unchanged(path) => println!("unchanged {}", path.display()),
+      }
     }
-    Verb::ToolEnv { data_root } => match configured(config.as_ref()) {
-      Ok(config) => match data_root.or_else(|| config.data_root.clone()) {
-        Some(root) => bmo_brain::tool_env::write_env(&config, &root).map(|written| match written {
-          bmo_brain::tool_env::Written::Written(path) => println!("written {}", path.display()),
-          bmo_brain::tool_env::Written::Unchanged(path) => println!("unchanged {}", path.display()),
-        }),
-        None => Err("--data-root names no data root, and the configuration names none".to_owned()),
-      },
-      Err(why) => Err(why),
-    },
     Verb::Chain {
       word: ChainWord::Declare,
-    } => match configured(config.as_ref()) {
-      Ok(config) => chain_declare(&config).await,
-      Err(why) => Err(why),
-    },
+    } => chain_declare(&config()?).await?,
     Verb::Base {
       word:
         BaseWord::Candidates {
@@ -325,27 +310,28 @@ async fn main() -> ExitCode {
           limit,
           dry_run,
         },
-    } => match configured(config.as_ref()) {
-      Ok(config) => {
-        let run = bmo_brain::base::Run {
-          from,
-          pass_over: bmo_brain::store::base::PassOver {
-            types: pass_over_types,
-            key_prefixes: pass_over_keys,
-          },
-          limit,
-          dry_run,
-        };
-        base_candidates(&config, run).await
-      }
-      Err(why) => Err(why),
-    },
-  };
-  match ended {
-    Ok(()) => ExitCode::SUCCESS,
-    Err(why) => {
-      eprintln!("bmo-brain: {why}");
-      ExitCode::FAILURE
+    } => {
+      let config = config()?;
+      let run = bmo_brain::base::Run {
+        from,
+        pass_over: bmo_brain::store::base::PassOver {
+          types: pass_over_types,
+          key_prefixes: pass_over_keys,
+        },
+        limit,
+        dry_run,
+      };
+      base_candidates(&config, run).await?
     }
   }
+  Ok(ExitCode::SUCCESS)
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+  let Command { config, verb } = Command::parse();
+  run(config, verb).await.unwrap_or_else(|why| {
+    eprintln!("bmo-brain: {why}");
+    ExitCode::FAILURE
+  })
 }
