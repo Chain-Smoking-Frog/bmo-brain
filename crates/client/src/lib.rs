@@ -4,29 +4,33 @@
 
 mod brains;
 mod client;
+mod holders;
+mod memories;
+mod recall;
 mod wire;
 
-pub use brains::MemoryFix;
 pub use brains::{
-  Audience, Brain, BrainKind, BrainsQuery, Confirmations, Consolidated, ExportQuery, Fold, Folded, Hits,
-  Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge,
-  MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewLayer, NewMemory, NewSubject, PersonaQuery, Probed,
-  Recall, RecallAsk, RecallChoice, RecallPart, Recorded, Restoration, Rules, SheetQuery, Subject,
-  SubjectChange, SubjectKey, SubjectRef, SubjectsQuery, TalliesQuery, Tally, TallyBy, TypeCount,
+  Audience, Brain, BrainKind, BrainsQuery, ExportQuery, Layer, LayerChange, LayersQuery, NewBrain,
+  NewLayer, NewSubject, OrgTopic, OrgTopicsQuery, Standing, Subject, SubjectChange, SubjectKey,
+  SubjectsQuery,
+};
+pub use client::{Answer, BrainClient, ClientFailure};
+pub use holders::{
+  BrainsHeld, Declaration, Declared, DeclaredMemory, Holder, HolderReach, HoldersQuery, JoinedRows,
+  MessageMove, OrgUnitQuery, PersonJoin, PersonJoined, RemovalCounts, Removed, RoomMove, RoomMoved,
+  RoomRows, WithdrawalCounts, Withdrawn,
+};
+pub use memories::{
+  Confirmations, Hits, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
+  MemoryVersion, NewMemory, Recorded, Restoration, SubjectRef, TalliesQuery, Tally, TallyBy, TypeCount,
   TypesQuery,
 };
-pub use brains::{BrainsHeld, OrgUnitQuery, RemovalCounts, Removed};
-pub use brains::{
-  ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, MissesQuery, OrgTopic,
-  OrgTopicsQuery, SearchCount, SearchMiss, SimilarAsk, Source, Standing, UnconsolidatedEpisode,
+pub use recall::{
+  Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, Fold, Folded,
+  Injected, Learned, Learning, MissesQuery, PersonaQuery, Probed, Recall, RecallAsk, RecallChoice,
+  RecallPart, Rules, SearchCount, SearchMiss, SheetQuery, SimilarAsk, Source, UnconsolidatedEpisode,
   UnconsolidatedQuery,
 };
-pub use brains::{
-  Declaration, Declared, DeclaredMemory, Holder, HolderReach, HoldersQuery, WithdrawalCounts, Withdrawn,
-};
-pub use brains::{JoinedRows, PersonJoin, PersonJoined};
-pub use brains::{MessageMove, RoomMove, RoomMoved, RoomRows};
-pub use client::{Answer, BrainClient, ClientFailure};
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;
 pub use wire::{

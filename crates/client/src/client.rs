@@ -7,20 +7,17 @@ use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::brains::MemoryFix;
-use crate::brains::{
-  Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState,
-  DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected, Layer, LayerChange,
-  LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryVersion,
-  MissesQuery, NewBrain, NewLayer, NewMemory, NewSubject, OrgTopic, OrgTopicsQuery, PersonaQuery, Recall,
-  RecallAsk, Recorded, Restoration, SearchMiss, SheetQuery, SimilarAsk, Subject, SubjectChange,
-  SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery,
-};
-use crate::brains::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
-use crate::brains::{OrgUnitQuery, RemovalCounts, Removed};
-use crate::brains::{PersonJoin, PersonJoined};
-use crate::brains::{RoomMove, RoomMoved};
 use crate::wire::{Event, EventsQuery, Health, Page, WireError};
+use crate::{
+  Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState, Declaration,
+  Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery,
+  Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
+  MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewSubject, OrgTopic,
+  OrgTopicsQuery, OrgUnitQuery, PersonJoin, PersonJoined, PersonaQuery, Recall, RecallAsk, Recorded,
+  RemovalCounts, Removed, Restoration, RoomMove, RoomMoved, SearchMiss, SheetQuery, SimilarAsk, Subject,
+  SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode,
+  UnconsolidatedQuery, WithdrawalCounts, Withdrawn,
+};
 
 /// Whether the retry under the old token has been said once in this process.
 static RETRY_SAID: AtomicBool = AtomicBool::new(false);

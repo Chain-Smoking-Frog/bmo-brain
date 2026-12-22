@@ -1,0 +1,493 @@
+//! A turn's recall and a session's fold, what an injection comes to, and what a brain learns, consolidates and
+//! compares (docs/design.md in the brain's repository).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::wire::Labels;
+use crate::{Memory, Standing, SubjectKey};
+
+/// A turn, as recall reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallAsk {
+  /// The room the turn is in.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub room: Option<SubjectKey>,
+  /// Everyone who spoke this turn.
+  #[serde(default)]
+  pub speakers: Vec<SubjectKey>,
+  /// The words of the turn.
+  #[serde(default)]
+  pub words: String,
+  /// What the situation is about beside the room and the speakers, such as its item and its repository.
+  #[serde(default)]
+  pub subjects: Vec<SubjectKey>,
+  /// Phrases naming what is being done, each matched to the concept a learning keyed by the same stems.
+  #[serde(default)]
+  pub concepts: Vec<String>,
+  /// The session the block goes to, whose marks and opening moment narrow it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub session_key: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub session_opened_at: Option<i64>,
+  /// The brain's own budget where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub budget_tokens: Option<i64>,
+  /// Whether the hand-out is recorded as uses and marks; true where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub record: Option<bool>,
+  /// Whether the ask is a step of a turn under way: the searched part alone, less the rows the session was
+  /// handed, ending none; false where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub step: Option<bool>,
+}
+
+/// Which part of the block a memory was chosen for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecallPart {
+  /// Stands on every turn of the room.
+  Core,
+  /// Chosen by score.
+  Searched,
+}
+
+/// One memory recall chose.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallChoice {
+  pub memory_id: i64,
+  #[serde(rename = "type")]
+  pub kind: String,
+  pub part: RecallPart,
+  /// Its relevance to the turn's words.
+  pub score: f64,
+  /// Its cosine with the turn's words embedded, where it was among the rows nearest them; null elsewhere.
+  #[serde(default)]
+  pub vector_similarity: Option<f64>,
+  /// Its ACT-R activation, by which the searched part is ordered and thresholded; null for a core row and
+  /// for a row the walk from the turn's cues does not reach.
+  #[serde(default)]
+  pub activation: Option<f64>,
+  /// The score the reranker gave it; null where it was not reranked.
+  #[serde(default)]
+  pub rerank_score: Option<f64>,
+  /// Owed to a named subject, so handed out whatever its activation and the budget say.
+  #[serde(default)]
+  pub must: bool,
+  /// Handed to this session before in this version, so the block carries its mark and not its text.
+  pub marked: bool,
+  pub token_count: i64,
+}
+
+/// What a turn is handed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Recall {
+  pub block: String,
+  pub chosen: Vec<RecallChoice>,
+  pub token_count: i64,
+  pub budget_tokens: i64,
+  /// The sum of the importance of the brain's unconsolidated episodes.
+  pub unconsolidated_importance: i64,
+  /// Whether that sum has reached the brain's threshold, so a consolidation is due.
+  pub consolidation_due: bool,
+  /// The rows whose release condition this turn held, ended as invalidated by this recall.
+  #[serde(default)]
+  pub released: Vec<i64>,
+}
+
+/// A session folded or handed off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Fold {
+  pub session_key: String,
+}
+
+/// What a fold came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Folded {
+  /// The marks cleared for the session.
+  pub cleared_count: i64,
+}
+
+/// Which layers a persona rendering takes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonaQuery {
+  /// Comma-separated layer names; every persona piece where none is given.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub layers: Option<String>,
+}
+
+/// Which room a subject's sheet takes in, and how many of its lines.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetQuery {
+  /// A subject of type `room`, whose names and facts about the subject the sheet takes in beside those about
+  /// no room.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub room_id: Option<i64>,
+  /// Every name and the first that many facts alone, at least one; the whole sheet where none is given.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+}
+
+/// What an injection came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Injected {
+  pub subjects_added: i64,
+  pub layers_added: i64,
+  pub memories_added: i64,
+  pub memories_superseded: i64,
+}
+
+/// The rules, key by key as the configuration writes them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields, rename_all = "snake_case")]
+pub struct Rules {
+  /// The token budget of a recall block where the ask names none.
+  pub budget_tokens: i64,
+  /// The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
+  pub searched_share: f64,
+  /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
+  pub recall_ms: i64,
+  /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
+  pub bm25_k1: f64,
+  /// BM25's `b`: how much a row's length relative to the brain's mean weighs on a matched stem.
+  pub bm25_b: f64,
+  /// How many rows nearest a search's words in meaning join its candidates.
+  pub vector_candidates: i64,
+  /// The rank offset `k` of Reciprocal Rank Fusion.
+  pub rrf_k: f64,
+  /// The share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1.
+  pub ppr_restart: f64,
+  /// The residual per link below which recall's walk leaves a node unexpanded, above 0.
+  pub ppr_epsilon: f64,
+  /// ACT-R's decay `d`: how fast a use's part in a row's activation falls with its age in days.
+  pub actr_decay: f64,
+  /// The activation a row of the searched part has at least.
+  pub actr_threshold: f64,
+  /// The most rows past the threshold, the first of their order, the reranker is given.
+  pub rerank_candidates: i64,
+  /// The least drop between two neighbouring scores of the reranker at which the searched part is cut.
+  pub rerank_cliff: f64,
+  /// The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.
+  pub mmr_lambda: f64,
+  /// The most facts of one speaker's sheet the core of a block carries; the rest reach a turn only through
+  /// the searched part.
+  pub core_fact_cap: i64,
+  /// How many moments of use a row keeps, its newest.
+  pub hit_times_kept: i64,
+  /// The span of one session, in milliseconds: the window around a tag in the consolidation order.
+  pub same_session_ms: i64,
+  /// The most misses of its searches by words a brain keeps, the newest.
+  pub misses_kept: i64,
+  /// For how long after a version was superseded a reading says what the previous value was.
+  pub previous_value_days: i64,
+  /// The share of a condition's words the turn must hold for the condition to match it.
+  pub condition_share: f64,
+  /// The importance at which an unconsolidated episode tags its room's episodes written around it.
+  pub tag_importance: i64,
+  /// The sum of importance of unconsolidated episodes that triggers a consolidation.
+  pub consolidation_threshold: i64,
+  /// How many days a live rumor stands neither used nor written before its rank in recall fades.
+  pub rumor_fade_days: i64,
+  /// The weight whose natural log is added to a faded rumor's activation.
+  pub rumor_fade_weight: f64,
+  /// The cosine at which two live rows about one subject are a duplicate candidate.
+  pub duplicate_similarity: f64,
+  /// The Jaccard overlap of their stems at which two live rows about one subject are a duplicate candidate.
+  pub duplicate_word_share: f64,
+  /// The newest rows of one subject compared for duplicate candidates.
+  pub duplicate_rows_per_subject: i64,
+}
+
+impl Default for Rules {
+  fn default() -> Self {
+    Self {
+      budget_tokens: 1_800,
+      searched_share: 1.0 / 3.0,
+      recall_ms: 1_000,
+      bm25_k1: 1.2,
+      bm25_b: 0.75,
+      vector_candidates: 40,
+      rrf_k: 60.0,
+      ppr_restart: 0.5,
+      ppr_epsilon: 1e-4,
+      actr_decay: 0.5,
+      actr_threshold: 0.0,
+      rerank_candidates: 40,
+      rerank_cliff: 0.3,
+      mmr_lambda: 0.7,
+      core_fact_cap: 8,
+      hit_times_kept: 64,
+      same_session_ms: 60 * 60 * 1_000,
+      misses_kept: 5_000,
+      previous_value_days: 30,
+      condition_share: 0.5,
+      tag_importance: 8,
+      consolidation_threshold: 150,
+      rumor_fade_days: 30,
+      rumor_fade_weight: 0.5,
+      duplicate_similarity: 0.88,
+      duplicate_word_share: 0.6,
+      duplicate_rows_per_subject: 400,
+    }
+  }
+}
+
+/// Where a learning came from, which decides whether it stands as a fact on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Source {
+  /// The person said it about themselves.
+  Own,
+  /// The owner stated or instructed it.
+  Owner,
+  /// Someone said it about someone else.
+  Told,
+  /// The agent concluded it.
+  Inferred,
+}
+
+impl Source {
+  /// Whether a learning from this source is heard rather than known: written as a rumor, closing nothing.
+  pub fn is_heard(self) -> bool {
+    matches!(self, Self::Told | Self::Inferred)
+  }
+}
+
+/// One thing the agent learned, with its judgement against the live memories like it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Learning {
+  #[serde(rename = "type")]
+  pub kind: String,
+  pub text: String,
+  #[serde(default)]
+  pub subjects: Vec<SubjectKey>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub importance: Option<i64>,
+  pub source: Source,
+  /// Live memories this merely repeats: confirmed, and nothing written where nothing else is judged.
+  #[serde(default)]
+  pub confirms: Vec<i64>,
+  /// The live memory this says more fully: a new version of it is written.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub strengthens: Option<i64>,
+  /// Live memories this contradicts: closed before the new row is written, unless the source is heard.
+  #[serde(default)]
+  pub replaces: Vec<i64>,
+  /// The episodes this rests on, linked as subjects of type `episode`.
+  #[serde(default)]
+  pub grounds: Vec<i64>,
+  /// What it is about, a phrase each, linked as subjects of type `concept`; a strengthening that names none
+  /// keeps those its row carried.
+  #[serde(default)]
+  pub concepts: Vec<String>,
+  /// When it began holding; now where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub valid_from: Option<i64>,
+  /// The situation in which it is needed, in words.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub recall_condition: Option<String>,
+  /// The situation that ends it, in words.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub release_condition: Option<String>,
+  /// The session writing it, for which the row written is marked as handed out.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub session_key: Option<String>,
+  /// The words a later turn needing the row written is expected to say, asked of the brain at once.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub probe: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub key: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub layer_id: Option<i64>,
+  pub actor_name: String,
+  #[serde(default)]
+  pub labels: Labels,
+  /// In an org brain, whether no lower unit overrides its topic; false where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub locked: Option<bool>,
+  /// In an org brain, whether it is kept from a room where someone outside the company sits; true where none
+  /// is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub internal_only: Option<bool>,
+  /// In an org brain, whether it is a memory about a person that may be known inside the organisation; false
+  /// where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub shared: Option<bool>,
+  /// Who writes into an org brain; `member` where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub standing: Option<Standing>,
+  /// Whether the row written, a strengthening's new version too, may not be overwritten; false where none is
+  /// given. In an org brain a head alone fixes a row.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub fixed: Option<bool>,
+}
+
+/// What a learning came to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Learned {
+  pub confirmed_count: i64,
+  pub invalidated_ids: Vec<i64>,
+  /// The version written, as a first version or over the memory strengthened; null where only confirmed.
+  pub written: Option<Memory>,
+  /// Whether the row written is a new version of an existing memory.
+  pub versioned: bool,
+  /// What the learning's probe came to; null where it asked none or wrote no row.
+  #[serde(default)]
+  pub probe: Option<Probed>,
+}
+
+/// Whether a probe's words bring up the row a learning wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Probed {
+  pub found: bool,
+  /// Its place among the rows the probe's recall chose, from one; null where not found.
+  pub rank: Option<i64>,
+  /// Why the probe could not be asked, the row standing as written; absent where it was.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub error: Option<String>,
+}
+
+/// A candidate memory, whose likes the write judgement reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SimilarAsk {
+  pub text: String,
+  #[serde(default)]
+  pub subjects: Vec<SubjectKey>,
+  /// Ten where none is given, at most fifty.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+  /// A moment: the rows that held then, in place of the live ones.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub as_of: Option<i64>,
+}
+
+/// Which episodes a consolidation reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UnconsolidatedQuery {
+  /// Sixty where none is given, at most five hundred.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+}
+
+/// An unconsolidated episode as a consolidation reads it: the memory, and why it stands where it does in the
+/// order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UnconsolidatedEpisode {
+  #[serde(flatten)]
+  pub memory: Memory,
+  /// The expected value of consolidating it: gain × (1 + need).
+  pub priority: f64,
+  /// Its importance × (1 + its novelty against the live rows about its subjects).
+  pub gain: f64,
+  /// The sum over its subjects of ln(1 + the use of the live rows about that subject).
+  pub need: f64,
+  /// The tag it is read out after, or null where it stands at its own place.
+  pub tagged_by: Option<i64>,
+}
+
+/// An ask by words that answered no row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchMiss {
+  pub id: i64,
+  pub brain_id: i64,
+  pub at: i64,
+  /// Which ask it was: `recall`, `similar` or `memories`.
+  pub route: String,
+  /// The words as asked.
+  pub words: String,
+  /// The stems the words became.
+  pub stems: Vec<String>,
+}
+
+/// Which of a brain's misses to read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MissesQuery {
+  /// The last id seen; the page continues past it, older.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub after: Option<i64>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+}
+
+/// A brain's count of its asks by words and of those that found nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchCount {
+  pub brain_id: i64,
+  pub asks: i64,
+  pub misses: i64,
+}
+
+/// Whether a consolidation is due, as a recall says it, read alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsolidationState {
+  /// The sum of the importance of the brain's unconsolidated episodes.
+  pub unconsolidated_importance: i64,
+  /// How many unconsolidated episodes the brain holds.
+  pub unconsolidated_count: i64,
+  /// The sum at which a consolidation is due: the rules' consolidation threshold.
+  pub threshold: i64,
+  /// Whether the sum has reached the threshold.
+  pub consolidation_due: bool,
+  /// How many rows of the brain were written after the moment asked as `since`; absent where none was asked.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub written_since: Option<i64>,
+}
+
+/// What a reading of the consolidation state is asked with.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsolidationQuery {
+  /// A moment, in epoch milliseconds: the answer also counts the rows written after it.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub since: Option<i64>,
+}
+
+/// Which duplicate candidates a reading answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicatesQuery {
+  /// Fifty where none is given, at most five hundred.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+}
+
+/// A pair of live rows about one subject that may say one thing, with why it stands as a candidate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateCandidate {
+  /// The older row.
+  pub first: Memory,
+  /// The newer row.
+  pub second: Memory,
+  /// The subjects the two share.
+  pub subject_ids: Vec<i64>,
+  /// Their vectors' cosine; null where either holds no vector of the current model.
+  pub vector_similarity: Option<f64>,
+  /// The Jaccard overlap of their stems.
+  pub word_share: f64,
+}
+
+/// Episodes a consolidation read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Consolidated {
+  pub episode_ids: Vec<i64>,
+}

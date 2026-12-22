@@ -118,10 +118,10 @@ pub struct Health {
   pub reason: Option<String>,
   pub version: String,
   /// The numbers the brain reads by.
-  pub rules: crate::brains::Rules,
+  pub rules: crate::Rules,
   /// Each asked brain's count of its asks by words and of its misses.
   #[serde(default)]
-  pub searches: Vec<crate::brains::SearchCount>,
+  pub searches: Vec<crate::SearchCount>,
   /// The embedding model and what its vectors and asks came to; null where none is named.
   #[serde(default)]
   pub embedding: Option<EmbeddingHealth>,
