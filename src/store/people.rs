@@ -5,8 +5,9 @@ use std::collections::{BTreeSet, HashSet};
 
 use bmo_brain_client::{JoinedRows, PersonJoin};
 
-use super::brains::{given, merge_subjects, publish_changed};
+use super::brains::given;
 use super::orgs::PERSON;
+use super::subjects::{merge_subjects, publish_changed};
 use super::{Fault, Held, Store};
 
 /// The most keys one join names.

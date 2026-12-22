@@ -11,8 +11,9 @@ use bmo_brain_client::{
 };
 use sqlx::PgConnection;
 
-use super::brains::{event_scope, own_keys};
+use super::brains::event_scope;
 use super::sheets::written_type;
+use super::subjects::own_keys;
 use super::versions::{DEFAULT_IMPORTANCE, MemoryRow, importance, subjects_by_row};
 use super::{Fault, Held, Store, TEXT_MOST};
 use super::{key as key_rule, now, publish, text as text_rule};

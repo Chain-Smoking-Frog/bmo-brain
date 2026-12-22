@@ -10,7 +10,8 @@ use bmo_brain_client::{
 };
 use sqlx::PgConnection;
 
-use super::brains::{brain_of, subject_id};
+use super::brains::brain_of;
+use super::subjects::subject_id;
 use super::versions::MemoryRow;
 use super::{Fault, Held, Store, listed, rows_of};
 

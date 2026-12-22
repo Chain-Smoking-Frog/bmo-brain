@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use bmo_brain_client::{RoomMove, RoomRows};
 use sqlx::PgConnection;
 
-use super::brains::{merge_subjects, publish_changed};
+use super::subjects::{merge_subjects, publish_changed};
 use super::{Fault, Held, Store, count};
 
 /// The rooms' numbers as a subject's key and a label write them, and the messages' old numbers, each with its new

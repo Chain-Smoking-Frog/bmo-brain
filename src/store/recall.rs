@@ -456,8 +456,10 @@ impl Store {
     Ok(
       found
         .into_iter()
-        .map(|memory| (cosine.get(&memory.id).copied(), memory))
-        .map(|(c, m)| (m, c))
+        .map(|memory| {
+          let similarity = cosine.get(&memory.id).copied();
+          (memory, similarity)
+        })
         .collect(),
     )
   }

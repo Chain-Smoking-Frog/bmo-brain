@@ -6,9 +6,10 @@ use std::collections::BTreeMap;
 use bmo_brain_client::{Injected, Labels, MemoryStatus, SubjectKey};
 use rusqlite::{Connection, params};
 
-use super::brains::{brain_of, subject_found_or_made};
+use super::brains::brain_of;
 use super::orgs::{About, Marks, PERSON, person_rule};
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects};
+use super::subjects::subject_found_or_made;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
 

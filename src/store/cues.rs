@@ -7,11 +7,11 @@ use bmo_brain_client::{RecallAsk, SubjectKey};
 use sqlx::PgConnection;
 
 use super::Held;
-use super::brains::subject_id;
 use super::ranking::Weighed;
 use super::reading::Reading;
 use super::rules::Rules;
 use super::spread::Node;
+use super::subjects::subject_id;
 use super::words::stems;
 
 /// The order a search by cues reads its candidates in before the cap cuts them: the sum of the weights of the

@@ -10,14 +10,16 @@ use bmo_brain_client::{
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 
-use super::brains::{brain_of, event_scope, given, layer_of, subject_found_or_made, subjects_of};
+use super::brains::{brain_of, event_scope, given};
 use super::filter::{Filter, order, push_page};
+use super::layers::layer_of;
 use super::misses::Asked;
 use super::orgs::{
   About, Given, Marks, PROPOSAL, about_row, heads_only, judged, people_among, person_rule, proposes,
 };
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
 use super::sheets::{SHEET, written_type};
+use super::subjects::{subject_found_or_made, subjects_of};
 use super::vectors::{Query, fuse};
 use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 
