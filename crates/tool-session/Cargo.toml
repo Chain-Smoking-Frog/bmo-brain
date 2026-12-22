@@ -1,0 +1,12 @@
+[package]
+name = "brain-tool-session"
+description = "What the brain's two tools share: the call the tool host hands them, the brain it reaches and the answer."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+bmo-brain-client.workspace = true
+serde.workspace = true
+serde_json.workspace = true

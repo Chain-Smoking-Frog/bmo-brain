@@ -29,7 +29,7 @@
 | Folder | Holds |
 |---|---|
 | `src/` | 서비스 자체 패키지: 저장소(브레인, 주제, 레이어, 기억, 회상, 시트, 브레인 파일), 라우트, 클록, MCP 서버, OpenAPI 문서 |
-| `crates/` | `client/`: 크레이트 `bmo-brain-client`. 모든 본문과 멤버를 Rust 타입으로, 라우트마다 메서드 하나씩 제공합니다 |
+| `crates/` | `client/`: 크레이트 `bmo-brain-client`. 모든 본문과 멤버를 Rust 타입으로, 라우트마다 메서드 하나씩 제공합니다. `tool-session/`: 두 도구가 함께 쓰는 코드 |
 | `package/` | `docs/openapi.json`에서 생성한 TypeScript 패키지 `bmo-brain-client`: 모든 본문의 타입과 라우트마다 타입이 붙은 호출 |
 | `client/` | 브레인 화면: 브레인이 제공하는 콘솔 번들에 빌드되는 bmo-ui 기반 Nuxt 레이어로, 페이지, 컴포넌트, 문구, 빌드, 테스트를 담습니다 |
 | `migrations/` | 바이너리에 포함되는 데이터베이스 마이그레이션 |

@@ -18,8 +18,8 @@ test = false
 
 [dependencies]
 bmo-brain-client.workspace = true
+brain-tool-session.workspace = true
 chrono.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

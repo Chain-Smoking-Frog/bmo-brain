@@ -68,7 +68,7 @@ impl DataRoot {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("env/identity")).unwrap();
     if let Some(key) = key {
-      std::fs::write(root.join(brain_tool::KEY_FILE), format!("{key}\n")).unwrap();
+      std::fs::write(root.join(brain_tool_session::KEY_FILE), format!("{key}\n")).unwrap();
     }
     Self(root)
   }

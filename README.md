@@ -34,7 +34,7 @@ Without `[embedding]` the brain searches by words alone. The model keeps its own
 | Folder | Holds |
 |---|---|
 | `src/` | the service's own package: its store (the brains, their subjects, layers, memories, recall, sheets and brain files), routes, clock, MCP server, OpenAPI document |
-| `crates/` | `client/`, the crate `bmo-brain-client`, every body and member as a Rust type and one method for each route |
+| `crates/` | `client/`, the crate `bmo-brain-client`, every body and member as a Rust type and one method for each route; `tool-session/`, what the two tools share |
 | `package/` | the TypeScript package `bmo-brain-client`, generated from `docs/openapi.json`: every body as a type and a typed call for each route |
 | `client/` | the brain's screen, a Nuxt layer on bmo-ui built into the console bundle the brain serves: its pages, components, words, build and tests |
 | `migrations/` | the database's migrations, built into the binary |

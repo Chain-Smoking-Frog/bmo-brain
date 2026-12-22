@@ -300,12 +300,21 @@ dependencies = [
  "axum",
  "bmo-brain",
  "bmo-brain-client",
+ "brain-tool-session",
  "chrono",
- "serde",
  "serde_json",
  "sqlx",
  "tokio",
  "toml",
+]
+
+[[package]]
+name = "brain-tool-session"
+version = "0.0.0"
+dependencies = [
+ "bmo-brain-client",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1393,6 +1402,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "bmo-brain-client",
+ "brain-tool-session",
  "chrono",
  "serde",
  "serde_json",

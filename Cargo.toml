@@ -1,7 +1,8 @@
 # The workspace: the brain service's own package at the root, which also holds the checks that span the
-# repository in `tests/`, and the client it publishes under `crates/client`.
+# repository in `tests/`, and the client it publishes under `crates/client`,
+# beside what its two tools share under `crates/tool-session`.
 [workspace]
-members = ["crates/client", "tools/brain", "tools/memory"]
+members = ["crates/client", "crates/tool-session", "tools/brain", "tools/memory"]
 resolver = "3"
 
 [workspace.package]
@@ -12,6 +13,7 @@ license = "MIT"
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 bmo-brain-client = { path = "crates/client" }
+brain-tool-session = { path = "crates/tool-session" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 # The account service's relations and caller checks, as the base's chain client asks them.
