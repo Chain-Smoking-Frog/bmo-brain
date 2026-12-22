@@ -17,14 +17,11 @@ use super::sheets::written_type;
 use super::vectors::fuse;
 use super::versions::{HELD_AT, MEMORY_COLUMNS, MemoryRow, mark};
 use super::words::{index_words, row_stems, stems, widened};
-use super::{Fault, Held, Store, now};
+use super::{Fault, Held, Store, UNCOMPARED, limit_within, now};
 
 /// How many likes the judgement reads where the ask names no limit, and at most.
 const SIMILAR: i64 = 10;
 const SIMILAR_MOST: i64 = 50;
-
-/// The types a candidate is never compared against.
-const UNCOMPARED: [&str; 2] = ["episode", "persona"];
 
 /// The most rows a candidate's words read before scoring.
 const ALIKE_MOST: i64 = 500;
@@ -65,13 +62,7 @@ impl Store {
   /// The live memories most like a candidate: about one of its subjects or holding one of its stems, ordered by
   /// the relevance recall reckons with the candidate's stems and subjects as the cues, at most the limit.
   pub async fn similar(&self, brain_id: i64, ask: &SimilarAsk) -> Held<Vec<Memory>> {
-    let limit = match ask.limit {
-      None => SIMILAR,
-      Some(limit) if (1..=SIMILAR_MOST).contains(&limit) => limit,
-      Some(limit) => {
-        return Err(Fault::BadRequest(format!("limit is {limit}; it is 1 to {SIMILAR_MOST}.")));
-      }
-    };
+    let limit = limit_within(ask.limit, SIMILAR, SIMILAR_MOST)?;
     let asked = stems(&ask.text);
     // The candidate's text embedded before anything of the brain is held; a reading as of a past moment is by
     // words alone, the vectors being the live rows'.

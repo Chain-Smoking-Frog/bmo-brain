@@ -11,8 +11,8 @@ use bmo_brain_client::{
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, subject_id};
-use super::versions::{MEMORY_COLUMNS, MemoryRow};
-use super::{Fault, Held, Store, listed};
+use super::versions::MemoryRow;
+use super::{Fault, Held, Store, listed, rows_of};
 
 /// The subject type a shared memory of an org brain is about.
 pub(crate) const PERSON: &str = "person";
@@ -274,11 +274,7 @@ impl Store {
     .fetch_all(&mut *conn)
     .await?;
     let ids: Vec<i64> = links.iter().map(|(id, _)| *id).collect::<BTreeSet<_>>().into_iter().collect();
-    let rows: Vec<MemoryRow> =
-      sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1)"))
-        .bind(&ids)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows = rows_of(&mut conn, &ids).await?;
     let rows: BTreeMap<i64, MemoryRow> = rows.into_iter().map(|row| (row.id, row)).collect();
 
     // Each topic's rows, by the place their brain stands at among those named.

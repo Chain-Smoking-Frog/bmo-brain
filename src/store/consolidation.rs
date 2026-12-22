@@ -9,7 +9,7 @@ use bmo_brain_client::{Memory, UnconsolidatedEpisode};
 use super::brains::brain_of;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, stems};
-use super::{Fault, Held, Store};
+use super::{Held, Store, limit_within};
 
 /// How many episodes a consolidation reads where the ask names no limit, and at most.
 const EPISODES: i64 = 60;
@@ -60,13 +60,7 @@ impl Store {
     brain_id: i64,
     limit: Option<i64>,
   ) -> Held<Vec<UnconsolidatedEpisode>> {
-    let limit = match limit {
-      None => EPISODES,
-      Some(limit) if (1..=EPISODES_MOST).contains(&limit) => limit,
-      Some(limit) => {
-        return Err(Fault::BadRequest(format!("limit is {limit}; it is 1 to {EPISODES_MOST}.")));
-      }
-    };
+    let limit = limit_within(limit, EPISODES, EPISODES_MOST)?;
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
     index_words(&mut tx, brain_id).await?;

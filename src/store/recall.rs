@@ -401,19 +401,6 @@ impl Store {
     )
   }
 
-  /// These rows of the database as the members they are.
-  async fn members_of(&self, conn: &mut PgConnection, ids: &[i64]) -> Held<Vec<Memory>> {
-    if ids.is_empty() {
-      return Ok(Vec::new());
-    }
-    let rows: Vec<MemoryRow> =
-      sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1)"))
-        .bind(ids)
-        .fetch_all(&mut *conn)
-        .await?;
-    self.members(conn, rows).await
-  }
-
   /// Every candidate given its activation by the turn's walk, the rows the walk alone reaches added where
   /// theirs is at the rules' threshold or above.
   #[allow(clippy::too_many_arguments)]

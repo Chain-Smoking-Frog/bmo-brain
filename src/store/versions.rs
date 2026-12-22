@@ -17,7 +17,7 @@ use super::orgs::{
 };
 use super::sheets::{SHEET, written_type};
 use super::vectors::fuse;
-use super::{Fault, Held, Store, TEXT_MOST, holding, limit, listed, now, page, publish, text};
+use super::{Fault, Held, Store, TEXT_MOST, holding, limit, listed, now, page, publish, rows_of, text};
 
 /// The types code depends on the meaning of.
 pub const RESERVED_TYPES: [&str; 9] =
@@ -162,6 +162,15 @@ pub(crate) async fn mark(
 }
 
 impl Store {
+  /// These rows of the database as the members they are.
+  pub(super) async fn members_of(&self, conn: &mut PgConnection, ids: &[i64]) -> Held<Vec<Memory>> {
+    if ids.is_empty() {
+      return Ok(Vec::new());
+    }
+    let rows = rows_of(conn, ids).await?;
+    self.members(conn, rows).await
+  }
+
   /// Rows as members, each with its subjects and the rows it replaced.
   pub(crate) async fn members(&self, conn: &mut PgConnection, rows: Vec<MemoryRow>) -> Held<Vec<Memory>> {
     let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();

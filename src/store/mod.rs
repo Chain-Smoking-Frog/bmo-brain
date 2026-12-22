@@ -35,6 +35,8 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::watch;
 
+use versions::{MEMORY_COLUMNS, MemoryRow};
+
 /// The migrations, built into the binary.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
@@ -175,16 +177,35 @@ pub fn now() -> i64 {
     .unwrap_or(0)
 }
 
+/// The types a new row is compared with no other in: an episode records what happened, and a persona is rendered
+/// whole.
+const UNCOMPARED: [&str; 2] = ["episode", "persona"];
+
 /// How many items a page holds where the caller names none, and at most.
 pub const PAGE: i64 = 50;
 pub const MOST: i64 = 500;
 
+/// The memory rows of these numbers, in no order of its own.
+pub(crate) async fn rows_of(conn: &mut PgConnection, ids: &[i64]) -> Held<Vec<MemoryRow>> {
+  Ok(
+    sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1)"))
+      .bind(ids)
+      .fetch_all(conn)
+      .await?,
+  )
+}
+
 /// The page size asked for, or why it is refused.
 pub(crate) fn limit(asked: Option<i64>) -> Held<i64> {
+  limit_within(asked, PAGE, MOST)
+}
+
+/// The limit asked for, `unasked` where none is, or why one outside 1 to `most` is refused.
+pub(crate) fn limit_within(asked: Option<i64>, unasked: i64, most: i64) -> Held<i64> {
   match asked {
-    None => Ok(PAGE),
-    Some(limit) if (1..=MOST).contains(&limit) => Ok(limit),
-    Some(limit) => Err(Fault::BadRequest(format!("limit is {limit}; it is 1 to {MOST}."))),
+    None => Ok(unasked),
+    Some(limit) if (1..=most).contains(&limit) => Ok(limit),
+    Some(limit) => Err(Fault::BadRequest(format!("limit is {limit}; it is 1 to {most}."))),
   }
 }
 

@@ -6,16 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use bmo_brain_client::DuplicateCandidate;
 
 use super::brains::brain_of;
+use super::vectors::dot;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, overlap};
-use super::{Fault, Held, Store};
+use super::{Held, Store, UNCOMPARED, limit_within};
 
 /// How many candidates a reading answers where the ask names no limit, and at most.
 const CANDIDATES: i64 = 50;
 const CANDIDATES_MOST: i64 = 500;
-
-/// The types never compared: the raw episodes and the persona's pieces.
-const UNCOMPARED: [&str; 2] = ["episode", "persona"];
 
 /// A pair found: the two rows' ids, the older first, with the closeness that made it a candidate.
 struct Found {
@@ -36,13 +34,7 @@ impl Found {
 impl Store {
   /// The duplicate candidates of a brain, closest first, at most the limit.
   pub async fn duplicates(&self, brain_id: i64, limit: Option<i64>) -> Held<Vec<DuplicateCandidate>> {
-    let limit = match limit {
-      None => CANDIDATES,
-      Some(limit) if (1..=CANDIDATES_MOST).contains(&limit) => limit,
-      Some(limit) => {
-        return Err(Fault::BadRequest(format!("limit is {limit}; it is 1 to {CANDIDATES_MOST}.")));
-      }
-    };
+    let limit = limit_within(limit, CANDIDATES, CANDIDATES_MOST)?;
     let rules = &self.rules;
     let per_subject = rules.duplicate_rows_per_subject.max(2);
     let mut tx = self.begin().await?;
@@ -87,7 +79,7 @@ impl Store {
             _ => 0.0,
           };
           let vector = match (units.get(&key.0), units.get(&key.1)) {
-            (Some(a), Some(b)) => Some(f64::from(a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>())),
+            (Some(a), Some(b)) => Some(f64::from(dot(a, b))),
             _ => None,
           };
           let close = words >= rules.duplicate_word_share
