@@ -6,10 +6,13 @@
 
 use crate::support;
 
+use bmo_brain::store::recall::{Offered, diverse};
 use bmo_brain::store::words::{overlap, stems};
+use std::collections::BTreeSet;
+
 use bmo_brain_client::{
-  BrainClient, Hits, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, Rules, SimilarAsk,
-  SubjectKey,
+  BrainClient, Hits, MemoryMove, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, Rules,
+  SimilarAsk, SubjectKey,
 };
 use support::{Served, labels};
 
@@ -307,6 +310,108 @@ async fn a_word_of_a_recall_condition_reaches_its_row_below_the_condition_share(
     .unwrap();
   let recall = client.recall(brain, &ask(&[], "the orchard", None)).await.unwrap();
   assert_eq!(searched(&recall), [row.id], "{:?}", recall.chosen);
+}
+
+/// Maximal Marginal Relevance as plainly as it is stated: every row left weighed anew against every row taken,
+/// a row whose line does not fit dropped when it is reached.
+fn plain_mmr(offered: &[Offered<'_>], taken: &[&BTreeSet<String>], lambda: f64, room: i64) -> Vec<usize> {
+  let values = || offered.iter().filter_map(|row| row.relevance);
+  let (least, most) = (values().fold(f64::INFINITY, f64::min), values().fold(f64::NEG_INFINITY, f64::max));
+  let rescaled = |value: Option<f64>| match value {
+    Some(value) if most > least => (value - least) / (most - least),
+    _ => 1.0,
+  };
+  let mut held = taken.to_vec();
+  let mut left: Vec<usize> = (0..offered.len()).collect();
+  let (mut spent, mut picked) = (0, Vec::new());
+  while !left.is_empty() && spent < room {
+    let values: Vec<f64> = left
+      .iter()
+      .map(|at| {
+        let row = &offered[*at];
+        let likest = held.iter().map(|stems| overlap(row.stems, stems)).fold(0.0, f64::max);
+        lambda * rescaled(row.relevance) - (1.0 - lambda) * likest
+      })
+      .collect();
+    let best = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let at = left.remove(values.iter().position(|value| *value == best).unwrap());
+    if spent + offered[at].cost <= room {
+      spent += offered[at].cost;
+      held.push(offered[at].stems);
+      picked.push(at);
+    }
+  }
+  picked
+}
+
+#[test]
+fn the_selection_takes_the_rows_a_plain_maximal_marginal_relevance_takes_in_its_order() {
+  // A fixed seed: a small vocabulary and few relevances, so rows tie and overlap often.
+  let mut seed = 0x5328_u64;
+  let mut below = move |bound: u64| {
+    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+    (seed >> 33) % bound
+  };
+  let mut some_stems =
+    || -> BTreeSet<String> { (0..below(9)).map(|_| format!("s{}", below(30))).collect() };
+  let sets: Vec<BTreeSet<String>> = (0..3_000).map(|_| some_stems()).collect();
+  let taken: Vec<BTreeSet<String>> = (0..4).map(|_| some_stems()).collect();
+  let taken: Vec<&BTreeSet<String>> = taken.iter().collect();
+  let offered: Vec<Offered<'_>> = sets
+    .iter()
+    .enumerate()
+    .map(|(n, stems)| Offered {
+      relevance: (n % 17 != 0).then(|| below(50) as f64 / 7.0),
+      stems,
+      cost: 5 + below(200) as i64,
+    })
+    .collect();
+  for (lambda, room) in [(0.7, 2_000), (0.3, 900), (1.0, 400), (0.7, 3), (0.7, -5)] {
+    let picked = diverse(&offered, &taken, lambda, room);
+    assert_eq!(picked, plain_mmr(&offered, &taken, lambda, room), "{lambda} {room}");
+    assert_eq!(picked.is_empty(), room < 5, "{lambda} {room}");
+  }
+}
+
+#[tokio::test]
+async fn a_row_written_relinked_or_closed_stands_so_in_the_next_recall() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let repository = subject("repository", "orchard");
+  let by_subject = RecallAsk {
+    subjects: vec![repository.clone()],
+    ..ask(&[], "ladder", None)
+  };
+  let first = client.memory_add(brain, &memory("The ladder is in the loft.", 5, &[])).await.unwrap();
+  assert_eq!(searched(&client.recall(brain, &by_subject).await.unwrap()), [first.id]);
+
+  let second = client
+    .memory_add(brain, &memory("Ring the night keeper.", 5, std::slice::from_ref(&repository)))
+    .await
+    .unwrap();
+  let mut both = searched(&client.recall(brain, &by_subject).await.unwrap());
+  both.sort_unstable();
+  assert_eq!(both, [first.id, second.id]);
+
+  sqlx::query("DELETE FROM memory_subjects WHERE memory_id = $1")
+    .bind(second.id)
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(searched(&client.recall(brain, &by_subject).await.unwrap()), [first.id]);
+
+  let closed = MemoryMove {
+    status: MemoryStatus::Invalidated,
+    at: None,
+    actor_name: "writer-a".to_owned(),
+    reason: None,
+    text: None,
+    standing: None,
+  };
+  client.memory_move(brain, first.id, &closed).await.unwrap();
+  let after = client.recall(brain, &by_subject).await.unwrap();
+  assert!(searched(&after).is_empty(), "{:?}", after.chosen);
 }
 
 /// A row's writing moved back by this many days.

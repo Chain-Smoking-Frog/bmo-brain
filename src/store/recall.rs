@@ -2,6 +2,7 @@
 //! (docs/design.md, 「Persona and lore」).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use bmo_brain_client::{
   Fold, Memory, MemoryStatus, Probed, Recall, RecallAsk, RecallChoice, RecallPart, SubjectKey,
@@ -10,6 +11,7 @@ use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope, given, subject_id};
 use super::misses::Asked;
+use super::reading::{Offering, Reading};
 use super::rerank::before_cliff;
 use super::rules::{Rules, tokens};
 use super::sheets::sheet_rows;
@@ -24,7 +26,7 @@ use super::{Fault, Held, Store, now, publish};
 const UNSEARCHED: [&str; 2] = ["persona", "episode"];
 
 /// The most candidates the searched part reads before scoring.
-const CANDIDATES_MOST: i64 = 500;
+const CANDIDATES_MOST: usize = 500;
 
 /// The types owed to the item they are about: a row of one is handed to a turn that names the item, whatever
 /// its activation and the budget say.
@@ -87,6 +89,17 @@ pub(crate) struct Cues {
 }
 
 impl Cues {
+  /// The cues and their fans as a recall's reading of the brain holds them.
+  fn over(reading: &Reading, subjects: &[i64], stems: &BTreeSet<String>) -> Self {
+    let (live, mean_length) = reading.size();
+    Self {
+      subjects: subjects.iter().map(|id| (*id, reading.subject_fan(*id))).collect(),
+      stems: reading.stem_fans(stems),
+      live,
+      mean_length,
+    }
+  }
+
   /// The cues and their fans: for a subject the live rows about it, for a stem the live rows holding it.
   pub(crate) async fn read(
     conn: &mut PgConnection,
@@ -209,7 +222,7 @@ impl Cues {
 /// condition or a cue reaches it.
 struct Weighed {
   memory: Memory,
-  stems: BTreeSet<String>,
+  stems: Arc<BTreeSet<String>>,
   relevance: f64,
   reached: bool,
   /// Its cosine with the turn's words, where it is among the rows nearest them.
@@ -270,12 +283,63 @@ impl UsesRow {
   }
 }
 
+/// A row the searched part may take: its relevance, its stems and its line's tokens.
+pub struct Offered<'a> {
+  pub relevance: Option<f64>,
+  pub stems: &'a BTreeSet<String>,
+  pub cost: i64,
+}
+
+/// The rows Maximal Marginal Relevance takes of those offered, by their places, in the order taken: each the
+/// first with the greatest marginal value among those whose line still fits `room`, the relevance rescaled over
+/// every row offered, the likeness taken to the rows in the block already and the ones taken here.
+pub fn diverse(offered: &[Offered<'_>], taken: &[&BTreeSet<String>], lambda: f64, room: i64) -> Vec<usize> {
+  let (least, most) = span(offered.iter().filter_map(|row| row.relevance));
+  let rescaled = |value: Option<f64>| match value {
+    Some(value) if most > least => (value - least) / (most - least),
+    _ => 1.0,
+  };
+  // Each row left with the greatest overlap it has with any taken so far.
+  let mut left: Vec<(usize, f64)> = offered
+    .iter()
+    .enumerate()
+    .filter(|(_, row)| row.cost <= room)
+    .map(|(at, row)| (at, taken.iter().map(|stems| overlap(row.stems, stems)).fold(0.0, f64::max)))
+    .collect();
+  let mut room = room;
+  let mut picked = Vec::new();
+  while !left.is_empty() {
+    let marginal =
+      |(at, likest): (usize, f64)| lambda * rescaled(offered[at].relevance) - (1.0 - lambda) * likest;
+    // The first of the order with the greatest marginal value: the order breaks every tie.
+    let mut next = 0;
+    let mut best = marginal(left[0]);
+    for (index, row) in left.iter().enumerate().skip(1) {
+      let value = marginal(*row);
+      if value > best {
+        next = index;
+        best = value;
+      }
+    }
+    let (at, _) = left.remove(next);
+    picked.push(at);
+    room -= offered[at].cost;
+    left.retain(|(other, _)| offered[*other].cost <= room);
+    for (other, likest) in &mut left {
+      *likest = likest.max(overlap(offered[*other].stems, offered[at].stems));
+    }
+  }
+  picked
+}
+
 impl Store {
   /// A row weighed for the turn: what the cues give it, the most a cue set gives where the turn says its
   /// condition.
-  fn weigh(&self, memory: Memory, cues: &Cues, asked: &BTreeSet<String>) -> Weighed {
+  fn weigh(&self, memory: Memory, reading: &Reading, cues: &Cues, asked: &BTreeSet<String>) -> Weighed {
     let rules = &self.rules;
-    let stems = row_stems(&memory.text, memory.recall_condition.as_deref());
+    let stems = reading
+      .stems(memory.id)
+      .unwrap_or_else(|| Arc::new(row_stems(&memory.text, memory.recall_condition.as_deref())));
     let said = memory
       .recall_condition
       .as_deref()
@@ -299,12 +363,12 @@ impl Store {
 
   /// The rows a turn's cues reach, weighed: live rows of the searched types, not of the asking session's own
   /// making and not in the core, holding one of the cues' stems, carrying a recall condition one of the turn's
-  /// words is in, or about a subject the cues name; read in the cues' order up to the cap, and kept where a cue
+  /// words is in, or about a subject the cues name; taken in the cues' order up to the cap, and kept where a cue
   /// reaches them or the turn says their condition.
   async fn reached(
     &self,
     conn: &mut PgConnection,
-    brain_id: i64,
+    reading: &Reading,
     opened_at: Option<i64>,
     cues: &Cues,
     asked: &BTreeSet<String>,
@@ -312,39 +376,39 @@ impl Store {
   ) -> Held<Vec<Weighed>> {
     let (cue_stems, stem_weights) = cues.stem_weights();
     let (cue_subjects, subject_weights) = cues.subject_weights();
-    if cue_stems.is_empty() && asked.is_empty() && cue_subjects.is_empty() {
-      return Ok(Vec::new());
-    }
-    let patterns: Vec<String> = asked.iter().map(|word| super::holding(word)).collect();
-    // A row whose condition the turn may say comes first, the cap never cutting it for a row the cues reach.
-    let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
-      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND status = 'active' \
-       AND NOT (type = ANY($2)) AND ($3::bigint IS NULL OR created_at <= $3) \
-       AND (words && $4 OR recall_condition ILIKE ANY($5) \
-            OR id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = ANY($6))) \
-       ORDER BY COALESCE(recall_condition ILIKE ANY($5), false) DESC, {} LIMIT $9",
-      cue_order(4, 7, 6, 8)
-    ))
-    .bind(brain_id)
-    .bind(UNSEARCHED.map(str::to_owned).to_vec())
-    .bind(opened_at)
-    .bind(&cue_stems)
-    .bind(&patterns)
-    .bind(&cue_subjects)
-    .bind(&stem_weights)
-    .bind(&subject_weights)
-    .bind(CANDIDATES_MOST)
-    .fetch_all(&mut *conn)
-    .await?;
-    let mut members = self.members(conn, rows).await?;
+    let offering = Offering {
+      unsearched: &UNSEARCHED,
+      opened_at,
+    };
+    let ids = reading.candidates(
+      offering,
+      (&cue_stems, &stem_weights),
+      (&cue_subjects, &subject_weights),
+      asked,
+      CANDIDATES_MOST,
+    );
+    let mut members = self.members_of(conn, &ids).await?;
     members.retain(|memory| !core_ids.contains(&memory.id));
     Ok(
       members
         .into_iter()
-        .map(|memory| self.weigh(memory, cues, asked))
+        .map(|memory| self.weigh(memory, reading, cues, asked))
         .filter(|weighed| weighed.reached)
         .collect(),
     )
+  }
+
+  /// These rows of the database as the members they are.
+  async fn members_of(&self, conn: &mut PgConnection, ids: &[i64]) -> Held<Vec<Memory>> {
+    if ids.is_empty() {
+      return Ok(Vec::new());
+    }
+    let rows: Vec<MemoryRow> =
+      sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1)"))
+        .bind(ids)
+        .fetch_all(&mut *conn)
+        .await?;
+    self.members(conn, rows).await
   }
 
   /// Every candidate given its activation by the turn's walk, the rows the walk alone reaches added where
@@ -353,7 +417,7 @@ impl Store {
   async fn activate(
     &self,
     conn: &mut PgConnection,
-    brain_id: i64,
+    reading: &Reading,
     opened_at: Option<i64>,
     cues: &Cues,
     asked: &BTreeSet<String>,
@@ -363,10 +427,12 @@ impl Store {
   ) -> Held<()> {
     let walk = Walk {
       seeds: cues.seeds(standing),
-      unsearched: UNSEARCHED.map(str::to_owned).to_vec(),
-      opened_at,
+      offering: Offering {
+        unsearched: &UNSEARCHED,
+        opened_at,
+      },
     };
-    let ranks = self.pagerank(conn, brain_id, walk).await?;
+    let ranks = self.pagerank(reading, walk);
     let ids: Vec<i64> = ranks.keys().copied().filter(|id| !core_ids.contains(id)).collect();
     let uses: Vec<UsesRow> = sqlx::query_as(
       "SELECT id, type, hit_times, last_hit_at, created_at FROM memories WHERE id = ANY($1)",
@@ -387,13 +453,8 @@ impl Store {
       .filter(|(id, activation)| !held.contains(id) && **activation >= self.rules.actr_threshold)
       .map(|(id, _)| *id)
       .collect();
-    let rows: Vec<MemoryRow> =
-      sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1)"))
-        .bind(&reached)
-        .fetch_all(&mut *conn)
-        .await?;
-    for memory in self.members(conn, rows).await? {
-      standing.push(self.weigh(memory, cues, asked));
+    for memory in self.members_of(conn, &reached).await? {
+      standing.push(self.weigh(memory, reading, cues, asked));
     }
     for weighed in standing {
       weighed.activation = activations.get(&weighed.memory.id).copied();
@@ -536,6 +597,8 @@ impl Store {
       Vec::new()
     };
     index_words(&mut tx, brain_id).await?;
+    // Read once the rows this turn ends are ended, so none of them is among it.
+    let reading = Reading::of(&mut tx, &self.reading, brain_id).await?;
 
     // The core: the room's situation rules and the head of each speaker's sheet, at most the cap of their facts;
     // the room's rules and the rest are candidates of the searched part like any other row.
@@ -573,8 +636,8 @@ impl Store {
     // cues runs once more. A walk from both then reaches across the subjects rows share and gives every
     // candidate its activation.
     let opened_at = ask.session_opened_at;
-    let mut cues = Cues::read(&mut tx, brain_id, &named, &turn_stems).await?;
-    let mut standing = self.reached(&mut tx, brain_id, opened_at, &cues, &asked, &core_ids).await?;
+    let mut cues = Cues::over(&reading, &named, &turn_stems);
+    let mut standing = self.reached(&mut tx, &reading, opened_at, &cues, &asked, &core_ids).await?;
 
     if let Some(query) = &query {
       let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
@@ -603,7 +666,7 @@ impl Store {
         match standing.iter_mut().find(|weighed| weighed.memory.id == memory.id) {
           Some(weighed) => weighed.vector = similarity,
           None => {
-            let mut weighed = self.weigh(memory, &cues, &asked);
+            let mut weighed = self.weigh(memory, &reading, &cues, &asked);
             weighed.vector = similarity;
             standing.push(weighed);
           }
@@ -614,8 +677,8 @@ impl Store {
       let wider = widened(&mut tx, brain_id, &turn_stems).await?;
       if !wider.is_empty() {
         let cue_stems: BTreeSet<String> = turn_stems.iter().cloned().chain(wider).collect();
-        cues = Cues::read(&mut tx, brain_id, &named, &cue_stems).await?;
-        standing = self.reached(&mut tx, brain_id, opened_at, &cues, &asked, &core_ids).await?;
+        cues = Cues::over(&reading, &named, &cue_stems);
+        standing = self.reached(&mut tx, &reading, opened_at, &cues, &asked, &core_ids).await?;
       }
     }
     // What is owed to a named subject is a candidate however the cap on candidates fell.
@@ -623,12 +686,12 @@ impl Store {
     let owed_ids: BTreeSet<i64> = owed.iter().map(|memory| memory.id).collect();
     for memory in owed {
       if !standing.iter().any(|weighed| weighed.memory.id == memory.id) {
-        standing.push(self.weigh(memory, &cues, &asked));
+        standing.push(self.weigh(memory, &reading, &cues, &asked));
       }
     }
     let searched_any = !standing.is_empty();
     self
-      .activate(&mut tx, brain_id, opened_at, &cues, &asked, &core_ids, &mut standing, at)
+      .activate(&mut tx, &reading, opened_at, &cues, &asked, &core_ids, &mut standing, at)
       .await?;
 
     // What is owed stands first, under no threshold; every other row is at the threshold or above.
@@ -681,65 +744,59 @@ impl Store {
     // The block: the core first, then what is owed to a named subject, then the rest of the searched part by
     // Maximal Marginal Relevance over their order, under the budget, a row's relevance there being the reranker's
     // score where it was ranked again and its activation where not.
+    let core: Vec<Weighed> =
+      core.into_iter().map(|memory| self.weigh(memory, &reading, &cues, &asked)).collect();
+    let replacing: Vec<i64> = core
+      .iter()
+      .chain(&must)
+      .chain(&standing)
+      .map(|weighed| &weighed.memory)
+      .filter(|memory| !marked.contains(&memory.id) && !memory.supersedes.is_empty())
+      .map(|memory| memory.id)
+      .collect();
+    let before = self.previous_values(&mut tx, &replacing, at).await?;
+    let printed = |weighed: &Weighed| {
+      let id = weighed.memory.id;
+      let line = line(&weighed.memory, marked.contains(&id), before.get(&id));
+      let cost = tokens(&line);
+      (line, cost)
+    };
     let mut lines: Vec<String> = Vec::new();
     let mut chosen: Vec<RecallChoice> = Vec::new();
     let mut spent = 0;
-    let mut chosen_stems: Vec<BTreeSet<String>> = Vec::new();
-    for memory in core {
-      let weighed = self.weigh(memory, &cues, &asked);
-      let is_marked = marked.contains(&weighed.memory.id);
-      let line = self.line(&mut tx, &weighed.memory, is_marked, at).await?;
-      let cost = tokens(&line);
+    let mut chosen_stems: Vec<&BTreeSet<String>> = Vec::new();
+    for weighed in &core {
+      let (line, cost) = printed(weighed);
       if spent + cost > budget {
         continue;
       }
       spent += cost;
       lines.push(line);
-      chosen.push(choice(&weighed, RecallPart::Core, false, is_marked, cost));
-      chosen_stems.push(weighed.stems);
+      chosen.push(choice(weighed, RecallPart::Core, false, marked.contains(&weighed.memory.id), cost));
+      chosen_stems.push(&weighed.stems);
     }
-    for weighed in must {
-      let is_marked = marked.contains(&weighed.memory.id);
-      let line = self.line(&mut tx, &weighed.memory, is_marked, at).await?;
-      let cost = tokens(&line);
+    for weighed in &must {
+      let (line, cost) = printed(weighed);
       spent += cost;
       lines.push(line);
-      chosen.push(choice(&weighed, RecallPart::Searched, true, is_marked, cost));
-      chosen_stems.push(weighed.stems);
+      chosen.push(choice(weighed, RecallPart::Searched, true, marked.contains(&weighed.memory.id), cost));
+      chosen_stems.push(&weighed.stems);
     }
-    let relevance = |weighed: &Weighed| weighed.rerank.or(weighed.activation);
-    let (least, most) = span(standing.iter().filter_map(relevance));
-    let rescaled = |value: Option<f64>| match value {
-      Some(value) if most > least => (value - least) / (most - least),
-      _ => 1.0,
-    };
-    let lambda = self.rules.mmr_lambda;
-    while !standing.is_empty() {
-      let marginal = |weighed: &Weighed| {
-        let likest = chosen_stems.iter().map(|stems| overlap(&weighed.stems, stems)).fold(0.0, f64::max);
-        lambda * rescaled(relevance(weighed)) - (1.0 - lambda) * likest
-      };
-      // The first of the order with the greatest marginal value: the order breaks every tie.
-      let mut next = 0;
-      let mut best = marginal(&standing[0]);
-      for (index, weighed) in standing.iter().enumerate().skip(1) {
-        let value = marginal(weighed);
-        if value > best {
-          next = index;
-          best = value;
-        }
-      }
-      let weighed = standing.remove(next);
-      let is_marked = marked.contains(&weighed.memory.id);
-      let line = self.line(&mut tx, &weighed.memory, is_marked, at).await?;
-      let cost = tokens(&line);
-      if spent + cost > budget {
-        continue;
-      }
+    let mut searched: Vec<(String, i64)> = standing.iter().map(printed).collect();
+    let offered: Vec<Offered<'_>> = standing
+      .iter()
+      .zip(&searched)
+      .map(|(weighed, (_, cost))| Offered {
+        relevance: weighed.rerank.or(weighed.activation),
+        stems: &weighed.stems,
+        cost: *cost,
+      })
+      .collect();
+    for place in diverse(&offered, &chosen_stems, self.rules.mmr_lambda, budget - spent) {
+      let (weighed, (line, cost)) = (&standing[place], std::mem::take(&mut searched[place]));
       spent += cost;
       lines.push(line);
-      chosen.push(choice(&weighed, RecallPart::Searched, false, is_marked, cost));
-      chosen_stems.push(weighed.stems);
+      chosen.push(choice(weighed, RecallPart::Searched, false, marked.contains(&weighed.memory.id), cost));
     }
 
     if ask.record.unwrap_or(true) {
@@ -813,33 +870,42 @@ impl Store {
     Ok(released)
   }
 
-  /// One memory as a line of the block: its id, its type, since when it holds, its words, and what it
-  /// replaced lately; a marked one carries its mark and no words.
-  async fn line(&self, conn: &mut PgConnection, memory: &Memory, marked: bool, at: i64) -> Held<String> {
-    let until = memory.valid_to.map(|to| format!(" until {}", day(to))).unwrap_or_default();
-    let head = format!("- [#{} {} since {}{until}]", memory.id, memory.kind, day(memory.valid_from));
-    if marked {
-      return Ok(format!("{head} (handed to this session already)"));
+  /// What each of these rows replaced lately: of the rows it superseded or retracted within the rules' window,
+  /// the latest.
+  async fn previous_values(
+    &self,
+    conn: &mut PgConnection,
+    ids: &[i64],
+    at: i64,
+  ) -> Held<BTreeMap<i64, Previous>> {
+    if ids.is_empty() {
+      return Ok(BTreeMap::new());
     }
-    let heard = if memory.kind == "rumor" { "heard: " } else { "" };
-    let mut line = format!("{head} {heard}{}", memory.text.trim());
     let window = at - self.rules.previous_value_days * 86_400_000;
-    let previous: Option<(String, i64, String)> = sqlx::query_as(
-      "SELECT text, valid_to, status FROM memories WHERE superseded_by = $1 AND valid_to >= $2 \
-       AND status IN ('superseded', 'retracted') ORDER BY id DESC LIMIT 1",
+    let found: Vec<(i64, String, i64, String)> = sqlx::query_as(
+      "SELECT DISTINCT ON (superseded_by) superseded_by, text, valid_to, status FROM memories \
+       WHERE superseded_by = ANY($1) AND valid_to >= $2 AND status IN ('superseded', 'retracted') \
+       ORDER BY superseded_by, id DESC",
     )
-    .bind(memory.id)
+    .bind(ids)
     .bind(window)
-    .fetch_optional(&mut *conn)
+    .fetch_all(&mut *conn)
     .await?;
-    match previous {
-      Some((text, _, status)) if status == MemoryStatus::Retracted.name() => {
-        line.push_str(&format!(" (before, retracted: {})", text.trim()));
-      }
-      Some((text, until, _)) => line.push_str(&format!(" (before, until {}: {})", day(until), text.trim())),
-      None => {}
-    }
-    Ok(line)
+    Ok(
+      found
+        .into_iter()
+        .map(|(by, text, until, status)| {
+          (
+            by,
+            Previous {
+              text,
+              until,
+              status,
+            },
+          )
+        })
+        .collect(),
+    )
   }
 
   /// A session folded or handed off: its marks cleared, so what it knew may attach to the next.
@@ -897,6 +963,35 @@ impl Store {
     };
     Ok(pieces.iter().map(|piece| piece.trim_end()).collect::<Vec<_>>().join("\n\n"))
   }
+}
+
+/// A value a row replaced.
+struct Previous {
+  text: String,
+  until: i64,
+  status: String,
+}
+
+/// One memory as a line of the block: its id, its type, since when it holds, its words, and what it replaced
+/// lately; a marked one carries its mark and no words.
+fn line(memory: &Memory, marked: bool, previous: Option<&Previous>) -> String {
+  let until = memory.valid_to.map(|to| format!(" until {}", day(to))).unwrap_or_default();
+  let head = format!("- [#{} {} since {}{until}]", memory.id, memory.kind, day(memory.valid_from));
+  if marked {
+    return format!("{head} (handed to this session already)");
+  }
+  let heard = if memory.kind == "rumor" { "heard: " } else { "" };
+  let mut line = format!("{head} {heard}{}", memory.text.trim());
+  match previous {
+    Some(previous) if previous.status == MemoryStatus::Retracted.name() => {
+      line.push_str(&format!(" (before, retracted: {})", previous.text.trim()));
+    }
+    Some(previous) => {
+      line.push_str(&format!(" (before, until {}: {})", day(previous.until), previous.text.trim()));
+    }
+    None => {}
+  }
+  line
 }
 
 /// A row as the answer names it.

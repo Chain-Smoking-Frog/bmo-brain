@@ -437,6 +437,9 @@ The brain answers a block and a list of what it chose.
   stem holding a letter beyond ASCII and four for an ASCII one, and all of the shorter stem but at most its last
   two characters, the ending or particle its form adds. The search by cues then runs again with those stems as
   cues besides. A similar ask is widened the same way.
+- **The brain is read once a recall.** Its live rows and their links are read whole and the candidates, the
+  fans and the walk reckoned in memory; a row's stems and recall condition, which only a new row changes, are
+  kept in the process by the row's id. Only the rows taken are read from the database.
 - **A walk reaches across shared subjects.** A row about two subjects links them, so the subject links are the
   brain's graph and no other edge is kept: two memories are as strongly connected as the rare subjects and
   concepts they share. Recall ranks the rows by personalized PageRank over that graph of live memories of the

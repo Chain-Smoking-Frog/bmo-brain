@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 8] = [
+const MIGRATED: [(i64, &str); 9] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -20,6 +20,7 @@ const MIGRATED: [(i64, &str); 8] = [
   (6, "condition words"),
   (7, "fixed"),
   (8, "superseded by index"),
+  (9, "unindexed words"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -42,7 +43,7 @@ const BEFORE: &[(i64, &str)] = &[
 ];
 
 // What the migrations after the closing labels add to the laid schema: the holder's key on a memory row, its
-// fixed flag, the indexes that read one holder's rows and the rows one row replaced, the table keeping each holder's reach, and the table of a
+// fixed flag, the indexes that read one holder's rows, the rows one row replaced and the rows with no words yet, the table keeping each holder's reach, and the table of a
 // subject's further keys (the migrations state them). A database laid from the baseline alone, or installed
 // before it and left as it stands, is compared with those additions standing, because the migrations after them
 // are what every path ends with.
@@ -85,6 +86,11 @@ fn with_additions(laid: &str) -> String {
       "CREATE INDEX memories_by_type",
       "CREATE INDEX memories_by_superseded ON public.memories USING btree (superseded_by) \
        WHERE (superseded_by IS NOT NULL), CREATE INDEX memories_by_type",
+    )
+    .replace(
+      "CREATE INDEX memory_subjects_by_subject",
+      "CREATE INDEX memories_unindexed ON public.memories USING btree (brain_id) WHERE (words IS NULL), \
+       CREATE INDEX memory_subjects_by_subject",
     )
 }
 

@@ -14,6 +14,7 @@ pub mod learning;
 pub mod misses;
 pub mod orgs;
 pub mod people;
+pub(crate) mod reading;
 pub mod recall;
 pub mod rerank;
 pub mod rooms;
@@ -86,6 +87,7 @@ pub struct Store {
   pub rules: Rules,
   pub vectors: std::sync::Arc<vectors::Vectors>,
   pub reranker: std::sync::Arc<rerank::Reranker>,
+  reading: std::sync::Arc<reading::Kept>,
   moved: watch::Sender<u64>,
 }
 
@@ -104,6 +106,7 @@ impl Store {
       rules: Rules::default(),
       vectors: std::sync::Arc::new(vectors::Vectors::new(None)),
       reranker: std::sync::Arc::new(rerank::Reranker::new(None)),
+      reading: std::sync::Arc::default(),
       moved: watch::Sender::new(0),
     }
   }

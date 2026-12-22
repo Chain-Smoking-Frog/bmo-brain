@@ -215,11 +215,12 @@ pub fn row_stems(text: &str, condition: Option<&str>) -> BTreeSet<String> {
 
 /// The Jaccard overlap of two stem sets: what they share over what either holds; nothing where both are empty.
 pub fn overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> f64 {
-  let union = a.union(b).count();
+  let shared = a.intersection(b).count();
+  let union = a.len() + b.len() - shared;
   if union == 0 {
     return 0.0;
   }
-  a.intersection(b).count() as f64 / union as f64
+  shared as f64 / union as f64
 }
 
 /// The stems of every row of a brain not indexed yet, kept on the rows: the live ones a recall reaches, and the

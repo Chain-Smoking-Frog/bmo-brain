@@ -72,6 +72,8 @@ futures-util.workspace = true
 rusqlite.workspace = true
 # The MCP server.
 rmcp.workspace = true
+# The one pattern of a turn's words a recall looks for in the recall conditions.
+regex.workspace = true
 # The model gateway's answers, asked under the brain's key.
 reqwest.workspace = true
 # The Snowball stems recall reads a turn's words and a memory's words by.
