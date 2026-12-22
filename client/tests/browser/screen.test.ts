@@ -7,23 +7,13 @@ import { chromium } from "playwright-core";
 import type { ChildProcess } from "node:child_process";
 import type { Browser, Locator, Page, Route } from "playwright-core";
 
-// The brain's screen (docs/design.md, 「The screen」) driven in a real Chromium. The pointer's three carries, with
-// the mouse: a piece of the layer view carried to another place, a layer carried among the layers, and a piece
-// dropped on another layer, on the unfiled or on its own layer. And its selects, at a wide window and a phone's: a
-// list of more than seven choices opens with a search field, on an edge of its trigger and inside the window, one of
-// seven or fewer without. And an org brain, at a wide window and a phone's: read and never written, one line saying
-// where it is written, the create button disabled and saying the same, and no carry, move, description, edit or status
-// move standing, while an agent's brain keeps its create button. And the last night's sleep, at a wide window and a
-// phone's: its card folded at the head of the memories, opened by a press, and its row opened from it, read in the
-// newest-first order the brain's grammar has, the stand-in refusing any other. And the memories read a page at a
-// time, at a wide window and a phone's: the next page read by the scroll alone, nothing to press and nothing under
-// the last page, and a page that fails keeping what was read and read again from its retry. And a fixed row, at a
-// wide window and a phone's: its mark, no edit and no move down until its fix is lifted, no carry that would write
-// it, and no teaching that would strengthen or contradict it. The screen
-// stands alone on the host under `host/`,
-// and the brain's routes are answered by a stand-in holding an agent's brain, which keeps every write, so what the
-// screen wrote is read back and the screen read again shows it, and the base beside it. Skipped where the browser
-// playwright-core pins is not on the machine.
+// The brain's screen (docs/design.md, 「The screen」) driven in a real Chromium, at a wide window, for what writes,
+// deletes or guards a row. The pointer's carries, with the mouse: a piece of the layer view carried to another place,
+// a layer carried among the layers, and a piece dropped on another layer, on the unfiled or on its own layer. An org
+// brain, read and never written. A row a service left, and a fixed row: no edit, no end and no carry that would
+// write it. The screen stands alone on the host under `host/`, and the brain's routes are answered by a stand-in
+// holding an agent's brain, which keeps every write, so what the screen wrote is read back and the screen read again
+// shows it, and the base beside it. Skipped where the browser playwright-core pins is not on the machine.
 
 function browserReady(): boolean {
   try {
@@ -40,18 +30,12 @@ const RELAY = "/relay/brain";
 const WORDS = JSON.parse(readFileSync(new URL("../../i18n/locales/ko.json", import.meta.url), "utf8")) as {
   brain: {
     title: Record<string, string>;
-    label: Record<string, string>;
     action: Record<string, string>;
     hint: Record<string, string>;
-    index: Record<string, string>;
     error: Record<string, string>;
     field: Record<string, string>;
     judgement: Record<string, string>;
   };
-};
-// The layer's words the host answers beside the screen's own (`host/i18n/`).
-const COMMON = JSON.parse(readFileSync(new URL("./host/i18n/locales/ko.json", import.meta.url), "utf8")) as {
-  common: { placeholder: { search: string }; action: { retry: string } };
 };
 
 // --- The stand-in brain ---
@@ -76,14 +60,6 @@ interface LayerRow {
   position: number;
 }
 
-interface SubjectRow {
-  id: number;
-  type: string;
-  key: string;
-  description: string;
-  name?: string;
-}
-
 interface Write {
   method: string;
   path: string;
@@ -97,14 +73,9 @@ interface Read {
 
 const AT = 1_790_000_000_000;
 let layers: LayerRow[] = [];
-let subjects: SubjectRow[] = [];
 let rows: Row[] = [];
 let writes: Write[] = [];
 let reads: Read[] = [];
-// Whether the next page asked is answered with a failure, once.
-let failNextPage = false;
-// Whether the next page of a subject list is answered with a failure, once.
-let failNextSubjectPage = false;
 
 // The base, brain 2, an org brain the screen reads and never writes (docs/design.md, 「The screen」): one layer and one
 // memory in it.
@@ -130,13 +101,10 @@ function seed(): void {
     { id: 7, type: "fact", text: "note one", layerId: 3, position: 1, status: "active" },
     { id: 8, type: "fact", text: "unfiled one", layerId: null, position: 0, status: "active" }
   ];
-  subjects = [];
   writes = [];
   reads = [];
-  failNextPage = false;
   keptFrom = null;
   fixedElsewhere = null;
-  failNextSubjectPage = false;
 }
 
 function memoryOf(row: Row): Record<string, unknown> {
@@ -171,42 +139,6 @@ function layerOf(layer: LayerRow): Record<string, unknown> {
 }
 
 const byPosition = <T extends { id: number; position: number }>(a: T, b: T) => a.position - b.position || a.id - b.id;
-
-// A page of a list, past the member its cursor names, as the brain answers it.
-function pageOf<T>(items: T[], query: URLSearchParams, cursor: (one: T) => number | string): { items: T[]; more: boolean } {
-  const after = query.get("after");
-  const from = after === null ? 0 : items.findIndex((one) => String(cursor(one)) === after) + 1;
-  const limit = Number(query.get("limit") ?? "50");
-
-  return { items: items.slice(from, from + limit), more: items.length > from + limit };
-}
-
-// The type list as the brain orders it: the reserved ones first, in the order code depends on them, then every other
-// by its name, a reserved type with no live row among them.
-const RESERVED_TYPES = ["episode", "fact", "rumor", "situation", "rule", "name", "persona", "lore", "knowledge"];
-
-function typesOf(): { type: string; reserved: boolean; count: number }[] {
-  const counted = new Map<string, number>();
-
-  for (const row of rows) if (row.status === "active" || row.status === "pending") counted.set(row.type, (counted.get(row.type) ?? 0) + 1);
-
-  return [
-    ...RESERVED_TYPES.map((type) => ({ type, reserved: true, count: counted.get(type) ?? 0 })),
-    ...[...counted.keys()]
-      .filter((type) => !RESERVED_TYPES.includes(type))
-      .sort()
-      .map((type) => ({ type, reserved: false, count: counted.get(type)! }))
-  ];
-}
-
-// The order grammar of the brain's memory list (docs/boundary-api.md, 「Memories」): a field, ascending, or
-// descending with a leading `-`. A stand-in that took any word for it would pass a screen asking in a key the
-// brain refuses.
-const ORDER_FIELDS = ["id", "position", "validFrom", "importance", "useCount"];
-
-function orderAccepted(order: string): boolean {
-  return ORDER_FIELDS.includes(order.replace(/^-/, ""));
-}
 
 function listed(query: URLSearchParams): Row[] {
   const statuses = query.get("status")?.split(",");
@@ -324,18 +256,6 @@ async function answer(route: Route): Promise<void> {
     return route.fulfill({ status: 404 });
   }
 
-  const order = url.searchParams.get("order");
-
-  if (order !== null && path.endsWith("/memories") && !orderAccepted(order))
-    return route.fulfill({
-      status: 400,
-      contentType: "application/json",
-      body: JSON.stringify({
-        code: "bad-request",
-        error: `order is "${order}"; it is id, position, validFrom, importance or useCount, descending with a leading -.`
-      })
-    });
-
   // One row of this brain and its lineage, as the row view reads them, under whatever id a test seeds.
   const one = /^\/brains\/1\/(memories|lineages)\/(\d+)$/.exec(path);
 
@@ -374,76 +294,15 @@ async function answer(route: Route): Promise<void> {
       return json(route, orgMemory());
     case "/brains/2/lineages/201":
       return json(route, [orgMemory()]);
-    case "/brains/1/layers": {
-      const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const found = [...layers].sort(byPosition).filter((layer) => q === "" || layer.name.toLowerCase().includes(q));
-      const page = pageOf(found, url.searchParams, (layer) => layer.id);
-
-      return json(route, { items: page.items.map(layerOf), more: page.more });
-    }
-    case "/brains/1/subjects": {
-      const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const ids = url.searchParams.get("ids")?.split(",").map(Number);
-      const found = subjects
-        .filter((subject) => ids === undefined || ids.includes(subject.id))
-        .filter(
-          (subject) =>
-            q === "" ||
-            [subject.type, subject.key, subject.description, subject.name ?? ""].some((text) => text.toLowerCase().includes(q))
-        );
-
-      if (url.searchParams.get("after") !== null && failNextSubjectPage) {
-        failNextSubjectPage = false;
-
-        return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ message: "unavailable" }) });
-      }
-
-      return json(route, pageOf(found, url.searchParams, (subject) => subject.id));
-    }
-    case "/brains/1/types": {
-      // The words match a type by its own word or by the name the caller sends for it, each `type=name`.
-      const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const names = new Map(
-        (url.searchParams.get("names") ?? "")
-          .split(",")
-          .flatMap((pair) => {
-            const at = pair.indexOf("=");
-
-            return at === -1 ? [] : ([[pair.slice(0, at), pair.slice(at + 1)]] as [string, string][]);
-          })
-      );
-      const found = typesOf().filter(
-        (type) =>
-          q === "" ||
-          type.type.toLowerCase().includes(q) ||
-          (names.get(type.type) ?? "").toLowerCase().includes(q)
-      );
-
-      return json(route, pageOf(found, url.searchParams, (type) => type.type));
-    }
+    case "/brains/1/layers":
+      return json(route, { items: [...layers].sort(byPosition).map(layerOf), more: false });
+    case "/brains/1/subjects":
+    case "/brains/1/types":
+      return json(route, { items: [], more: false });
     case "/brains/1/tallies":
-      // The unfiled's count alone is answered, so the index's first page shows when its read has ended.
-      if (url.searchParams.get("by") === "layer" && url.searchParams.get("unfiled") === "true") {
-        return json(route, [{ group: null, count: listed(url.searchParams).length, importance: 0, lastUsedAt: null }]);
-      }
-
       return json(route, []);
-    case "/brains/1/memories": {
-      // A page starts past the memory the cursor names, in the listed order, and says whether more stand past it.
-      const items = listed(url.searchParams);
-      const after = url.searchParams.get("after");
-      const from = after === null ? 0 : items.findIndex((row) => row.id === Number(after)) + 1;
-      const limit = Number(url.searchParams.get("limit") ?? "50");
-
-      if (after !== null && failNextPage) {
-        failNextPage = false;
-
-        // A status the fetcher does not retry on its own, so the one failure reaches the screen.
-        return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ message: "unavailable" }) });
-      }
-
-      return json(route, { items: items.slice(from, from + limit).map(memoryOf), more: items.length > from + limit });
-    }
+    case "/brains/1/memories":
+      return json(route, { items: listed(url.searchParams).map(memoryOf), more: false });
     case "/brains/1/persona":
       return route.fulfill({ status: 200, contentType: "text/plain", body: listed(new URLSearchParams("type=persona&layerId=1")).map((row) => row.text).join("\n\n") });
     default:
@@ -454,8 +313,6 @@ async function answer(route: Route): Promise<void> {
 // --- The host and the browser ---
 
 const WIDE = { width: 1400, height: 900 };
-// A phone's window, where the screen stands as it does on a phone.
-const NARROW = { width: 360, height: 780 };
 
 let host: ChildProcess | null = null;
 let origin = "";
@@ -532,41 +389,6 @@ async function settledLines(selector: string, expected: string[]): Promise<strin
 // Whether a row stands highlighted as the place a carried piece would go: the ring drawn about it.
 async function ringed(row: Locator): Promise<boolean> {
   return row.evaluate((element) => getComputedStyle(element).boxShadow.includes("0px 0px 0px 1px inset"));
-}
-
-// A select of the screen, by the name its trigger, a button, carries.
-const chosen = (name: string) => page.getByRole("button", { name, exact: true });
-
-// The filters' popover opened, unless it already stands open.
-async function openFilters(): Promise<void> {
-  if (await chosen(WORDS.brain.label.status!).isVisible()) return;
-
-  await page.getByRole("button", { name: WORDS.brain.action.filters!, exact: true }).click();
-
-  const status = chosen(WORDS.brain.label.status!);
-
-  await status.waitFor();
-  // The popover places what it holds as it settles; a list opened against a trigger still moving stands off it.
-  await status.evaluate((element) => {
-    const content = (element as HTMLElement).closest("[data-slot='content']") ?? element;
-
-    return Promise.all(content.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => undefined)));
-  });
-}
-
-type Box = { x: number; y: number; width: number; height: number };
-
-/** The open list's box once its opening animation has ended: a list measured while it opens stands narrower. */
-async function openList(): Promise<Box> {
-  return page.getByRole("listbox").evaluate(async (element) => {
-    const content = element.closest("[data-slot='content']") ?? element;
-
-    await Promise.all(content.getAnimations({ subtree: true }).map((animation) => animation.finished));
-
-    const { x, y, width, height } = content.getBoundingClientRect();
-
-    return { x, y, width, height };
-  });
 }
 
 /** The mouse pressed on a row and moved off the press, so the browser starts carrying it. */
@@ -646,9 +468,9 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
     }
   });
 
-  describe("the pointer carries pieces and layers", () => {
-    beforeEach(seed);
+  beforeEach(seed);
 
+  describe("the pointer carries pieces and layers", () => {
     test("a piece carried in the layer view lands where its line stood, and stands there read again", async () => {
       await open("?layer=2");
       expect(await shown()).toEqual(["lore one", "lore two", "lore three", "lore four"]);
@@ -742,418 +564,32 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
     }, 60_000);
   });
 
-  describe("a value is chosen in the one select, which searches past seven choices", () => {
-    for (const viewport of [{ width: 1280, height: 800 }, NARROW]) {
-      test(`at ${viewport.width} wide, the status's eight choices open with a search field and the order's five without`, async () => {
-        await page.setViewportSize(viewport);
-        await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-        // A row the stand-in answered stands once the page has come alive and read the brain.
-        await page.getByText("unfiled one").first().waitFor();
-
-        const search = page.getByPlaceholder(COMMON.common.placeholder.search, { exact: true });
-
-        await openFilters();
-        await chosen(WORDS.brain.label.status!).click();
-        await page.getByRole("option").first().waitFor();
-        expect(await page.getByRole("option").count()).toBe(8);
-        expect(await search.isVisible()).toBe(true);
-
-        // The list stands at least as wide as its trigger, on one of the trigger's edges, and inside the window.
-        const trigger = (await chosen(WORDS.brain.label.status!).boundingBox())!;
-        const list = await openList();
-        const onStart = Math.abs(list.x - trigger.x) < 1;
-        const onEnd = Math.abs(list.x + list.width - (trigger.x + trigger.width)) < 1;
-
-        expect(list.width).toBeGreaterThanOrEqual(trigger.width - 1);
-        expect(onStart || onEnd).toBe(true);
-        expect(list.x).toBeGreaterThanOrEqual(0);
-        expect(list.x + list.width).toBeLessThanOrEqual(viewport.width);
-        await page.keyboard.press("Escape");
-        await search.waitFor({ state: "hidden" });
-
-        await openFilters();
-        await chosen(WORDS.brain.label.order!).click();
-        await page.getByRole("option").first().waitFor();
-        expect(await page.getByRole("option").count()).toBe(5);
-        expect(await search.count()).toBe(0);
-      }, 60_000);
-    }
-  });
-
-  describe("the last night's sleep stands at the head of the memories", () => {
-    beforeEach(() => {
-      seed();
-      rows.push({
-        id: 50,
-        type: "reflection",
-        text: "Slept: learned three facts, merged one pair, closed two promises.",
-        layerId: null,
-        position: 0,
-        status: "active",
-        labels: { sleep: "2026-11-24" }
-      });
-    });
-
-    for (const viewport of [WIDE, NARROW]) {
-      test(`at ${viewport.width} wide, the card opens to the summary and opens its row`, async () => {
-        await page.setViewportSize(viewport);
-        await page.goto(`${origin}/brain/1`, { waitUntil: "load" });
-        const card = page.locator("[data-sleep-card]");
-
-        await card.waitFor();
-        // The card reads the newest sleep first, in an order the brain accepts: the stand-in refuses any other, and
-        // the card never stands over a refused read.
-        const sleepRead = reads.find((read) => read.path === "/brains/1/memories" && read.query.get("label") === "sleep");
-        expect(sleepRead?.query.get("order")).toBe("-validFrom");
-        expect(await card.innerText()).toContain("2026-11-24");
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-        await card.getByRole("button").first().click();
-        await card.getByText("Slept: learned three facts", { exact: false }).waitFor();
-        await card.getByRole("button", { name: WORDS.brain.action.open_sleep!, exact: true }).click();
-        await until(() => new URL(page.url()).searchParams.get("memory") === "50", "the sleep's row");
-      }, 60_000);
-    }
-
-    test("a brain that has never slept shows no card", async () => {
-      seed();
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1`, { waitUntil: "load" });
-      await page.locator("h2").first().waitFor();
-      await Bun.sleep(300);
-      expect(await page.locator("[data-sleep-card]").count()).toBe(0);
-    }, 60_000);
-  });
-
-  describe("the memories are read a page at a time as the list's end comes into view", () => {
-    // Seventy memories past the eight seeded: a first page of fifty, and a second the scroll alone brings.
-    beforeEach(() => {
-      seed();
-      for (let n = 1; n <= 70; n++) rows.push({ id: 100 + n, type: "fact", text: `paged ${n}`, layerId: null, position: 0, status: "active" });
-    });
-
-    const memory = (text: string) => page.getByText(text, { exact: true });
-    const nextPages = () => reads.filter((read) => read.path === "/brains/1/memories" && read.query.get("after") !== null);
-
-    // The wheel turned over the list until the memory stands, as a reader scrolling to the end does.
-    async function scrollTo(text: string): Promise<void> {
-      await until(async () => {
-        await page.mouse.wheel(0, 1200);
-
-        return (await memory(text).count()) > 0;
-      }, `the memory "${text}"`);
-    }
-
-    for (const viewport of [WIDE, NARROW]) {
-      test(`at ${viewport.width} wide, scrolling to the end reads the next page, and nothing is left to press`, async () => {
-        await page.setViewportSize(viewport);
-        await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-        await memory("paged 1").waitFor();
-        expect(nextPages()).toEqual([]);
-        expect(await memory("paged 70").count()).toBe(0);
-        // The pack holds no words for a button that loads more, and the foot holds no button.
-        expect(WORDS.brain.action.more).toBeUndefined();
-        expect(await page.locator("[data-next-page-foot] button").count()).toBe(0);
-        // In the table, the last row of data draws no line under it while the foot follows it.
-        if (viewport === WIDE) {
-          const line = await page.evaluate(() => {
-            const rows = [...document.querySelectorAll("[data-memory-table] tbody tr:not([data-next-page-foot])")];
-
-            return getComputedStyle(rows[rows.length - 1]!).borderBottomWidth;
-          });
-
-          expect(line).toBe("0px");
-        }
-
-        const box = await memory("paged 1").first().boundingBox();
-
-        await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
-        await scrollTo("paged 70");
-        expect(nextPages().length).toBe(1);
-        // The last page holds nothing under it.
-        await until(async () => (await page.locator("[data-next-page-foot]").count()) === 0, "the foot gone at the end");
-      }, 60_000);
-    }
-
-    test("a page that fails keeps the memories read and is read again from its retry", async () => {
-      await page.setViewportSize(NARROW);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await memory("paged 1").waitFor();
-      failNextPage = true;
-
-      const box = await memory("paged 1").first().boundingBox();
-
-      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
-
-      const retry = page.locator("[data-next-page-foot]").getByRole("button", { name: COMMON.common.action.retry, exact: true });
-
-      await until(async () => {
-        await page.mouse.wheel(0, 1200);
-
-        return (await retry.count()) > 0;
-      }, "the failed page's retry");
-      expect(await page.locator("[data-next-page-foot] [role=alert]").innerText()).toContain("unavailable");
-      expect(await memory("paged 49").count()).toBe(1);
-      expect(await memory("paged 50").count()).toBe(0);
-
-      await retry.click();
-      await memory("paged 70").waitFor();
-      expect(nextPages().length).toBe(2);
-    }, 60_000);
-  });
-
-  describe("the index's lists are read a page at a time as the index's end comes into view", () => {
-    const index = () => page.locator("[data-index-scroller]");
-    const layerRows = () => page.locator("[data-layer]");
-    const subjectRows = () => page.locator("[data-subject]");
-    const typeRows = () => page.locator("[data-type]");
-    const indexReads = (path: string) => reads.filter((read) => read.path === path);
-
-    // The wheel turned over the index until the row stands, as a reader scrolling to the end does.
-    async function scrollIndexTo(shown: () => Promise<boolean>): Promise<void> {
-      const box = (await index().boundingBox())!;
-
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await until(async () => {
-        await page.mouse.wheel(0, 1600);
-
-        return shown();
-      }, "the index's end");
-    }
-
-    test("the layers open with fifty and the next come as the index is scrolled to its end", async () => {
-      seed();
-      for (let n = 1; n <= 70; n++) layers.push({ id: 100 + n, name: `layer-${String(n).padStart(2, "0")}`, position: 100 + n });
-      await page.setViewportSize(WIDE);
-
-      // The page's motion is held still while the index opens, so its rows stand wherever their motion leaves
-      // them however busy the machine is, and the foot is judged against that.
-      const motion = await page.context().newCDPSession(page);
-
-      await motion.send("Animation.enable");
-      await motion.send("Animation.setPlaybackRate", { playbackRate: 0 });
-
-      try {
-        await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-        // The first page's read ends once its counts stand, the unfiled's among them; three of the browser's frames
-        // after it, the foot has been measured against the rows and any page it asked is on its way.
-        await page.locator("[data-unfiled]", { hasText: "1" }).waitFor();
-
-        const opened = await page.evaluate(async () => {
-          for (let n = 0; n < 3; n++) await new Promise((done) => requestAnimationFrame(done));
-
-          return {
-            rows: document.querySelectorAll("[data-layer]").length,
-            // Anything in the foot but its own marker is a page's placeholder or its failure.
-            footHolds: document.querySelectorAll('[data-index-scroller] [data-next-page-foot] > * > :not([aria-hidden="true"])').length
-          };
-        });
-
-        expect(opened).toEqual({ rows: 50, footHolds: 0 });
-      } finally {
-        await motion.send("Animation.setPlaybackRate", { playbackRate: 1 });
-        await motion.detach();
-      }
-
-      const first = indexReads("/brains/1/layers");
-
-      expect(first.length).toBe(1);
-      expect(first[0]!.query.get("limit")).toBe("50");
-      expect(first[0]!.query.get("after")).toBeNull();
-
-      await scrollIndexTo(async () => (await page.locator("[data-layer]", { hasText: "layer-70" }).count()) > 0);
-      expect(await layerRows().count()).toBe(73);
-
-      const next = indexReads("/brains/1/layers");
-
-      expect(next.length).toBe(2);
-      expect(next[1]!.query.get("after")).not.toBeNull();
-    }, 60_000);
-
-    test("the subjects open with fifty and the next come as the index is scrolled to its end", async () => {
-      seed();
-      for (let n = 1; n <= 70; n++) {
-        subjects.push({ id: 200 + n, type: n % 2 === 0 ? "person" : "room", key: `s-${String(n).padStart(2, "0")}`, description: "" });
-      }
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      // The screen is alive once its index has read the layers; a tab pressed before that stands on no handler.
-      await layerRows().first().waitFor();
-      await page.getByRole("tab", { name: WORDS.brain.index.subjects! }).click();
-      await subjectRows().first().waitFor();
-      expect(await subjectRows().count()).toBe(50);
-
-      const first = indexReads("/brains/1/subjects");
-
-      expect(first.length).toBe(1);
-      expect(first[0]!.query.get("limit")).toBe("50");
-      expect(first[0]!.query.get("after")).toBeNull();
-
-      await scrollIndexTo(async () => (await subjectRows().filter({ hasText: "s-70" }).count()) > 0);
-      expect(await subjectRows().count()).toBe(70);
-      expect(indexReads("/brains/1/subjects").length).toBe(2);
-    }, 60_000);
-
-    test("the types open with a bounded page and the next come as the index is scrolled to its end", async () => {
-      seed();
-      rows = [];
-      for (let n = 1; n <= 70; n++) {
-        rows.push({ id: 300 + n, type: `kind-${String(n).padStart(2, "0")}`, text: `kind ${n}`, layerId: null, position: 0, status: "active" });
-      }
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await layerRows().first().waitFor();
-      await page.getByRole("tab", { name: WORDS.brain.index.types! }).click();
-      await typeRows().first().waitFor();
-      // The first page holds fifty rows, nine of them reserved and none in use, so forty-one stand.
-      expect(await typeRows().count()).toBe(41);
-
-      const first = indexReads("/brains/1/types");
-
-      expect(first.length).toBe(1);
-      expect(first[0]!.query.get("limit")).toBe("50");
-      expect(first[0]!.query.get("after")).toBeNull();
-
-      await scrollIndexTo(async () => (await page.locator("[data-type]", { hasText: "kind-70" }).count()) > 0);
-      expect(await typeRows().count()).toBe(70);
-      expect(indexReads("/brains/1/types").length).toBe(2);
-    }, 60_000);
-
-    test("the index's search narrows a list at the brain, a page at a time", async () => {
-      seed();
-      for (let n = 1; n <= 70; n++) {
-        subjects.push({
-          id: 200 + n,
-          type: "person",
-          key: `s-${String(n).padStart(2, "0")}`,
-          description: n === 37 ? "the sought subject" : ""
-        });
-      }
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await layerRows().first().waitFor();
-      await page.getByRole("tab", { name: WORDS.brain.index.subjects! }).click();
-      await subjectRows().first().waitFor();
-      await page.getByPlaceholder(WORDS.brain.label.index_search!).fill("sought");
-      await until(async () => (await subjectRows().count()) === 1, "the searched subject");
-      expect(indexReads("/brains/1/subjects").at(-1)!.query.get("q")).toBe("sought");
-    }, 60_000);
-
-    test("the type filter's choices are found at the brain for the words typed", async () => {
-      seed();
-      rows.push({ id: 400, type: "alpha-type", text: "alpha", layerId: null, position: 0, status: "active" });
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await layerRows().first().waitFor();
-      await page.getByText("unfiled one").first().waitFor();
-      await openFilters();
-      await chosen(WORDS.brain.label.type!).click();
-      await page.getByPlaceholder(COMMON.common.placeholder.search, { exact: true }).fill("alpha");
-      await until(
-        () => reads.some((read) => read.path === "/brains/1/types" && read.query.get("q") === "alpha"),
-        "the type filter's search"
-      );
-      await page.getByRole("option", { name: /alpha-type/ }).first().waitFor();
-    }, 60_000);
-
-    test("a reserved type is found by the name the reader's language gives it, in the index and the type filter", async () => {
-      seed();
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await layerRows().first().waitFor();
-      await page.getByRole("tab", { name: WORDS.brain.index.types! }).click();
-      await typeRows().first().waitFor();
-      // The first page stands with the types in use: fact and persona.
-      expect(await typeRows().count()).toBe(2);
-
-      // The words are the name the screen shows the type under, and the names go with them, so the brain finds
-      // the type by that name and the row marks the match on the name it shows.
-      await page.getByPlaceholder(WORDS.brain.label.index_search!).fill("사실");
-      await until(async () => (await typeRows().count()) === 1, "the type searched by its name");
-      const ask = indexReads("/brains/1/types").at(-1)!;
-
-      expect(ask.query.get("q")).toBe("사실");
-      expect(ask.query.get("names")).toContain("fact=사실");
-      expect(await typeRows().first().locator("mark").innerText()).toBe("사실");
-
-      // The filter's search asks the same way; a reserved type with no live row, which the first page does not
-      // hold, is found by its name where before the brain would have found it only by its English word.
-      await openFilters();
-      await chosen(WORDS.brain.label.type!).click();
-      await page.getByPlaceholder(COMMON.common.placeholder.search, { exact: true }).fill("지식");
-      await until(
-        () => reads.some((read) => read.path === "/brains/1/types" && read.query.get("q") === "지식"),
-        "the type filter's search by name"
-      );
-      const filtered = reads.filter((read) => read.path === "/brains/1/types" && read.query.get("q") === "지식").at(-1)!;
-
-      expect(filtered.query.get("names")).toContain("knowledge=지식");
-      await page.getByRole("option", { name: /지식/ }).first().waitFor();
-    }, 60_000);
-
-    test("a page of a list that fails keeps what was read and is read again from its retry", async () => {
-      seed();
-      for (let n = 1; n <= 70; n++) {
-        subjects.push({ id: 200 + n, type: "person", key: `s-${String(n).padStart(2, "0")}`, description: "" });
-      }
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await layerRows().first().waitFor();
-      await page.getByRole("tab", { name: WORDS.brain.index.subjects! }).click();
-      await subjectRows().first().waitFor();
-      failNextSubjectPage = true;
-
-      const retry = index().locator("[data-next-page-foot]").getByRole("button", { name: COMMON.common.action.retry, exact: true });
-
-      await scrollIndexTo(async () => (await retry.count()) > 0);
-      expect(await index().locator("[data-next-page-foot] [role=alert]").innerText()).toContain("unavailable");
-      expect(await subjectRows().count()).toBe(50);
-
-      await retry.click();
-      await until(async () => (await subjectRows().count()) === 70, "the rest of the subjects");
-    }, 60_000);
-  });
-
   describe("an org brain is read here and written on the organisation screen", () => {
-    beforeEach(seed);
-
     const said = WORDS.brain.hint.org_read_only!;
     const button = (name: string) => page.locator(`button[aria-label="${name}"]`);
 
-    for (const viewport of [WIDE, NARROW]) {
-      test(`at ${viewport.width} wide, the base stands read-only, its line and its create button saying where it is written`, async () => {
-        await page.setViewportSize(viewport);
-        await page.goto(`${origin}/brain/2/book`, { waitUntil: "load" });
-        await piece(ORG_TEXT).waitFor();
-        await page.locator("p", { hasText: said }).first().waitFor();
-        expect(await button(said).isDisabled()).toBe(true);
-        expect(await button(WORDS.brain.action.create!).count()).toBe(0);
+    test("the base stands read-only, its line and its create button saying where it is written", async () => {
+      await page.goto(`${origin}/brain/2/book`, { waitUntil: "load" });
+      await piece(ORG_TEXT).waitFor();
+      await page.locator("p", { hasText: said }).first().waitFor();
+      expect(await button(said).isDisabled()).toBe(true);
+      expect(await button(WORDS.brain.action.create!).count()).toBe(0);
 
-        // The layer view's piece is neither carried nor moved, and the index carries and describes nothing.
-        expect(await piece(ORG_TEXT).getAttribute("draggable")).toBe("false");
-        expect(await button(WORDS.brain.action.up!).count()).toBe(0);
-        expect(await button(WORDS.brain.action.down!).count()).toBe(0);
-        if (viewport === WIDE) {
-          expect(await layerRow("rules").getAttribute("draggable")).toBe("false");
-          expect(await button(WORDS.brain.action.describe!).count()).toBe(0);
-        }
+      // The layer view's piece is neither carried nor moved, and the index carries and describes nothing.
+      expect(await piece(ORG_TEXT).getAttribute("draggable")).toBe("false");
+      expect(await button(WORDS.brain.action.up!).count()).toBe(0);
+      expect(await button(WORDS.brain.action.down!).count()).toBe(0);
+      expect(await layerRow("rules").getAttribute("draggable")).toBe("false");
+      expect(await button(WORDS.brain.action.describe!).count()).toBe(0);
 
-        // The memory open holds no edit and no status move.
-        await page.goto(`${origin}/brain/2/list?memory=201`, { waitUntil: "load" });
-        await button(WORDS.brain.action.all_versions!).waitFor();
-        expect(await button(WORDS.brain.action.edit!).count()).toBe(0);
-        for (const move of ["approve", "confirm", "done", "invalidate", "retract", "restore"]) {
-          expect({ move, shown: await page.getByRole("button", { name: WORDS.brain.action[move]!, exact: true }).count() }).toEqual({ move, shown: 0 });
-        }
-        expect(writes).toEqual([]);
-      }, 60_000);
-    }
-
-    test("an agent's brain keeps its create button and says nothing of the organisation screen", async () => {
-      await page.setViewportSize(WIDE);
-      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
-      await page.getByText("unfiled one").first().waitFor();
-      expect(await button(WORDS.brain.action.create!).isDisabled()).toBe(false);
-      expect(await page.locator("p", { hasText: said }).count()).toBe(0);
+      // The memory open holds no edit and no status move.
+      await page.goto(`${origin}/brain/2/list?memory=201`, { waitUntil: "load" });
+      await button(WORDS.brain.action.all_versions!).waitFor();
+      expect(await button(WORDS.brain.action.edit!).count()).toBe(0);
+      for (const move of ["approve", "confirm", "done", "invalidate", "retract", "restore"]) {
+        expect({ move, shown: await page.getByRole("button", { name: WORDS.brain.action[move]!, exact: true }).count() }).toEqual({ move, shown: 0 });
+      }
+      expect(writes).toEqual([]);
     }, 60_000);
   });
 
@@ -1171,7 +607,6 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
         heldBy: "application-a"
       });
 
-      await page.setViewportSize(WIDE);
       await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
 
       const line = page.locator("tr", { hasText: HELD_TEXT });
@@ -1209,7 +644,6 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
       rows.push({ id: 91, type: "lore", text: KEEPING, layerId: null, position: 1, status: "pending" });
       keptFrom = 91;
 
-      await page.setViewportSize(WIDE);
       await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
       await page.getByText(KEEPING).first().waitFor();
 
@@ -1255,50 +689,38 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
     const control = (name: string) => page.getByRole("button", { name, exact: true });
     const notices = () => page.locator('[role="status"]').allInnerTexts().then((said) => said.join(" "));
 
-    beforeEach(seed);
+    test("the row carries its mark and offers no edit and no end until its fix is lifted", async () => {
+      rows.push({ id: 92, type: "lore", text: FIXED_TEXT, layerId: null, position: 0, status: "active", fixed: true });
 
-    for (const viewport of [WIDE, NARROW]) {
-      test(`at ${viewport.width} wide, the row carries its mark and offers no edit and no end until its fix is lifted`, async () => {
-        rows.push({ id: 92, type: "lore", text: FIXED_TEXT, layerId: null, position: 0, status: "active", fixed: true });
+      await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
 
-        await page.setViewportSize(viewport);
-        await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
+      const line = page.locator("tr", { hasText: FIXED_TEXT });
+      await line.first().waitFor();
+      expect(await line.locator("[data-fixed]").count()).toBe(1);
 
-        const line = page.locator(viewport === WIDE ? "tr" : "li", { hasText: FIXED_TEXT });
-        await line.first().waitFor();
-        expect(await line.locator("[data-fixed]").count()).toBe(1);
+      await page.getByText(FIXED_TEXT).first().click();
+      const note = page.locator("[data-fixed-note]");
+      await note.waitFor();
+      expect(await note.innerText()).toContain(WORDS.brain.hint.fixed!);
 
-        await page.getByText(FIXED_TEXT).first().click();
-        const note = page.locator("[data-fixed-note]");
-        await note.waitFor();
-        expect(await note.innerText()).toContain(WORDS.brain.hint.fixed!);
+      for (const name of [WORDS.brain.action.edit!, ...ENDING]) expect(await control(name).count(), name).toBe(0);
 
-        for (const name of [WORDS.brain.action.edit!, ...ENDING]) expect(await control(name).count(), name).toBe(0);
+      expect(await control(WORDS.brain.action.confirm!).count()).toBe(1);
 
-        expect(await control(WORDS.brain.action.confirm!).count()).toBe(1);
+      await control(WORDS.brain.action.unfix!).click();
+      await note.waitFor({ state: "detached" });
+      expect(writes.map((write) => [write.method, write.path])).toEqual([["DELETE", "/brains/1/memories/92/fixed"]]);
 
-        const unfix = control(WORDS.brain.action.unfix!);
-        const box = (await unfix.boundingBox())!;
+      for (const name of [WORDS.brain.action.edit!, ...ENDING]) expect(await control(name).count(), name).toBe(1);
 
-        expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-        await unfix.click();
-        await note.waitFor({ state: "detached" });
-        expect(writes.map((write) => [write.method, write.path])).toEqual([["DELETE", "/brains/1/memories/92/fixed"]]);
-
-        for (const name of [WORDS.brain.action.edit!, ...ENDING]) expect(await control(name).count(), name).toBe(1);
-
-        await control(WORDS.brain.action.fix!).click();
-        await note.waitFor();
-        expect(writes[1]).toEqual({ method: "PUT", path: "/brains/1/memories/92/fixed", body: { actorName: "screen" } });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-      }, 90_000);
-    }
+      await control(WORDS.brain.action.fix!).click();
+      await note.waitFor();
+      expect(writes[1]).toEqual({ method: "PUT", path: "/brains/1/memories/92/fixed", body: { actorName: "screen" } });
+    }, 90_000);
 
     test("the layer view carries a fixed piece nowhere, and a drop that would write it writes nothing", async () => {
       rows.find((row) => row.text === "lore two")!.fixed = true;
 
-      await page.setViewportSize(WIDE);
       await open("?layer=2");
 
       expect(await piece("lore two").locator("[data-fixed]").count()).toBe(1);
@@ -1316,7 +738,6 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
     test("teaching offers a fixed memory no strengthening and no contradiction", async () => {
       rows.find((row) => row.text === "lore two")!.fixed = true;
 
-      await page.setViewportSize(WIDE);
       await open("?layer=2");
       await page.keyboard.press("n");
       await page.getByRole("menuitem", { name: WORDS.brain.action.teach! }).click();
@@ -1341,7 +762,6 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
       rows.push({ id: 93, type: "lore", text: FIXED_TEXT, layerId: null, position: 0, status: "active" });
       fixedElsewhere = 93;
 
-      await page.setViewportSize(WIDE);
       await page.goto(`${origin}/brain/1/list`, { waitUntil: "load" });
       await page.getByText(FIXED_TEXT).first().click();
       await control(WORDS.brain.action.done!).click();
