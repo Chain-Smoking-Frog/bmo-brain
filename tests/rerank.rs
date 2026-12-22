@@ -4,10 +4,8 @@
 
 use crate::support;
 
-use std::time::Duration;
-
 use bmo_brain_client::{BrainClient, NewBrain, NewMemory, Recall, RecallAsk, Rules, SubjectKey};
-use support::{Reranking, Served, labels};
+use support::{Reranking, Served, labels, later, until};
 
 /// The rules with a recall's time far past what a busy machine takes, so the reranker is always asked.
 fn rules() -> Rules {
@@ -15,13 +13,6 @@ fn rules() -> Rules {
     recall_ms: 60_000,
     ..Rules::default()
   }
-}
-
-/// The clock moved on by these seconds, none of them waited.
-async fn later(seconds: u64) {
-  tokio::time::pause();
-  tokio::time::advance(Duration::from_secs(seconds)).await;
-  tokio::time::resume();
 }
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
@@ -220,30 +211,39 @@ async fn where_no_reranker_answers_the_threshold_alone_stands() {
 }
 
 #[tokio::test]
-async fn an_unanswering_reranker_is_waited_for_briefly_and_then_asked_by_one_recall_after_a_pause() {
+async fn an_unanswering_reranker_is_waited_for_its_time_and_then_asked_by_one_recall_after_a_pause() {
   let gateway = Reranking::new().await;
   gateway.hang();
   let mut config = gateway.config();
-  config.timeout_ms = 100;
+  config.timeout_ms = 5_000;
   let served = Served::reranking(config, rules()).await;
   let client = &served.client;
   let (brain, ids) = orchard(client).await;
 
-  for _ in 0..3 {
-    assert_eq!(handed(&client.recall(brain, &ask(vec![])).await.unwrap()), ids);
+  let question = ask(vec![]);
+  let (first, ()) = tokio::join!(client.recall(brain, &question), async {
+    until(|| gateway.asked().len() == 1).await;
+    later(5).await;
+  });
+  assert_eq!(handed(&first.unwrap()), ids);
+  for _ in 0..2 {
+    assert_eq!(handed(&client.recall(brain, &question).await.unwrap()), ids);
   }
   assert_eq!(gateway.asked().len(), 1);
-  assert_eq!(gateway.patience(), ["0.1"]);
+  assert_eq!(gateway.patience(), ["5"]);
   let health = client.health().await.unwrap().reranker;
   assert_eq!((health.reranked_asks, health.unreranked_asks), (0, 3));
   assert!(health.last_error.is_some());
 
   later(10).await;
-  let question = ask(vec![]);
-  let (first, second, third) = tokio::join!(
+  let (first, second, third, ()) = tokio::join!(
     client.recall(brain, &question),
     client.recall(brain, &question),
-    client.recall(brain, &question)
+    client.recall(brain, &question),
+    async {
+      until(|| gateway.asked().len() == 2).await;
+      later(5).await;
+    }
   );
   for recall in [first, second, third] {
     assert_eq!(handed(&recall.unwrap()), ids);

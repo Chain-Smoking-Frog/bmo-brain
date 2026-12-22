@@ -20,7 +20,7 @@ use bmo_brain_client::{
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
-use crate::support::{Served, labels};
+use crate::support::{Served, labels, later, until};
 
 const KEY: &str = "stand-in-key";
 const DIMS: usize = 8;
@@ -753,10 +753,10 @@ async fn a_model_the_gateway_does_not_know_waits_the_long_pause_and_no_write_sho
 }
 
 #[tokio::test]
-async fn a_gateway_that_does_not_answer_is_waited_for_briefly_and_words_alone_answer() {
+async fn a_gateway_that_does_not_answer_is_waited_for_its_time_and_words_alone_answer() {
   let gateway = Gateway::new().await;
   let mut config = gateway.config("stand-in");
-  config.query_timeout_ms = 100;
+  config.query_timeout_ms = 5_000;
   let served = Served::embedding(config).await;
   let client = &served.client;
   let brain = brain_of(client).await;
@@ -764,12 +764,15 @@ async fn a_gateway_that_does_not_answer_is_waited_for_briefly_and_words_alone_an
   served.store.embed_backlog().await.unwrap();
   gateway.gate.hanging.store(true, Ordering::SeqCst);
 
-  let turn = recall(client, brain, "where is my car").await;
+  let (turn, ()) = tokio::join!(recall(client, brain, "where is my car"), async {
+    until(|| gateway.gate.asks.load(Ordering::SeqCst) == 2).await;
+    later(5).await;
+  });
 
   assert!(turn.chosen.iter().any(|c| c.memory_id == car.id), "{:?}", turn.chosen);
   assert!(turn.chosen.iter().all(|c| c.vector_similarity.is_none()), "{:?}", turn.chosen);
   let health = client.health().await.unwrap().embedding.unwrap();
   assert_eq!((health.vector_asks, health.word_asks, health.vector_skipped), (0, 1, 1));
   // The backlog's ask names no wait; the query's names its own.
-  assert_eq!(*gateway.gate.patience.lock().unwrap(), [None, Some("0.1".to_owned())]);
+  assert_eq!(*gateway.gate.patience.lock().unwrap(), [None, Some("5".to_owned())]);
 }

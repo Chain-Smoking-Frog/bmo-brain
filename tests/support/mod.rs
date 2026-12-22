@@ -8,6 +8,22 @@ mod scratch;
 pub use account::Account;
 pub use reranker::Reranking;
 
+/// The clock moved on by these seconds, none of them waited.
+pub async fn later(seconds: u64) {
+  tokio::time::pause();
+  tokio::time::advance(std::time::Duration::from_secs(seconds)).await;
+  tokio::time::resume();
+}
+
+/// Waits until `arrived` holds, an ask that reached a stand-in, so the clock is moved only past its sending.
+pub async fn until(arrived: impl Fn() -> bool) {
+  let from = std::time::Instant::now();
+  while !arrived() {
+    assert!(from.elapsed().as_secs() < 60, "the ask never arrived");
+    tokio::task::yield_now().await;
+  }
+}
+
 use bmo_brain::api::console::Console;
 use bmo_brain::api::{Brain, Stopping, router};
 use bmo_brain::store::Store;
