@@ -2,8 +2,8 @@
 
 use sqlx::PgConnection;
 
+use super::block::day;
 use super::brains::{brain_of, given};
-use super::recall::day;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store};
 

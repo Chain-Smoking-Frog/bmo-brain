@@ -4,8 +4,10 @@
 
 pub mod base;
 pub mod baseline;
+mod block;
 pub mod brains;
 pub mod consolidation;
+mod cues;
 pub mod duplicates;
 pub mod events;
 pub mod files;
@@ -15,6 +17,8 @@ pub mod learning;
 pub mod misses;
 pub mod orgs;
 pub mod people;
+mod persona;
+pub mod ranking;
 pub(crate) mod reading;
 pub mod recall;
 pub(crate) mod recalls;

@@ -1,0 +1,242 @@
+//! Which of the rows a turn reaches are taken, and in what order (docs/design.md, 「Recall」 and 「Use」): each
+//! weighed against the cues, given its activation, ranked again where a reranker is named, and picked for
+//! difference.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use bmo_brain_client::Memory;
+use sqlx::PgConnection;
+
+use super::cues::{Cues, holds};
+use super::reading::{Offering, Reading};
+use super::recall::UNSEARCHED;
+use super::rerank::{Turn, before_cliff};
+use super::rules::Rules;
+use super::spread::Walk;
+use super::vectors::row_text;
+use super::words::{overlap, row_stems};
+use super::{Held, Store};
+
+const DAY_MS: f64 = 86_400_000.0;
+
+/// A row as recall weighs it: its stems, its relevance to the turn, and whether the turn says its recall
+/// condition or a cue reaches it.
+pub(super) struct Weighed {
+  pub(super) memory: Memory,
+  pub(super) stems: Arc<BTreeSet<String>>,
+  pub(super) relevance: f64,
+  pub(super) reached: bool,
+  /// Its cosine with the turn's words, where it is among the rows nearest them.
+  pub(super) vector: Option<f64>,
+  /// Its ACT-R activation, where the turn's walk reaches it.
+  pub(super) activation: Option<f64>,
+  /// The reranker's score of it against the turn's words, where it was ranked again.
+  pub(super) rerank: Option<f64>,
+}
+
+/// The order of the searched part: activation, highest first, a row the walk does not reach last; then
+/// importance, then the latest use, a row never used after the used ones; then the id.
+pub(super) fn active_before(a: &Weighed, b: &Weighed) -> std::cmp::Ordering {
+  let by = |weighed: &Weighed| weighed.activation.unwrap_or(f64::NEG_INFINITY);
+  by(b)
+    .total_cmp(&by(a))
+    .then(b.memory.importance.cmp(&a.memory.importance))
+    .then(b.memory.last_used_at.cmp(&a.memory.last_used_at))
+    .then(a.memory.id.cmp(&b.memory.id))
+}
+
+/// A row's uses, as its activation reads them.
+#[derive(sqlx::FromRow)]
+struct UsesRow {
+  id: i64,
+  #[sqlx(rename = "type")]
+  kind: String,
+  hit_times: Vec<i64>,
+  last_hit_at: Option<i64>,
+  created_at: i64,
+}
+
+impl UsesRow {
+  /// The row's activation at a moment, where the walk ranks it `rank` among `live` rows: ACT-R's base level
+  /// ln of the sum of t^(-d) over its writing and its uses, t in days and no less than an hour, plus
+  /// ln(N · rank); an old rumor nobody uses, one neither used nor written within the rules' fade span, takes
+  /// the log of the fade's weight besides (docs/design.md, 「Use」).
+  fn activation(&self, rules: &Rules, live: i64, rank: f64, at: i64) -> f64 {
+    let base: f64 = self
+      .hit_times
+      .iter()
+      .chain([&self.created_at])
+      .map(|used| (at.saturating_sub(*used) as f64 / DAY_MS).max(1.0 / 24.0).powf(-rules.actr_decay))
+      .sum();
+    let span = rules.rumor_fade_days.max(0).saturating_mul(DAY_MS as i64);
+    let touched = self.last_hit_at.unwrap_or(self.created_at).max(self.created_at);
+    let faded = self.kind == "rumor" && at.saturating_sub(touched) >= span;
+    let fade = if faded { rules.rumor_fade_weight.ln() } else { 0.0 };
+    base.ln() + (live.max(1) as f64 * rank).ln() + fade
+  }
+}
+
+/// A row the searched part may take: its relevance, its stems and its line's tokens.
+pub struct Offered<'a> {
+  pub relevance: Option<f64>,
+  pub stems: &'a BTreeSet<String>,
+  pub cost: i64,
+}
+
+/// The rows Maximal Marginal Relevance takes of those offered, by their places, in the order taken: each the
+/// first with the greatest marginal value among those whose line still fits `room`, the relevance rescaled over
+/// every row offered, the likeness taken to the rows in the block already and the ones taken here.
+pub fn diverse(offered: &[Offered<'_>], taken: &[&BTreeSet<String>], lambda: f64, room: i64) -> Vec<usize> {
+  let (least, most) = span(offered.iter().filter_map(|row| row.relevance));
+  let rescaled = |value: Option<f64>| match value {
+    Some(value) if most > least => (value - least) / (most - least),
+    _ => 1.0,
+  };
+  // Each row left with the greatest overlap it has with any taken so far.
+  let mut left: Vec<(usize, f64)> = offered
+    .iter()
+    .enumerate()
+    .filter(|(_, row)| row.cost <= room)
+    .map(|(at, row)| (at, taken.iter().map(|stems| overlap(row.stems, stems)).fold(0.0, f64::max)))
+    .collect();
+  let mut room = room;
+  let mut picked = Vec::new();
+  while !left.is_empty() {
+    let marginal =
+      |(at, likest): (usize, f64)| lambda * rescaled(offered[at].relevance) - (1.0 - lambda) * likest;
+    // The first of the order with the greatest marginal value: the order breaks every tie.
+    let mut next = 0;
+    let mut best = marginal(left[0]);
+    for (index, row) in left.iter().enumerate().skip(1) {
+      let value = marginal(*row);
+      if value > best {
+        next = index;
+        best = value;
+      }
+    }
+    let (at, _) = left.remove(next);
+    picked.push(at);
+    room -= offered[at].cost;
+    left.retain(|(other, _)| offered[*other].cost <= room);
+    for (other, likest) in &mut left {
+      *likest = likest.max(overlap(offered[*other].stems, offered[at].stems));
+    }
+  }
+  picked
+}
+
+/// The least and the greatest of these values.
+fn span(values: impl Iterator<Item = f64>) -> (f64, f64) {
+  values.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
+}
+
+impl Store {
+  /// A row weighed for the turn: what the cues give it, the most a cue set gives where the turn says its
+  /// condition.
+  pub(super) fn weigh(
+    &self,
+    memory: Memory,
+    reading: &Reading,
+    cues: &Cues,
+    asked: &BTreeSet<String>,
+  ) -> Weighed {
+    let rules = &self.rules;
+    let stems = reading
+      .stems(memory.id)
+      .unwrap_or_else(|| Arc::new(row_stems(&memory.text, memory.recall_condition.as_deref())));
+    let said = memory
+      .recall_condition
+      .as_deref()
+      .is_some_and(|condition| holds(condition, asked, rules.condition_share));
+    let subjects: Vec<i64> = memory.subjects.iter().map(|subject| subject.id).collect();
+    let (relevance, reached) = if said {
+      (cues.most(), true)
+    } else {
+      (cues.relevance(rules, &subjects, &stems), cues.reaches(&subjects, &stems))
+    };
+    Weighed {
+      memory,
+      stems,
+      relevance,
+      reached,
+      vector: None,
+      activation: None,
+      rerank: None,
+    }
+  }
+
+  /// Every candidate given its activation by the turn's walk, the rows the walk alone reaches added where
+  /// theirs is at the rules' threshold or above.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) async fn activate(
+    &self,
+    conn: &mut PgConnection,
+    reading: &Reading,
+    opened_at: Option<i64>,
+    cues: &Cues,
+    asked: &BTreeSet<String>,
+    core_ids: &BTreeSet<i64>,
+    standing: &mut Vec<Weighed>,
+    at: i64,
+  ) -> Held<()> {
+    let walk = Walk {
+      seeds: cues.seeds(standing),
+      offering: Offering {
+        unsearched: &UNSEARCHED,
+        opened_at,
+      },
+    };
+    let ranks = self.pagerank(reading, walk);
+    let ids: Vec<i64> = ranks.keys().copied().filter(|id| !core_ids.contains(id)).collect();
+    let uses: Vec<UsesRow> = sqlx::query_as(
+      "SELECT id, type, hit_times, last_hit_at, created_at FROM memories WHERE id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let activations: BTreeMap<i64, f64> = uses
+      .iter()
+      .map(|row| {
+        let rank = ranks.get(&row.id).copied().unwrap_or(0.0);
+        (row.id, row.activation(&self.rules, cues.live, rank, at))
+      })
+      .collect();
+    let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
+    let reached: Vec<i64> = activations
+      .iter()
+      .filter(|(id, activation)| !held.contains(id) && **activation >= self.rules.actr_threshold)
+      .map(|(id, _)| *id)
+      .collect();
+    for memory in self.members_of(conn, &reached).await? {
+      standing.push(self.weigh(memory, reading, cues, asked));
+    }
+    for weighed in standing {
+      weighed.activation = activations.get(&weighed.memory.id).copied();
+    }
+    Ok(())
+  }
+
+  /// The first `rerank_candidates` of these rows, in their order, ordered again by the reranker's scores against
+  /// the turn's words and cut before the largest drop between two neighbours of at least `rerank_cliff`; every row
+  /// as it stood where the reranker gave no scores.
+  pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) {
+    let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
+    let documents: Vec<String> = standing
+      .iter()
+      .take(most)
+      .map(|weighed| row_text(&weighed.memory.text, weighed.memory.recall_condition.as_deref()))
+      .collect();
+    let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
+      return;
+    };
+    standing.truncate(scores.len());
+    for (weighed, score) in standing.iter_mut().zip(scores) {
+      weighed.rerank = Some(score);
+    }
+    let by = |weighed: &Weighed| weighed.rerank.unwrap_or(f64::NEG_INFINITY);
+    standing.sort_by(|a, b| by(b).total_cmp(&by(a)));
+    let ranked: Vec<f64> = standing.iter().map(by).collect();
+    standing.truncate(before_cliff(&ranked, self.rules.rerank_cliff));
+  }
+}

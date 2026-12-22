@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use bmo_brain::store::recall::{Offered, diverse};
+use bmo_brain::store::ranking::{Offered, diverse};
 use bmo_brain::store::words::{overlap, stems};
 use std::collections::BTreeSet;
 
