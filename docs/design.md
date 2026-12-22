@@ -468,9 +468,10 @@ The brain answers a block and a list of what it chose.
 - **The reranker is waited for within the recall's time:** its `timeout_ms`, or what is left of `recall_ms`
   less 100 ms where that is shorter, and it is not asked where less than 100 ms is so left. The ask names its
   wait to the gateway in `x-litellm-timeout`, in seconds.
-- **A failing reranker is paused:** after a failed ask no recall asks it for 10 seconds; then one recall asks,
-  the others still passing it by. Each such ask that fails doubles the pause, up to 5 minutes, and an answer
-  ends it.
+- **A failing reranker is paused** after 3 failed asks in a row, a failure counting only where its ask was sent
+  after the last one counted and an answer starting the count again. While paused no recall asks or waits; a
+  task of its own asks the reranker a fixed question with one document every 2 seconds, and its first answer
+  ends the pause. Its asks are not counted among the recalls ranked or not.
 - **The health answer says how recall went** over the turns' and steps' recalls that ended in the last quarter
   hour; a probe and a refused ask are not counted, and one whose caller left before its answer is counted as
   cut, with the time up to then. Its `state` is the first of these that holds, and `well` where none does or

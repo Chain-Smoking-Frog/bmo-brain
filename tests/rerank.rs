@@ -199,49 +199,12 @@ async fn where_no_reranker_answers_the_threshold_alone_stands() {
   assert_eq!(gateway.asked().len(), 1);
 }
 
-#[tokio::test]
-async fn an_unanswering_reranker_is_waited_for_its_time_and_then_asked_by_one_recall_after_a_pause() {
-  let gateway = Reranking::new().await;
-  gateway.hang();
-  let mut config = gateway.config();
-  config.timeout_ms = 5_000;
-  let served = Served::reranking(config, rules()).await;
-  let client = &served.client;
-  let (brain, ids) = orchard(client).await;
-
-  let question = ask(vec![]);
-  let (first, ()) = tokio::join!(client.recall(brain, &question), async {
-    until(|| gateway.asked().len() == 1).await;
-    later(5).await;
-  });
-  assert_eq!(handed(&first.unwrap()), ids);
-  for _ in 0..2 {
-    assert_eq!(handed(&client.recall(brain, &question).await.unwrap()), ids);
-  }
-  assert_eq!(gateway.asked().len(), 1);
-  assert_eq!(gateway.patience(), ["5"]);
-  let health = client.health().await.unwrap().reranker;
-  assert_eq!((health.reranked_asks, health.unreranked_asks), (0, 3));
-  assert!(health.last_error.is_some());
-
-  later(10).await;
-  let (first, second, third, ()) = tokio::join!(
-    client.recall(brain, &question),
-    client.recall(brain, &question),
-    client.recall(brain, &question),
-    async {
-      until(|| gateway.asked().len() == 2).await;
-      later(5).await;
-    }
-  );
-  for recall in [first, second, third] {
-    assert_eq!(handed(&recall.unwrap()), ids);
-  }
-  assert_eq!(gateway.asked().len(), 2);
+fn ranked(recall: &Recall) -> bool {
+  recall.chosen.iter().any(|choice| choice.rerank_score.is_some())
 }
 
 #[tokio::test]
-async fn each_failure_after_a_pause_doubles_it_up_to_five_minutes_and_an_answer_ends_it() {
+async fn one_failure_leaves_the_next_recall_asking() {
   let gateway = Reranking::new().await;
   gateway.refuse();
   let served = Served::reranking(gateway.config(), rules()).await;
@@ -249,29 +212,102 @@ async fn each_failure_after_a_pause_doubles_it_up_to_five_minutes_and_an_answer_
   let (brain, _) = orchard(client).await;
   let question = ask(vec![]);
 
-  client.recall(brain, &question).await.unwrap();
-  let mut asked = 1;
-  for pause in [10, 20, 40, 80, 160, 300, 300] {
-    later(pause - 5).await;
+  assert!(!ranked(&client.recall(brain, &question).await.unwrap()));
+  gateway.mend();
+
+  assert!(ranked(&client.recall(brain, &question).await.unwrap()));
+  assert_eq!(gateway.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn asks_failing_together_count_as_one_failure() {
+  let gateway = Reranking::new().await;
+  gateway.hang();
+  let mut config = gateway.config();
+  config.timeout_ms = 5_000;
+  let served = Served::reranking(config, rules()).await;
+  let client = &served.client;
+  let (brain, _) = orchard(client).await;
+  let question = ask(vec![]);
+
+  let (first, second, third, ()) = tokio::join!(
+    client.recall(brain, &question),
+    client.recall(brain, &question),
+    client.recall(brain, &question),
+    async {
+      until(|| gateway.asked().len() == 3).await;
+      later(5).await;
+    }
+  );
+  for recall in [first, second, third] {
+    assert!(!ranked(&recall.unwrap()));
+  }
+  gateway.mend();
+
+  assert!(ranked(&client.recall(brain, &question).await.unwrap()));
+}
+
+#[tokio::test]
+async fn an_unanswering_reranker_is_waited_for_three_times_and_then_probed_apart_from_the_recalls() {
+  let gateway = Reranking::new().await;
+  gateway.hang();
+  let mut config = gateway.config();
+  config.timeout_ms = 5_000;
+  let served = Served::reranking(config, rules()).await;
+  let client = &served.client;
+  let (brain, ids) = orchard(client).await;
+  let question = ask(vec![]);
+
+  for sent in 1..=3 {
+    let (recall, ()) = tokio::join!(client.recall(brain, &question), async {
+      until(|| gateway.asked().len() == sent).await;
+      later(5).await;
+    });
+    assert_eq!(handed(&recall.unwrap()), ids);
+  }
+  assert_eq!(handed(&client.recall(brain, &question).await.unwrap()), ids);
+  assert_eq!(gateway.asked().len(), 3);
+  assert_eq!(gateway.patience(), ["5", "5", "5"]);
+
+  later(2).await;
+  until(|| gateway.asked().len() == 4).await;
+  assert_eq!(gateway.asked()[3]["documents"].as_array().unwrap().len(), 1);
+  // The probe waits and no recall does.
+  assert_eq!(handed(&client.recall(brain, &question).await.unwrap()), ids);
+  assert_eq!(gateway.asked().len(), 4);
+  let health = client.health().await.unwrap().reranker;
+  assert_eq!((health.reranked_asks, health.unreranked_asks), (0, 5));
+  assert!(health.last_error.is_some());
+}
+
+#[tokio::test]
+async fn a_long_failure_is_probed_at_the_same_pace_and_the_first_answer_ranks_again() {
+  let gateway = Reranking::new().await;
+  gateway.refuse();
+  let served = Served::reranking(gateway.config(), rules()).await;
+  let client = &served.client;
+  let (brain, _) = orchard(client).await;
+  let question = ask(vec![]);
+  for _ in 0..3 {
     client.recall(brain, &question).await.unwrap();
-    assert_eq!(gateway.asked().len(), asked, "asked before {pause} seconds passed");
-    later(5).await;
-    client.recall(brain, &question).await.unwrap();
-    asked += 1;
-    assert_eq!(gateway.asked().len(), asked, "not asked after {pause} seconds");
+  }
+
+  for probe in 4..=12 {
+    later(2).await;
+    until(|| gateway.asked().len() == probe).await;
+    // A recall between probes, the refusal taken in before the clock moves again.
+    assert!(!ranked(&client.recall(brain, &question).await.unwrap()));
+    assert_eq!(gateway.asked().len(), probe);
   }
 
   gateway.mend();
-  later(300).await;
-  client.recall(brain, &question).await.unwrap();
-  client.recall(brain, &question).await.unwrap();
-  assert_eq!(gateway.asked().len(), asked + 2);
-  // The pause after the next failure is the first one again.
-  gateway.refuse();
-  client.recall(brain, &question).await.unwrap();
-  later(10).await;
-  client.recall(brain, &question).await.unwrap();
-  assert_eq!(gateway.asked().len(), asked + 4);
+  later(2).await;
+  let from = std::time::Instant::now();
+  while client.health().await.unwrap().reranker.last_error.is_some() {
+    assert!(from.elapsed().as_secs() < 60, "the pause never ended");
+    tokio::task::yield_now().await;
+  }
+  assert!(ranked(&client.recall(brain, &question).await.unwrap()));
 }
 
 #[tokio::test]

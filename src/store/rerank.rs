@@ -3,8 +3,8 @@
 //! the count of the recalls it ranked and of those it did not.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bmo_brain_client::{HttpClient, RerankerHealth};
@@ -14,11 +14,14 @@ use tokio::time::Instant;
 use super::vectors::cut;
 use crate::gateway;
 
-/// How long no recall asks the reranker after a failure; each failed ask after a pause doubles it.
-const PAUSE: Duration = Duration::from_secs(10);
+/// The failures in a row after which no recall asks the reranker.
+const FAILURES: u32 = 3;
 
-/// The most that pause grows to.
-const PAUSE_MOST: Duration = Duration::from_secs(300);
+/// How long a pause waits before each probe of the reranker.
+const PAUSE: Duration = Duration::from_secs(2);
+
+/// The words and the one document a probe asks with.
+const PROBE: &str = "ping";
 
 /// What a recall keeps of its time for what follows the reranker's answer.
 const KEPT_AFTER: Duration = Duration::from_millis(100);
@@ -82,18 +85,21 @@ struct RerankResult {
   relevance_score: f64,
 }
 
-/// The pause standing after a failed ask.
-#[derive(Debug)]
-struct Pause {
-  until: Instant,
-  length: Duration,
+/// The failures counted, the pause they opened and why the reranker last failed.
+#[derive(Debug, Default)]
+struct Standing {
+  failures: u32,
+  /// When the last failure counted was: only an ask sent since then counts.
+  counted: Option<Instant>,
+  paused: bool,
+  last_error: Option<String>,
 }
 
-/// One ask a recall was let make: how long it waits, and whether it is the one sent first after a pause.
+/// One ask a recall was let make: how long it waits, and when it was let.
 #[derive(Debug)]
 pub(crate) struct Turn {
   patience: Duration,
-  after_pause: bool,
+  sent: Instant,
 }
 
 /// The reranker named, if any, and what the recalls came to.
@@ -103,8 +109,7 @@ pub struct Reranker {
   http: Option<HttpClient>,
   reranked_asks: AtomicI64,
   unreranked_asks: AtomicI64,
-  last_error: Mutex<Option<String>>,
-  pause: Mutex<Option<Pause>>,
+  standing: Mutex<Standing>,
 }
 
 impl Reranker {
@@ -116,8 +121,7 @@ impl Reranker {
       http,
       reranked_asks: AtomicI64::new(0),
       unreranked_asks: AtomicI64::new(0),
-      last_error: Mutex::new(None),
-      pause: Mutex::new(None),
+      standing: Mutex::default(),
     }
   }
 
@@ -126,46 +130,64 @@ impl Reranker {
     self.config.is_some()
   }
 
+  fn standing(&self) -> MutexGuard<'_, Standing> {
+    self.standing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
   /// The ask a recall of these words with `left` of its time may make; none where no reranker is named, there
-  /// are no words, too little time is left, or a pause stands. Past a pause one recall is let ask, the pause
-  /// standing again for the others until its answer.
+  /// are no words, too little time is left, or a pause stands.
   pub(crate) fn admit(&self, words: &str, left: Duration) -> Option<Turn> {
     let config = self.config.as_ref()?;
     let left = left.saturating_sub(KEPT_AFTER);
-    if words.trim().is_empty() || left < WAIT_LEAST {
+    if words.trim().is_empty() || left < WAIT_LEAST || self.standing().paused {
       return None;
     }
-    let patience = left.min(Duration::from_millis(config.timeout_ms));
-    let mut pause = self.pause.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let after_pause = match pause.as_mut() {
-      None => false,
-      Some(stood) => {
-        let now = Instant::now();
-        if now < stood.until {
-          return None;
-        }
-        stood.until = now + stood.length;
-        true
-      }
-    };
     Some(Turn {
-      patience,
-      after_pause,
+      patience: left.min(Duration::from_millis(config.timeout_ms)),
+      sent: Instant::now(),
     })
   }
 
-  /// A failed ask opens a pause, or doubles the one it was sent after; the other asks in flight as it opened
-  /// leave it as it is.
-  fn pause_after(&self, turn: &Turn) {
-    let mut pause = self.pause.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let length = match pause.as_ref() {
-      None => PAUSE,
-      Some(stood) if turn.after_pause => (stood.length * 2).min(PAUSE_MOST),
-      Some(_) => return,
+  /// A recall's failed ask, counted where it was sent since the last one counted; enough of them in a row open
+  /// the pause.
+  fn failed(self: &Arc<Self>, sent: Instant, why: String) {
+    let mut standing = self.standing();
+    // Said in the journal where the failures begin, not on every recall after.
+    if standing.last_error.is_none() {
+      eprintln!("bmo-brain: recall is not reranked: {why}");
+    }
+    standing.last_error = Some(why);
+    if standing.paused || standing.counted.is_some_and(|counted| sent < counted) {
+      return;
+    }
+    standing.counted = Some(Instant::now());
+    standing.failures += 1;
+    if standing.failures >= FAILURES {
+      standing.paused = true;
+      self.clone().probe();
+    }
+  }
+
+  /// Asks the reranker apart from any recall until it answers, which alone ends the pause.
+  fn probe(self: Arc<Self>) {
+    let Some(patience) = self.config.as_ref().map(|config| Duration::from_millis(config.timeout_ms)) else {
+      return;
     };
-    *pause = Some(Pause {
-      until: Instant::now() + length,
-      length,
+    let mut next = Instant::now() + PAUSE;
+    tokio::spawn(async move {
+      let documents = [PROBE.to_owned()];
+      loop {
+        tokio::time::sleep_until(next).await;
+        match self.ask_within(PROBE, &documents, patience).await {
+          Ok(_) => break,
+          Err(why) => self.standing().last_error = Some(why),
+        }
+        next = Instant::now() + PAUSE;
+      }
+      let mut standing = self.standing();
+      standing.paused = false;
+      standing.failures = 0;
+      standing.last_error = None;
     });
   }
 
@@ -176,31 +198,40 @@ impl Reranker {
 
   /// Each document's score against the words, in the documents' order, the recall counted as ranked; none where
   /// the reranker refused, did not answer in time or answered otherwise than with a score for each.
-  pub(crate) async fn scores(&self, turn: Turn, words: &str, documents: &[String]) -> Option<Vec<f64>> {
-    let answered = tokio::time::timeout(turn.patience, self.ask(words, documents, turn.patience))
-      .await
-      .unwrap_or_else(|_| Err(format!("no answer within {} ms", turn.patience.as_millis())));
-    match &answered {
-      Ok(_) => *self.pause.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None,
-      Err(_) => self.pause_after(&turn),
-    }
-    let mut last = self.last_error.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    match answered {
+  pub(crate) async fn scores(
+    self: &Arc<Self>,
+    turn: Turn,
+    words: &str,
+    documents: &[String],
+  ) -> Option<Vec<f64>> {
+    match self.ask_within(words, documents, turn.patience).await {
       Ok(scores) => {
-        *last = None;
+        let mut standing = self.standing();
+        // A pause opened meanwhile is the probe's to end.
+        if !standing.paused {
+          standing.failures = 0;
+          standing.last_error = None;
+        }
         self.reranked_asks.fetch_add(1, Ordering::Relaxed);
         Some(scores)
       }
-      // Said in the journal where the failures begin, not on every recall after.
       Err(why) => {
-        if last.is_none() {
-          eprintln!("bmo-brain: recall is not reranked: {why}");
-        }
-        *last = Some(why);
+        self.failed(turn.sent, why);
         self.passed();
         None
       }
     }
+  }
+
+  async fn ask_within(
+    &self,
+    words: &str,
+    documents: &[String],
+    patience: Duration,
+  ) -> Result<Vec<f64>, String> {
+    tokio::time::timeout(patience, self.ask(words, documents, patience))
+      .await
+      .unwrap_or_else(|_| Err(format!("no answer within {} ms", patience.as_millis())))
   }
 
   async fn ask(&self, words: &str, documents: &[String], patience: Duration) -> Result<Vec<f64>, String> {
@@ -245,7 +276,7 @@ impl Reranker {
       model: config.map(|config| config.model.clone()),
       reranked_asks: self.reranked_asks.load(Ordering::Relaxed),
       unreranked_asks: self.unreranked_asks.load(Ordering::Relaxed),
-      last_error: self.last_error.lock().ok().and_then(|last| last.clone()),
+      last_error: self.standing().last_error.clone(),
     }
   }
 }
