@@ -142,7 +142,10 @@ impl Reranker {
         true
       }
     };
-    Some(Turn { patience, after_pause })
+    Some(Turn {
+      patience,
+      after_pause,
+    })
   }
 
   /// A failed ask opens a pause, or doubles the one it was sent after; the other asks in flight as it opened
@@ -194,12 +197,7 @@ impl Reranker {
     }
   }
 
-  async fn ask(
-    &self,
-    words: &str,
-    documents: &[String],
-    patience: Duration,
-  ) -> Result<Vec<f64>, String> {
+  async fn ask(&self, words: &str, documents: &[String], patience: Duration) -> Result<Vec<f64>, String> {
     let (Some(config), Some(http)) = (&self.config, &self.http) else {
       return Err("no reranker is named".to_owned());
     };
