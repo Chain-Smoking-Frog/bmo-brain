@@ -15,6 +15,7 @@ use super::misses::Asked;
 use super::orgs::{
   About, Given, Marks, PROPOSAL, about_row, heads_only, judged, people_among, person_rule, proposes,
 };
+use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
 use super::sheets::{SHEET, written_type};
 use super::vectors::fuse;
 use super::{Fault, Held, Store, TEXT_MOST, holding, limit, listed, now, page, publish, rows_of, text};
@@ -427,13 +428,7 @@ impl Store {
     let valid_from = body.valid_from.unwrap_or(at);
     let mut behind = behind;
     if let Some(key) = &body.key {
-      let holder: Option<(i64, i64)> = sqlx::query_as(
-        "SELECT id, valid_from FROM memories WHERE brain_id = $1 AND key = $2 AND status IN ('active', 'pending')",
-      )
-      .bind(brain_id)
-      .bind(key)
-      .fetch_optional(&mut *tx)
-      .await?;
+      let holder = keyed_row(&mut *tx, brain_id, key, false).await?.map(|row| (row.id, row.valid_from));
       match holder {
         Some((id, _)) if behind == Some(id) => {}
         Some((id, since)) if behind.is_none() && valid_from < since => behind = Some(id),
@@ -483,55 +478,42 @@ impl Store {
       Some(position) => position,
       None => next_position(&mut *tx, brain_id, body.layer_id).await?,
     };
-    let id: i64 = sqlx::query_scalar(
-      "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-       recall_condition, release_condition, importance, actor_name, labels, created_at, locked, internal_only, \
-       shared, held_by, fixed) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
-       RETURNING id",
+    let id = insert_row(
+      &mut *tx,
+      NewRow {
+        brain_id,
+        key: body.key.as_deref(),
+        kind,
+        text: &body.text,
+        layer_id: body.layer_id,
+        position,
+        status: status.name(),
+        lineage_id: live.map(|(_, lineage, _)| lineage),
+        valid_from,
+        recall_condition: body.recall_condition.as_deref(),
+        release_condition: body.release_condition.as_deref(),
+        importance,
+        actor_name: &body.actor_name,
+        labels: Some(&body.labels),
+        created_at: at,
+        marks,
+        held_by,
+        fixed,
+        ..Default::default()
+      },
     )
-    .bind(brain_id)
-    .bind(&body.key)
-    .bind(kind)
-    .bind(&body.text)
-    .bind(body.layer_id)
-    .bind(position)
-    .bind(status.name())
-    .bind(valid_from)
-    .bind(&body.recall_condition)
-    .bind(&body.release_condition)
-    .bind(importance)
-    .bind(&body.actor_name)
-    .bind(Json(&body.labels))
-    .bind(at)
-    .bind(marks.locked)
-    .bind(marks.internal_only)
-    .bind(marks.shared)
-    .bind(held_by)
-    .bind(fixed)
-    .fetch_one(&mut *tx)
     .await?;
-    match live {
-      None => {
-        sqlx::query("UPDATE memories SET lineage_id = id WHERE id = $1")
-          .bind(id)
-          .execute(&mut *tx)
-          .await?;
-      }
-      Some((live_id, lineage, since)) => {
-        sqlx::query(
-          "UPDATE memories SET lineage_id = $2, superseded_by = $3, valid_to = $4, superseded_at = $5, \
-           reason = $6 WHERE id = $1",
-        )
-        .bind(id)
-        .bind(lineage)
-        .bind(live_id)
-        .bind(since)
-        .bind(at)
-        .bind(EARLIER_THAN_LIVE)
-        .execute(&mut *tx)
-        .await?;
-      }
+    if let Some((live_id, _, since)) = live {
+      sqlx::query(
+        "UPDATE memories SET superseded_by = $2, valid_to = $3, superseded_at = $4, reason = $5 WHERE id = $1",
+      )
+      .bind(id)
+      .bind(live_id)
+      .bind(since)
+      .bind(at)
+      .bind(EARLIER_THAN_LIVE)
+      .execute(&mut *tx)
+      .await?;
     }
     link_subjects(&mut *tx, id, &subject_ids).await?;
     let memory = self.member_of(&mut *tx, brain_id, id).await?;
@@ -608,14 +590,7 @@ impl Store {
       None => old.position,
     };
     let subject_ids = match (&body.subject_ids, &body.subjects) {
-      (None, None) => {
-        sqlx::query_scalar(
-          "SELECT subject_id FROM memory_subjects WHERE memory_id = $1 ORDER BY subject_id",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?
-      }
+      (None, None) => subject_ids_of(&mut *tx, &[id]).await?,
       (ids, keys) => {
         resolve_subjects(
           &mut *tx,
@@ -642,37 +617,33 @@ impl Store {
       .bind(valid_from)
       .execute(&mut *tx)
       .await?;
-    let new_id: i64 = sqlx::query_scalar(
-      "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-       recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-       actor_name, labels, created_at, locked, internal_only, shared, fixed) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, \
-       $22, $23) RETURNING id",
+    let new_id = insert_row(
+      &mut *tx,
+      NewRow {
+        brain_id,
+        key: old.key.as_deref(),
+        kind: body.kind.as_ref().unwrap_or(&old.kind),
+        text: body.text.as_ref().unwrap_or(&old.text),
+        layer_id,
+        position,
+        status: status.name(),
+        lineage_id: Some(old.lineage_id),
+        valid_from,
+        recall_condition: recall_condition.as_deref(),
+        release_condition: release_condition.as_deref(),
+        importance: importance.unwrap_or(old.importance),
+        hits: old.hits,
+        hit_times: &old.hit_times,
+        last_hit_at: old.last_hit_at,
+        last_confirmed_at: old.last_confirmed_at,
+        actor_name: &body.actor_name,
+        labels: Some(body.labels.as_ref().unwrap_or(&old.labels.0)),
+        created_at: at,
+        marks,
+        fixed,
+        ..Default::default()
+      },
     )
-    .bind(brain_id)
-    .bind(&old.key)
-    .bind(body.kind.as_ref().unwrap_or(&old.kind))
-    .bind(body.text.as_ref().unwrap_or(&old.text))
-    .bind(layer_id)
-    .bind(position)
-    .bind(status.name())
-    .bind(old.lineage_id)
-    .bind(valid_from)
-    .bind(&recall_condition)
-    .bind(&release_condition)
-    .bind(importance.unwrap_or(old.importance))
-    .bind(old.hits)
-    .bind(&old.hit_times)
-    .bind(old.last_hit_at)
-    .bind(old.last_confirmed_at)
-    .bind(&body.actor_name)
-    .bind(Json(body.labels.as_ref().unwrap_or(&old.labels.0)))
-    .bind(at)
-    .bind(marks.locked)
-    .bind(marks.internal_only)
-    .bind(marks.shared)
-    .bind(fixed)
-    .fetch_one(&mut *tx)
     .await?;
     sqlx::query("UPDATE memories SET superseded_by = $2, superseded_at = $3 WHERE id = $1")
       .bind(id)
@@ -733,13 +704,7 @@ impl Store {
       merged.push(row);
     }
     if let Some(key) = &body.key {
-      let holder: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM memories WHERE brain_id = $1 AND key = $2 AND status IN ('active', 'pending')",
-      )
-      .bind(brain_id)
-      .bind(key)
-      .fetch_optional(&mut *tx)
-      .await?;
+      let holder = keyed_row(&mut *tx, brain_id, key, false).await?.map(|row| row.id);
       if let Some(id) = holder
         && !ids.contains(&id)
       {
@@ -753,14 +718,7 @@ impl Store {
       None => merged.iter().map(|row| row.importance).max().unwrap_or(5),
     };
     let subject_ids: Vec<i64> = match (&body.subject_ids, &body.subjects) {
-      (None, None) => {
-        sqlx::query_scalar(
-          "SELECT DISTINCT subject_id FROM memory_subjects WHERE memory_id = ANY($1) ORDER BY subject_id",
-        )
-        .bind(&ids)
-        .fetch_all(&mut *tx)
-        .await?
-      }
+      (None, None) => subject_ids_of(&mut *tx, &ids).await?,
       (given_ids, keys) => {
         resolve_subjects(
           &mut *tx,
@@ -828,39 +786,32 @@ impl Store {
       .bind(valid_from)
       .execute(&mut *tx)
       .await?;
-    let new_id: i64 = sqlx::query_scalar(
-      "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-       recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-       actor_name, labels, created_at, locked, internal_only, shared) \
-       VALUES ($1, $2, $3, $4, $5, $6, 'active', 0, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
-       $20) RETURNING id",
+    let new_id = insert_row(
+      &mut *tx,
+      NewRow {
+        brain_id,
+        key: body.key.as_deref(),
+        kind: &body.kind,
+        text: &body.text,
+        layer_id: body.layer_id,
+        position,
+        status: MemoryStatus::Active.name(),
+        valid_from,
+        recall_condition: recall_condition.as_deref(),
+        release_condition: release_condition.as_deref(),
+        importance,
+        hits,
+        hit_times: &hit_times,
+        last_hit_at,
+        last_confirmed_at,
+        actor_name: &body.actor_name,
+        labels: Some(&labels),
+        created_at: at,
+        marks,
+        ..Default::default()
+      },
     )
-    .bind(brain_id)
-    .bind(&body.key)
-    .bind(&body.kind)
-    .bind(&body.text)
-    .bind(body.layer_id)
-    .bind(position)
-    .bind(valid_from)
-    .bind(&recall_condition)
-    .bind(&release_condition)
-    .bind(importance)
-    .bind(hits)
-    .bind(&hit_times)
-    .bind(last_hit_at)
-    .bind(last_confirmed_at)
-    .bind(&body.actor_name)
-    .bind(Json(&labels))
-    .bind(at)
-    .bind(marks.locked)
-    .bind(marks.internal_only)
-    .bind(marks.shared)
-    .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("UPDATE memories SET lineage_id = id WHERE id = $1")
-      .bind(new_id)
-      .execute(&mut *tx)
-      .await?;
     sqlx::query("UPDATE memories SET superseded_by = $2, superseded_at = $3 WHERE id = ANY($1)")
       .bind(&ids)
       .bind(new_id)
@@ -1011,51 +962,39 @@ impl Store {
       )));
     }
     if let Some(key) = &closed.key {
-      let holder: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM memories WHERE brain_id = $1 AND key = $2 AND status IN ('active', 'pending')",
-      )
-      .bind(brain_id)
-      .bind(key)
-      .fetch_optional(&mut *tx)
-      .await?;
+      let holder = keyed_row(&mut tx, brain_id, key, false).await?.map(|row| row.id);
       if let Some(holder) = holder {
         return Err(Fault::Conflict(format!("Memory {holder} holds the key {key:?} now.")));
       }
     }
-    let subject_ids: Vec<i64> =
-      sqlx::query_scalar("SELECT subject_id FROM memory_subjects WHERE memory_id = $1 ORDER BY subject_id")
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
-    let new_id: i64 = sqlx::query_scalar(
-      "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-       recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-       consolidated_at, actor_name, labels, created_at, locked, internal_only, shared) \
-       VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $10, $11, $9, $12, $13, $14, $15, $16, $17, $18, $8, $19, $20, \
-       $21) RETURNING id",
+    let subject_ids = subject_ids_of(&mut tx, &[id]).await?;
+    let new_id = insert_row(
+      &mut tx,
+      NewRow {
+        brain_id,
+        key: closed.key.as_deref(),
+        kind: &closed.kind,
+        text: body.text.as_ref().unwrap_or(&closed.text),
+        layer_id: closed.layer_id,
+        position: closed.position,
+        status: MemoryStatus::Active.name(),
+        lineage_id: Some(closed.lineage_id),
+        valid_from: at,
+        recall_condition: closed.recall_condition.as_deref(),
+        release_condition: closed.release_condition.as_deref(),
+        importance: closed.importance,
+        hits: closed.hits,
+        hit_times: &closed.hit_times,
+        last_hit_at: closed.last_hit_at,
+        last_confirmed_at: closed.last_confirmed_at,
+        consolidated_at: closed.consolidated_at,
+        actor_name: &body.actor_name,
+        labels: Some(body.labels.as_ref().unwrap_or(&closed.labels.0)),
+        created_at: at,
+        marks: Marks::of(&closed),
+        ..Default::default()
+      },
     )
-    .bind(brain_id)
-    .bind(&closed.key)
-    .bind(&closed.kind)
-    .bind(body.text.as_ref().unwrap_or(&closed.text))
-    .bind(closed.layer_id)
-    .bind(closed.position)
-    .bind(closed.lineage_id)
-    .bind(at)
-    .bind(closed.importance)
-    .bind(&closed.recall_condition)
-    .bind(&closed.release_condition)
-    .bind(closed.hits)
-    .bind(&closed.hit_times)
-    .bind(closed.last_hit_at)
-    .bind(closed.last_confirmed_at)
-    .bind(closed.consolidated_at)
-    .bind(&body.actor_name)
-    .bind(Json(body.labels.as_ref().unwrap_or(&closed.labels.0)))
-    .bind(closed.locked)
-    .bind(closed.internal_only)
-    .bind(closed.shared)
-    .fetch_one(&mut *tx)
     .await?;
     link_subjects(&mut tx, new_id, &subject_ids).await?;
     let memory = self.member_of(&mut tx, brain_id, new_id).await?;
@@ -1373,25 +1312,6 @@ pub(crate) async fn resolve_subjects(
   all.sort_unstable();
   all.dedup();
   Ok(all)
-}
-
-pub(crate) async fn link_subjects(
-  conn: &mut PgConnection,
-  memory_id: i64,
-  subject_ids: &[i64],
-) -> Held<()> {
-  if subject_ids.is_empty() {
-    return Ok(());
-  }
-  sqlx::query(
-    "INSERT INTO memory_subjects (memory_id, subject_id) SELECT $1, id FROM UNNEST($2::bigint[]) AS id \
-     ON CONFLICT DO NOTHING",
-  )
-  .bind(memory_id)
-  .bind(subject_ids)
-  .execute(&mut *conn)
-  .await?;
-  Ok(())
 }
 
 /// The filters a memory list and a tally share, read from the query and checked.

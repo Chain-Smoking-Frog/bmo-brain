@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use bmo_brain_client::{Injected, Labels, MemoryStatus, SubjectKey};
 use rusqlite::{Connection, params};
-use sqlx::types::Json;
 
 use super::brains::{brain_of, subject_found_or_made};
 use super::orgs::{About, Marks, PERSON, person_rule};
-use super::versions::{MEMORY_COLUMNS, MemoryRow, link_subjects};
+use super::rows::{NewRow, insert_row, keyed_row, link_subjects};
+use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
 
 /// The version of the file's shape, written in every file and checked on every read; a shape-1 file holds no
@@ -399,7 +399,6 @@ impl Store {
       let layer_id = memory.layer_id.and_then(|id| layer_map.get(&id).copied());
       let subject_ids: Vec<i64> =
         memory.subject_ids.iter().filter_map(|id| subject_map.get(id).copied()).collect();
-      let labels = Json(&memory.labels);
       let marks = Marks::injected(brain.kind, memory.marks);
       person_rule(
         &brain,
@@ -408,16 +407,8 @@ impl Store {
           shared: marks.shared,
         },
       )?;
-      let holder: Option<MemoryRow> = match &memory.key {
-        Some(key) => {
-          sqlx::query_as(&format!(
-            "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND key = $2 AND status IN ('active', 'pending') FOR UPDATE"
-          ))
-          .bind(brain_id)
-          .bind(key)
-          .fetch_optional(&mut *tx)
-          .await?
-        }
+      let holder = match &memory.key {
+        Some(key) => keyed_row(&mut tx, brain_id, key, true).await?,
         None => None,
       };
       if let Some(old) = &holder {
@@ -441,37 +432,33 @@ impl Store {
             .bind(at)
             .execute(&mut *tx)
             .await?;
-          let new_id: i64 = sqlx::query_scalar(
-            "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-             recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-             actor_name, labels, created_at, locked, internal_only, shared, fixed) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, \
-             $21, $22, $23) RETURNING id",
+          let new_id = insert_row(
+            &mut tx,
+            NewRow {
+              brain_id,
+              key: old.key.as_deref(),
+              kind: &memory.kind,
+              text: &memory.text,
+              layer_id,
+              position: memory.position,
+              status: old.status()?.name(),
+              lineage_id: Some(old.lineage_id),
+              valid_from: at,
+              recall_condition: memory.recall_condition.as_deref(),
+              release_condition: memory.release_condition.as_deref(),
+              importance: memory.importance.clamp(1, 10) as i16,
+              hits: old.hits,
+              hit_times: &old.hit_times,
+              last_hit_at: old.last_hit_at,
+              last_confirmed_at: old.last_confirmed_at,
+              actor_name: &memory.actor_name,
+              labels: Some(&memory.labels),
+              created_at: at,
+              marks,
+              fixed: memory.fixed,
+              ..Default::default()
+            },
           )
-          .bind(brain_id)
-          .bind(&old.key)
-          .bind(&memory.kind)
-          .bind(&memory.text)
-          .bind(layer_id)
-          .bind(memory.position)
-          .bind(old.status()?.name())
-          .bind(old.lineage_id)
-          .bind(at)
-          .bind(&memory.recall_condition)
-          .bind(&memory.release_condition)
-          .bind(memory.importance.clamp(1, 10) as i16)
-          .bind(old.hits)
-          .bind(&old.hit_times)
-          .bind(old.last_hit_at)
-          .bind(old.last_confirmed_at)
-          .bind(&memory.actor_name)
-          .bind(labels)
-          .bind(at)
-          .bind(marks.locked)
-          .bind(marks.internal_only)
-          .bind(marks.shared)
-          .bind(memory.fixed)
-          .fetch_one(&mut *tx)
           .await?;
           sqlx::query("UPDATE memories SET superseded_by = $2, superseded_at = $3 WHERE id = $1")
             .bind(old.id)
@@ -483,36 +470,29 @@ impl Store {
           injected.memories_superseded += 1;
         }
         None => {
-          let id: i64 = sqlx::query_scalar(
-            "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-             recall_condition, release_condition, importance, actor_name, labels, created_at, locked, internal_only, \
-             shared, fixed) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id",
+          let id = insert_row(
+            &mut tx,
+            NewRow {
+              brain_id,
+              key: memory.key.as_deref(),
+              kind: &memory.kind,
+              text: &memory.text,
+              layer_id,
+              position: memory.position,
+              status: status.name(),
+              valid_from: memory.valid_from,
+              recall_condition: memory.recall_condition.as_deref(),
+              release_condition: memory.release_condition.as_deref(),
+              importance: memory.importance.clamp(1, 10) as i16,
+              actor_name: &memory.actor_name,
+              labels: Some(&memory.labels),
+              created_at: at,
+              marks,
+              fixed: memory.fixed,
+              ..Default::default()
+            },
           )
-          .bind(brain_id)
-          .bind(&memory.key)
-          .bind(&memory.kind)
-          .bind(&memory.text)
-          .bind(layer_id)
-          .bind(memory.position)
-          .bind(status.name())
-          .bind(memory.valid_from)
-          .bind(&memory.recall_condition)
-          .bind(&memory.release_condition)
-          .bind(memory.importance.clamp(1, 10) as i16)
-          .bind(&memory.actor_name)
-          .bind(labels)
-          .bind(at)
-          .bind(marks.locked)
-          .bind(marks.internal_only)
-          .bind(marks.shared)
-          .bind(memory.fixed)
-          .fetch_one(&mut *tx)
           .await?;
-          sqlx::query("UPDATE memories SET lineage_id = id WHERE id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
           link_subjects(&mut tx, id, &subject_ids).await?;
           injected.memories_added += 1;
         }

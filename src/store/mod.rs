@@ -19,6 +19,7 @@ pub mod recall;
 pub(crate) mod recalls;
 pub mod rerank;
 pub mod rooms;
+mod rows;
 pub mod rules;
 pub mod sheets;
 pub mod spread;

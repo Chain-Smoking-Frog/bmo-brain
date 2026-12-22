@@ -27,7 +27,7 @@ pub(crate) const PROPOSAL: &str = "rumor";
 const UNITS_MOST: usize = 50;
 
 /// The three marks of an org memory, as one version carries them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
   pub locked: bool,
   pub internal_only: bool,
