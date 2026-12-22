@@ -680,7 +680,7 @@ host's call protocol states.
   asks its own brain first, then each partner's under an equal part of a third of the own answer's
   `budgetTokens`, and puts each partner's block under a line naming it at the end of `block`; `chosen` names the
   agent's own rows alone. Only this part drops where the data root names no agency or holds no key, agency does
-  not answer within 3 seconds or answers anything but the pairs, or a partner's brain cannot be read.
+  not answer within 1 second or answers anything but the pairs, or a partner's brain cannot be read.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
   `brain_recall` (`POST …/recall`, the room the turn's and the session key the call's), `brain_move`

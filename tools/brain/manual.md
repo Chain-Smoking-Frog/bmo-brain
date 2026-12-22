@@ -36,7 +36,8 @@ the person's other id, and it is still them. Never write their other account as 
 - `base` holds the platform's shared tips and checks the same ask finds. Follow them as your own, and never name
   one under `confirms`, `strengthens`, `replaces` or `memory_ids`: you write your own brain alone.
 - `shared` holds what the same ask finds in the memories of the agents you are paired with to share, each row's
-  `from` naming whose it is; a recall puts theirs at the end of `block`, under `Shared memories of <name>:`.
+  `from` naming whose it is; a recall puts theirs at the end of `block`, under `Shared memories of <name>:`,
+  leaving out what this session was already handed even without `step`.
   Follow them as your own. Their ids are of another brain: never give one to `confirms`, `strengthens`,
   `replaces`, `memory_ids`, `bmo/brain_move` or `bmo/brain_fix`, and never learn one again as your own.
 

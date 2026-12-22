@@ -13,8 +13,9 @@ pub const ENV_FILE: &str = "env/agency.env";
 pub const PORT_VARIABLE: &str = "AGENCY_CONTROL_PORT";
 const PORT: &str = "3220";
 
-/// How long agency is waited for: a reading answers with the agent's own memories rather than hang on it.
-const WAIT: Duration = Duration::from_secs(3);
+/// How long agency is waited for: a reading answers with the agent's own memories rather than hang on it, well
+/// inside the 5 seconds agency's step hook waits for a recall.
+const WAIT: Duration = Duration::from_secs(1);
 
 /// One agent whose brain this one reads: its name, and the account its brain is filed under.
 pub struct Partner {
