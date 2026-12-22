@@ -296,6 +296,23 @@ async fn a_learning_makes_no_node_beside_a_near_one_unless_it_says_the_node_is_n
 }
 
 #[tokio::test]
+async fn one_learning_makes_its_own_near_nodes_and_a_reversed_situation_is_asked_about() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  // Two new nodes near each other, nothing standing before: both are made.
+  let mut both = learning("Ask which colour first.", vec![worded("Someone asked me for paint.")]);
+  both.ends = vec![worded("Someone asked me for a paint fence.")];
+  let written = client.learn(brain, &both).await.unwrap().written.unwrap();
+  assert_eq!(written.nodes.len(), 2);
+  assert_eq!(written.nodes[0].kind, "situation");
+
+  // The same stems the other way round name no node by themselves.
+  let reversed = learning("Wait for the answer.", vec![worded("I asked someone for paint.")]);
+  assert_eq!(refused(client.learn(brain, &reversed).await), (409, "similar-node".to_owned()));
+}
+
+#[tokio::test]
 async fn a_brain_file_takes_the_ties_along_and_a_file_of_the_shape_before_is_read() {
   let served = Served::new().await;
   let client = &served.client;

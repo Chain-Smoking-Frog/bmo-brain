@@ -102,8 +102,9 @@ rooms and items are subjects, never nodes.
 - **A new row takes over the ties** of the row it versions, merges or restores; a node's new version or a merge
   of nodes of one type takes the memories and the phrasings, the old words staying phrasings. A node with live
   memories tied to it is not closed.
-- **A writer's words never make a second node beside a near one unasked:** the same words or stems name the
-  node that stands, near ones are answered back, and a new one is made where the writer says it is new.
+- **A writer's words never make a second node beside a near one unasked:** the same words, or a matter's same
+  stems, name the node that stands; near ones are answered back, and a new one is made where the writer says it
+  is new. Near is judged against the nodes that stood before the write.
 - **One node, keyed `node:always`,** holds what stands before every turn.
 - **Nodes stay out of the reads** of memories: lists, tallies, types, likes, duplicates, recall lines and shared
   reading leave them out unless asked, and a shared reading carries no memory's ties.

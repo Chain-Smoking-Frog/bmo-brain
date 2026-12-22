@@ -71,13 +71,14 @@ fn folded(words: &str) -> String {
   words.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// Whether two ways of saying a node are one: the same words, or the same stems.
-fn same_words(a: &str, b: &str) -> bool {
+/// Whether two ways of saying a node are one: the same words, or for a matter the same stems. A situation's
+/// stems drop the words that say who did what and whether it happened, so they only put it near.
+fn same_words(kind: &str, a: &str, b: &str) -> bool {
   if folded(a) == folded(b) {
     return true;
   }
-  let (a, b) = (stems(a), stems(b));
-  !a.is_empty() && a == b
+  let (x, y) = (stems(a), stems(b));
+  kind == MATTER && !x.is_empty() && x == y
 }
 
 fn stem_overlap(a: &str, b: &str) -> f64 {
@@ -141,7 +142,7 @@ fn scored(said: &[Said], words: &[&str], vectors: &[&[f32]]) -> Vec<(f64, f64, i
   out
 }
 
-/// The nodes of a brain saying any of these words exactly, or by the same stems.
+/// The node of a brain saying any of these words.
 pub(crate) async fn standing_node(
   conn: &mut PgConnection,
   brain_id: i64,
@@ -153,7 +154,7 @@ pub(crate) async fn standing_node(
   let exact = said.iter().find(|one| words.iter().any(|w| folded(w) == folded(&one.phrasing)));
   Ok(
     exact
-      .or_else(|| said.iter().find(|one| words.iter().any(|w| same_words(w, &one.phrasing))))
+      .or_else(|| said.iter().find(|one| words.iter().any(|w| same_words(kind, w, &one.phrasing))))
       .map(|one| one.id),
   )
 }

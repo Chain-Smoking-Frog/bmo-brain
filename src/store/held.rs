@@ -13,8 +13,7 @@ use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
 use super::nodes::{
-  ALWAYS_KEY, Embedded, Link, MATTER, NODE_ACTOR, SITUATION, hold_nodes, links_by_row, node_text,
-  standing_node,
+  ALWAYS_KEY, Embedded, Link, MATTER, SITUATION, hold_nodes, links_by_row, node_text, standing_node,
 };
 use super::rows::keyed_row;
 use super::sheets::written_type;
@@ -262,7 +261,7 @@ impl Store {
           ..Default::default()
         };
         let links = match declared_ties(memory) {
-          Some(ties) => self.declared_links(&mut tx, brain_id, &ties, at).await?,
+          Some(ties) => self.declared_links(&mut tx, brain_id, &ties, holder, at).await?,
           None => vec![],
         };
         let id = self.add_held_in(&mut tx, brain_id, &written, at, holder, &links).await?;
@@ -412,7 +411,7 @@ impl Store {
         .filter(|(memory, ..)| *memory == row.id)
         .map(|(_, kind, words)| (kind.as_str(), words.as_str()))
         .collect();
-      let links = self.declared_links(tx, brain_id, &declared, at).await?;
+      let links = self.declared_links(tx, brain_id, &declared, holder, at).await?;
       self.add_held_in(tx, brain_id, &body, at, holder, &links).await?;
     }
     Ok(())
@@ -424,6 +423,7 @@ impl Store {
     tx: &mut PgConnection,
     brain_id: i64,
     ties: &[(&str, &str)],
+    holder: &str,
     at: i64,
   ) -> Held<Vec<Link>> {
     if ties.is_empty() {
@@ -438,7 +438,7 @@ impl Store {
         None if *words == ALWAYS_KEY => self.always_node(&mut *tx, &brain, at).await?,
         None => {
           self
-            .create_node(tx, &brain, kind, words, &[], &Embedded::new(), NODE_ACTOR, None, at)
+            .create_node(tx, &brain, kind, words, &[], &Embedded::new(), holder, None, at)
             .await?
         }
       };

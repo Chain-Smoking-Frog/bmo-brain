@@ -13,7 +13,7 @@ use super::brains::{brain_of, given};
 use super::cues::{Cues, cue_order};
 use super::filter::HELD_AT;
 use super::misses::Asked;
-use super::nodes::{Embedded, Link, MATTER, NODE_ACTOR, Resolved, SITUATION, categories, hold_nodes};
+use super::nodes::{Embedded, Link, MATTER, Resolved, SITUATION, categories, hold_nodes, standing_node};
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::shared;
 use super::sheets::written_type;
@@ -301,7 +301,7 @@ impl Store {
         key: ground.to_string(),
       });
     }
-    let links = self.wanted_links(&mut tx, &brain, &wanted, &embedded, at).await?;
+    let links = self.wanted_links(&mut tx, &brain, &wanted, &embedded, &body.actor_name, at).await?;
     let kind = if proposal || (heard && body.kind == "fact") {
       PROPOSAL.to_owned()
     } else {
@@ -488,34 +488,26 @@ impl Store {
     brain: &Brain,
     wanted: &[(&str, Relation, Vec<&NodeWant>)],
     embedded: &Embedded,
+    actor: &str,
     at: i64,
   ) -> Held<Vec<Link>> {
-    let mut links = Vec::new();
+    // Every want is held against the nodes that stood before this learning, so a refusal names no node it rolls
+    // back.
+    let mut found = Vec::new();
     let mut near: Vec<NodeRef> = Vec::new();
     for (kind, relation, wants) in wanted {
       for want in wants {
-        let node = match self.resolve(tx, brain.id, kind, want, embedded).await? {
-          Resolved::Stands(node) => node,
-          Resolved::Near(found) => {
-            for node in found {
+        match self.resolve(tx, brain.id, kind, want, embedded).await? {
+          Resolved::Stands(node) => found.push((*kind, *relation, *want, Some(node))),
+          Resolved::New => found.push((*kind, *relation, *want, None)),
+          Resolved::Near(likes) => {
+            for node in likes {
               if !near.iter().any(|seen| seen.id == node.id) {
                 near.push(node);
               }
             }
-            continue;
           }
-          Resolved::New => {
-            let text = want.text.as_deref().unwrap_or_default();
-            self
-              .create_node(tx, brain, kind, text, &want.phrasings, embedded, NODE_ACTOR, None, at)
-              .await?
-          }
-        };
-        links.push(Link {
-          node,
-          relation: *relation,
-          declared: None,
-        });
+        }
       }
     }
     if !near.is_empty() {
@@ -528,6 +520,31 @@ impl Store {
         ),
         near,
       ));
+    }
+    let mut links = Vec::with_capacity(found.len());
+    for (kind, relation, want, stands) in found {
+      let node = match stands {
+        Some(node) => node,
+        None => {
+          let text = want.text.as_deref().unwrap_or_default();
+          let words: Vec<&str> =
+            std::iter::once(text).chain(want.phrasings.iter().map(String::as_str)).collect();
+          // One made for an earlier want of this learning serves a later one saying the same.
+          match standing_node(tx, brain.id, kind, &words).await? {
+            Some(node) => node,
+            None => {
+              self
+                .create_node(tx, brain, kind, text, &want.phrasings, embedded, actor, None, at)
+                .await?
+            }
+          }
+        }
+      };
+      links.push(Link {
+        node,
+        relation,
+        declared: None,
+      });
     }
     Ok(links)
   }

@@ -46,7 +46,7 @@ impl Store {
          SELECT ms.subject_id, m.id, m.words, \
            ROW_NUMBER() OVER (PARTITION BY ms.subject_id ORDER BY m.id DESC) AS place \
          FROM memory_subjects ms JOIN memories m ON m.id = ms.memory_id \
-         WHERE m.brain_id = $1 AND m.status = 'active' AND NOT (m.type = ANY($2)) \
+         WHERE m.brain_id = $1 AND m.status = 'active' AND NOT m.node AND NOT (m.type = ANY($2)) \
        ) ranked WHERE place <= $3 ORDER BY subject_id, id",
     )
     .bind(brain_id)

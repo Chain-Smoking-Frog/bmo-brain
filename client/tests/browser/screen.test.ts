@@ -240,7 +240,7 @@ async function answer(route: Route): Promise<void> {
       return json(route, memoryOf(row));
     }
 
-    if (method === "POST" && path === "/brains/1/similar") return json(route, rows.filter((row) => row.fixed).map(memoryOf));
+    if (method === "POST" && path === "/brains/1/similar") return json(route, { memories: rows.filter((row) => row.fixed).map(memoryOf), nodes: [] });
 
     if (method === "PATCH" && layer !== null) {
       const changed = layers.find((one) => one.id === Number(layer[1]))!;

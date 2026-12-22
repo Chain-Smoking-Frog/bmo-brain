@@ -268,7 +268,7 @@ impl Store {
     let links: Vec<(i64, String)> = sqlx::query_as(
       "SELECT ms.memory_id, s.key FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
        JOIN memories m ON m.id = ms.memory_id \
-       WHERE m.brain_id = ANY($1) AND m.status = 'active' AND m.type NOT IN ('rumor', 'episode') AND s.type = $2",
+       WHERE m.brain_id = ANY($1) AND m.status = 'active' AND NOT m.node AND m.type NOT IN ('rumor', 'episode') AND s.type = $2",
     )
     .bind(&units)
     .bind(TOPIC)

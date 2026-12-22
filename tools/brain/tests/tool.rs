@@ -123,7 +123,10 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
   assert_eq!(in_supervisor.items.len(), 1, "the lesson lands in the supervisor's brain");
   assert!(in_worker.items.is_empty(), "the run's own brain is never written");
   let nodes = &in_supervisor.items[0].nodes;
-  assert!(nodes.iter().any(|node| node.kind == "matter" && node.text == "test database"), "{nodes:?}");
+  assert!(
+    nodes.iter().any(|node| node.kind == "matter" && node.text == "test database"),
+    "{nodes:?}"
+  );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
