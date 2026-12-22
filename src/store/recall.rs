@@ -272,14 +272,7 @@ impl Store {
       .await?;
 
     if ask.record.unwrap_or(true) {
-      let handed: Vec<i64> = block.chosen.iter().filter(|c| !c.marked).map(|c| c.memory_id).collect();
-      if !handed.is_empty() {
-        self.hit(&mut tx, brain_id, &handed, ask.session_key.as_deref(), at).await?;
-      }
-    }
-    // A turn's ask by words counted, and kept as a miss where even the widened search found nothing.
-    if ask.record.unwrap_or(true) {
-      self.count_ask(&mut tx, brain_id, Asked::Recall, &ask.words, found.any).await?;
+      self.record(&mut tx, &turn, &block, found.any).await?;
     }
     let unconsolidated_importance = self.unconsolidated_importance(&mut tx, brain_id).await?;
     self.commit(tx).await?;
@@ -292,6 +285,16 @@ impl Store {
       consolidation_due: unconsolidated_importance >= self.rules.consolidation_threshold,
       released,
     })
+  }
+
+  /// The rows handed now used, and the turn's ask by words counted, kept as a miss where even the widened
+  /// search found nothing.
+  async fn record(&self, conn: &mut PgConnection, turn: &TurnRead<'_>, block: &Block, any: bool) -> Held<()> {
+    let handed: Vec<i64> = block.chosen.iter().filter(|c| !c.marked).map(|c| c.memory_id).collect();
+    if !handed.is_empty() {
+      self.hit(conn, turn.brain_id, &handed, turn.ask.session_key.as_deref(), turn.at).await?;
+    }
+    self.count_ask(conn, turn.brain_id, Asked::Recall, &turn.ask.words, any).await
   }
 
   /// The core: the room's situation rules and the head of each speaker's sheet, at most the cap of their facts;
