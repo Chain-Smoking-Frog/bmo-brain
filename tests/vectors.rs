@@ -2,9 +2,9 @@
 //! into eight dimensions: one for each of four concepts a few words name, and the rest of its words hashed into
 //! the other four, so a paraphrase lands near its original with no word in common.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::Json;
@@ -31,11 +31,20 @@ const CONCEPTS: [&[&str]; 8] = [
   &["key", "keys"],
   &["dog", "puppy", "hound"],
   &["garden", "tomato", "tomatoes"],
-  &["paint", "painting", "칠해"],
-  &["asked", "request", "부탁해"],
-  &["finished", "done", "끝났어"],
-  &["deploy", "배포"],
+  &["paint", "painting"],
+  &["asked", "request"],
+  &["finished", "done"],
+  &["deploy"],
 ];
+
+/// A word the stand-in reads as `asked`, in the language a test of meaning across languages says it in.
+pub(crate) fn asked_in_korean() -> &'static str {
+  static WORD: LazyLock<String> = LazyLock::new(|| {
+    let words: Value = serde_json::from_str(include_str!("fixtures/korean.json")).unwrap();
+    words["asked"].as_str().unwrap().to_owned()
+  });
+  &WORD
+}
 
 /// The stand-in's vector of a text.
 fn embedded(text: &str) -> Vec<f32> {
@@ -45,7 +54,8 @@ fn embedded(text: &str) -> Vec<f32> {
     .split(|c: char| !c.is_alphanumeric())
     .filter(|word| !word.is_empty())
   {
-    match CONCEPTS.iter().position(|names| names.contains(&word)) {
+    let read = if word == asked_in_korean() { "asked" } else { word };
+    match CONCEPTS.iter().position(|names| names.contains(&read)) {
       Some(concept) => vector[concept] += 1.0,
       None => {
         let hashed = word.bytes().map(usize::from).sum::<usize>() % 4;

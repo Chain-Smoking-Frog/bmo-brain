@@ -11,7 +11,7 @@ use bmo_brain_client::{
 use sqlx::PgPool;
 
 use crate::support::{Served, brain_of, refused, subject};
-use crate::vectors::Gateway;
+use crate::vectors::{Gateway, asked_in_korean};
 
 fn rules() -> Rules {
   Rules {
@@ -105,7 +105,7 @@ async fn korean_and_english_match_one_node_and_the_pieces_match_it_where_the_lon
   let row =
     taught(&served.client, brain, "Name the colour first.", [&["asked request"], &[], &[]], &[]).await;
 
-  for words in ["asked", "부탁해"] {
+  for words in ["asked", asked_in_korean()] {
     let recall = recalled(&served, brain, &turn(words)).await;
     assert_eq!(chosen(&recall), [row], "{words}: {:?}", recall.chosen);
     let trail = &recall.explain.unwrap().chosen[0];
@@ -113,7 +113,7 @@ async fn korean_and_english_match_one_node_and_the_pieces_match_it_where_the_lon
   }
 
   gateway.gate.slow_over.store(400, Ordering::SeqCst);
-  let long = format!("{} 부탁해", "zz ".repeat(400));
+  let long = format!("{} {}", "zz ".repeat(400), asked_in_korean());
   let recall = recalled(&served, brain, &turn(&long)).await;
   assert_eq!(chosen(&recall), [row], "{:?}", recall.chosen);
 }
@@ -156,7 +156,7 @@ async fn the_most_kinds_matched_stand_first_and_a_situation_alone_brings_only_wh
   let ask = RecallAsk {
     room: Some(room),
     speakers: vec![b],
-    ..turn("부탁해 칠해")
+    ..turn("request paint")
   };
   let recall = recalled(&served, brain, &ask).await;
 
@@ -183,11 +183,11 @@ async fn a_recall_closes_nothing_and_says_which_rows_it_may_have_ended() {
   };
   let worded = client.memory_add(brain, &worded).await.unwrap().id;
 
-  let alone = recalled(&served, brain, &turn("끝났어")).await;
+  let alone = recalled(&served, brain, &turn("done")).await;
   assert!(!chosen(&alone).contains(&row), "an ending surfaces nothing: {:?}", alone.chosen);
 
   recalled(&served, brain, &turn("the fence is painted")).await;
-  let both = recalled(&served, brain, &turn("부탁해 끝났어")).await;
+  let both = recalled(&served, brain, &turn("request done")).await;
   assert_eq!(both.ending, [row], "{:?}", both.chosen);
   assert!(both.block.contains("may have ended"), "{}", both.block);
   for id in [row, worded] {
@@ -277,21 +277,21 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
     ..turn(words)
   };
 
-  let asked = recalled(&served, brain, &here("부탁해")).await;
+  let asked = recalled(&served, brain, &here("request")).await;
   assert_eq!(of(&asked), ["a.asked.", "a.room.", "briefly."], "{}", asked.block);
   assert!(!chosen(&asked).contains(&fact), "{:?}", asked.chosen);
-  let done = recalled(&served, brain, &here("끝났어")).await;
+  let done = recalled(&served, brain, &here("done")).await;
   assert_eq!(of(&done), ["a.done.", "briefly."], "{}", done.block);
   let step = RecallAsk {
     step: Some(true),
-    ..here("끝났어")
+    ..here("done")
   };
   // The room's rule is owed at a step as before; the held row comes by its node.
   assert_eq!(of(&recalled(&served, brain, &step).await), ["a.done.", "briefly."]);
 
   let memories = RecallAsk {
     only: Some(Only::Memories),
-    ..here("부탁해")
+    ..here("request")
   };
   let memories = recalled(&served, brain, &memories).await;
   assert!(
@@ -338,7 +338,7 @@ async fn an_explained_recall_names_what_the_budget_left_out_and_records_nothing(
   let ask = RecallAsk {
     session_key: Some("run-a".to_owned()),
     budget_tokens: Some(1),
-    ..turn("부탁해")
+    ..turn("request")
   };
   let recall = client.recall(brain, &ask).await.unwrap();
 
