@@ -1977,6 +1977,12 @@ export interface components {
             previous_value_days: number;
             /**
              * Format: int64
+             * @description The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
+             * @default 1000
+             */
+            recall_ms: number;
+            /**
+             * Format: int64
              * @description The most rows past the threshold, the first of their order, the reranker is given.
              * @default 40
              */

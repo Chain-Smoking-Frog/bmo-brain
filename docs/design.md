@@ -465,6 +465,12 @@ The brain answers a block and a list of what it chose.
   ranked or cut by it. With no reranker named, no words, or an ask it refuses or does not answer within its
   wait, the threshold alone stands over every row, and the health answer counts the recalls ranked and those
   not.
+- **The reranker is waited for within the recall's time:** its `timeout_ms`, or what is left of `recall_ms`
+  less 100 ms where that is shorter, and it is not asked where less than 100 ms is so left. The ask names its
+  wait to the gateway in `x-litellm-timeout`, in seconds.
+- **A failing reranker is paused:** after a failed ask no recall asks it for 10 seconds; then one recall asks,
+  the others still passing it by. Each such ask that fails doubles the pause, up to 5 minutes, and an answer
+  ends it.
 - **What is owed always stands.** Every live `followup`, `promise`, `check` and `state` row about an `item`
   subject the turn names, and every live `rule` about a `room` or `person` subject it names, its room and its
   speakers among them, is handed out first in the searched part, whatever its activation, the budget and the
@@ -485,10 +491,11 @@ The brain answers a block and a list of what it chose.
 - **A release condition that comes true ends the memory.** Where the turn's words hold a row's
   `releaseCondition`, at least the share of its words the rules name, that situation has come true: the row is
   not handed out, and recall moves it to `invalidated` with the moment and the condition as its reason, whether
-  or not the row would have been carried, committed with the rest of the recall or, where a reranker is asked,
-  before it is, so nothing of the database is held while it answers. The answer names each row it released. A
-  held row is never among them: only its holder's withdrawal ends it, and a turn that says its release
-  condition is handed the row all the same (「What a holder leaves」). A step and a probe end none.
+  or not the row would have been carried, committed with the rest of the recall or, where the recall waits
+  for a gateway's answer, before it does, so nothing of the database is held while it waits. The answer names
+  each row it released. A held row is never among them: only its holder's withdrawal ends it, and a turn that
+  says its release condition is handed the row all the same (「What a holder leaves」). A step and a probe end
+  none.
 - **Only live rows, with their span.** A row goes out with the dates it holds for, since its `validFrom` and,
   where it has one, until its `validTo`; a row whose predecessor was superseded lately goes out with one line
   saying what the previous value was and until when, or that the previous value was retracted.
@@ -550,6 +557,9 @@ A memory is also searched by its meaning, as a vector its text is embedded into,
   did not answer at all; where it answers that it does not know the model, the search asks it nothing further
   while that state stands. The health answer carries how many asks used vectors, how many words alone, how many
   were skipped, and whether the gateway knows the model it names.
+- **A query's vector is waited for at most `query_timeout_ms`,** the ask naming that wait to the gateway in
+  `x-litellm-timeout`; past it the ask is answered by words alone and counted as skipped. A recall embeds its
+  words while it reads the brain.
 
 ## What the brain counts
 

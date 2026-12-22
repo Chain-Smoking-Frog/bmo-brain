@@ -9,8 +9,21 @@ use std::time::Duration;
 
 use bmo_brain_client::{HttpClient, RerankerHealth};
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
-use super::vectors::{cut, gateway_sentence};
+use super::vectors::{PATIENCE_HEADER, cut, gateway_sentence};
+
+/// How long no recall asks the reranker after a failure; each failed ask after a pause doubles it.
+const PAUSE: Duration = Duration::from_secs(10);
+
+/// The most that pause grows to.
+const PAUSE_MOST: Duration = Duration::from_secs(300);
+
+/// What a recall keeps of its time for what follows the reranker's answer.
+const KEPT_AFTER: Duration = Duration::from_millis(100);
+
+/// The least of a recall's time the reranker is asked in.
+const WAIT_LEAST: Duration = Duration::from_millis(100);
 
 /// The reranker's settings (docs/boundary-api.md, 「Configuration」).
 #[derive(Clone, Debug, Deserialize)]
@@ -33,7 +46,7 @@ pub struct RerankerConfig {
   /// Where the words and each row's text are cut, by the conservative count of `estimated_tokens`.
   #[serde(default = "default_max_tokens")]
   pub max_tokens: usize,
-  /// How long a recall waits for the reranker's answer, in milliseconds.
+  /// The most a recall waits for the reranker's answer, in milliseconds.
   #[serde(default = "default_timeout_ms")]
   pub timeout_ms: u64,
 }
@@ -47,7 +60,7 @@ fn default_max_tokens() -> usize {
 }
 
 fn default_timeout_ms() -> u64 {
-  3_000
+  500
 }
 
 #[derive(Serialize)]
@@ -68,6 +81,20 @@ struct RerankResult {
   relevance_score: f64,
 }
 
+/// The pause standing after a failed ask.
+#[derive(Debug)]
+struct Pause {
+  until: Instant,
+  length: Duration,
+}
+
+/// One ask a recall was let make: how long it waits, and whether it is the one sent first after a pause.
+#[derive(Debug)]
+pub(crate) struct Turn {
+  patience: Duration,
+  after_pause: bool,
+}
+
 /// The reranker named, if any, and what the recalls came to.
 #[derive(Debug)]
 pub struct Reranker {
@@ -76,6 +103,7 @@ pub struct Reranker {
   reranked_asks: AtomicI64,
   unreranked_asks: AtomicI64,
   last_error: Mutex<Option<String>>,
+  pause: Mutex<Option<Pause>>,
 }
 
 impl Reranker {
@@ -88,12 +116,48 @@ impl Reranker {
       reranked_asks: AtomicI64::new(0),
       unreranked_asks: AtomicI64::new(0),
       last_error: Mutex::new(None),
+      pause: Mutex::new(None),
     }
   }
 
-  /// Whether a recall of these words has a reranker to ask.
-  pub(crate) fn asks(&self, words: &str) -> bool {
-    self.config.is_some() && !words.trim().is_empty()
+  /// The ask a recall of these words with `left` of its time may make; none where no reranker is named, there
+  /// are no words, too little time is left, or a pause stands. Past a pause one recall is let ask, the pause
+  /// standing again for the others until its answer.
+  pub(crate) fn admit(&self, words: &str, left: Duration) -> Option<Turn> {
+    let config = self.config.as_ref()?;
+    let left = left.saturating_sub(KEPT_AFTER);
+    if words.trim().is_empty() || left < WAIT_LEAST {
+      return None;
+    }
+    let patience = left.min(Duration::from_millis(config.timeout_ms));
+    let mut pause = self.pause.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let after_pause = match pause.as_mut() {
+      None => false,
+      Some(stood) => {
+        let now = Instant::now();
+        if now < stood.until {
+          return None;
+        }
+        stood.until = now + stood.length;
+        true
+      }
+    };
+    Some(Turn { patience, after_pause })
+  }
+
+  /// A failed ask opens a pause, or doubles the one it was sent after; the other asks in flight as it opened
+  /// leave it as it is.
+  fn pause_after(&self, turn: &Turn) {
+    let mut pause = self.pause.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let length = match pause.as_ref() {
+      None => PAUSE,
+      Some(stood) if turn.after_pause => (stood.length * 2).min(PAUSE_MOST),
+      Some(_) => return,
+    };
+    *pause = Some(Pause {
+      until: Instant::now() + length,
+      length,
+    });
   }
 
   /// A recall counted whose rows the reranker did not rank.
@@ -103,8 +167,14 @@ impl Reranker {
 
   /// Each document's score against the words, in the documents' order, the recall counted as ranked; none where
   /// the reranker refused, did not answer in time or answered otherwise than with a score for each.
-  pub(crate) async fn scores(&self, words: &str, documents: &[String]) -> Option<Vec<f64>> {
-    let answered = self.ask(words, documents).await;
+  pub(crate) async fn scores(&self, turn: Turn, words: &str, documents: &[String]) -> Option<Vec<f64>> {
+    let answered = tokio::time::timeout(turn.patience, self.ask(words, documents, turn.patience))
+      .await
+      .unwrap_or_else(|_| Err(format!("no answer within {} ms", turn.patience.as_millis())));
+    match &answered {
+      Ok(_) => *self.pause.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None,
+      Err(_) => self.pause_after(&turn),
+    }
     let mut last = self.last_error.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match answered {
       Ok(scores) => {
@@ -124,7 +194,12 @@ impl Reranker {
     }
   }
 
-  async fn ask(&self, words: &str, documents: &[String]) -> Result<Vec<f64>, String> {
+  async fn ask(
+    &self,
+    words: &str,
+    documents: &[String],
+    patience: Duration,
+  ) -> Result<Vec<f64>, String> {
     let (Some(config), Some(http)) = (&self.config, &self.http) else {
       return Err("no reranker is named".to_owned());
     };
@@ -139,8 +214,10 @@ impl Reranker {
       query: &query,
       documents: &documents,
     };
-    let patience = Duration::from_millis(config.timeout_ms);
-    let asking = |bearer: &str| http.post(&address).bearer_auth(bearer).timeout(patience).json(&ask).send();
+    let asking = |bearer: &str| {
+      let asked = http.post(&address).bearer_auth(bearer);
+      asked.header(PATIENCE_HEADER, patience.as_secs_f64().to_string()).json(&ask).send()
+    };
     let answer = crate::config::under_keys(config.unit_key.as_deref(), key.trim(), asking)
       .await
       .map_err(|why| format!("{address}: {why}"))?;

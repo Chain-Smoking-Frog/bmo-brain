@@ -1131,6 +1131,8 @@ pub struct Injected {
 pub struct Rules {
   /// The tokens a recall block holds where the ask names no budget.
   pub budget_tokens: i64,
+  /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
+  pub recall_ms: i64,
   /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
   pub bm25_k1: f64,
   /// BM25's `b`: how much a row's length relative to the brain's mean weighs on a matched stem.
@@ -1186,6 +1188,7 @@ impl Default for Rules {
   fn default() -> Self {
     Self {
       budget_tokens: 1_800,
+      recall_ms: 1_000,
       bm25_k1: 1.2,
       bm25_b: 0.75,
       vector_candidates: 40,

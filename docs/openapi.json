@@ -2768,6 +2768,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "recall_ms": {
+            "default": 1000,
+            "description": "The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.",
+            "format": "int64",
+            "type": "integer"
+          },
           "rerank_candidates": {
             "default": 40,
             "description": "The most rows past the threshold, the first of their order, the reranker is given.",
@@ -2819,6 +2825,7 @@
         },
         "required": [
           "budget_tokens",
+          "recall_ms",
           "bm25_k1",
           "bm25_b",
           "vector_candidates",

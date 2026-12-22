@@ -19,6 +19,9 @@ const KEY: &str = "stand-in-key";
 struct Gate {
   scores: Arc<Mutex<Vec<(&'static str, f64)>>>,
   refusing: Arc<AtomicBool>,
+  hanging: Arc<AtomicBool>,
+  /// The wait each ask named in its header.
+  patience: Arc<Mutex<Vec<String>>>,
   asked: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -31,7 +34,12 @@ async fn rerank(
   if bearer != Some(&format!("Bearer {KEY}")) {
     return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "unauthorized" })));
   }
+  let patience = headers.get("x-litellm-timeout").and_then(|value| value.to_str().ok());
+  gate.patience.lock().unwrap().extend(patience.map(str::to_owned));
   gate.asked.lock().unwrap().push(ask.clone());
+  if gate.hanging.load(Ordering::SeqCst) {
+    std::future::pending::<()>().await;
+  }
   if gate.refusing.load(Ordering::SeqCst) {
     return (StatusCode::BAD_REQUEST, Json(json!({ "error": { "message": "no such model" } })));
   }
@@ -102,6 +110,22 @@ impl Reranking {
   /// Every ask from here on refused.
   pub fn refuse(&self) {
     self.gate.refusing.store(true, Ordering::SeqCst);
+  }
+
+  /// Every ask from here on left unanswered.
+  pub fn hang(&self) {
+    self.gate.hanging.store(true, Ordering::SeqCst);
+  }
+
+  /// Every ask from here on answered with scores again.
+  pub fn mend(&self) {
+    self.gate.refusing.store(false, Ordering::SeqCst);
+    self.gate.hanging.store(false, Ordering::SeqCst);
+  }
+
+  /// The wait each ask named, in order.
+  pub fn patience(&self) -> Vec<String> {
+    self.gate.patience.lock().unwrap().clone()
   }
 
   /// The bodies it was asked with, in order.

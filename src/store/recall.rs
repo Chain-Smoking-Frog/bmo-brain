@@ -3,16 +3,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bmo_brain_client::{
   Fold, Memory, MemoryStatus, Probed, Recall, RecallAsk, RecallChoice, RecallPart, SubjectKey,
 };
 use sqlx::PgConnection;
+use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use super::brains::{brain_of, event_scope, given, subject_id};
 use super::misses::Asked;
 use super::reading::{Offering, Reading};
-use super::rerank::before_cliff;
+use super::rerank::{Turn, before_cliff};
 use super::rules::{Rules, tokens};
 use super::sheets::sheet_rows;
 use super::spread::{Node, Walk};
@@ -465,14 +468,14 @@ impl Store {
   /// The first `rerank_candidates` of these rows, in their order, ordered again by the reranker's scores against
   /// the turn's words and cut before the largest drop between two neighbours of at least `rerank_cliff`; every row
   /// as it stood where the reranker gave no scores.
-  async fn rerank(&self, words: &str, standing: &mut Vec<Weighed>) {
+  async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) {
     let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
     let documents: Vec<String> = standing
       .iter()
       .take(most)
       .map(|weighed| row_text(&weighed.memory.text, weighed.memory.recall_condition.as_deref()))
       .collect();
-    let Some(scores) = self.reranker.scores(words, &documents).await else {
+    let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
       return;
     };
     standing.truncate(scores.len());
@@ -539,6 +542,7 @@ impl Store {
   }
 
   async fn recall_for(&self, brain_id: i64, ask: &RecallAsk, purpose: Purpose) -> Held<Recall> {
+    let started = Instant::now();
     if let Some(session) = &ask.session_key {
       given("sessionKey", session)?;
     }
@@ -549,8 +553,12 @@ impl Store {
       }
       None => self.rules.budget_tokens,
     };
-    // The turn's words embedded before anything of the brain is held, so the gateway's answer holds nothing up.
-    let query = if purpose == Purpose::Probe { None } else { self.query_vector(&ask.words).await };
+    // The turn's words embedded beside the reading of the brain, on a task of their own that ends with the recall.
+    let mut embedding = JoinSet::new();
+    if purpose != Purpose::Probe {
+      let (store, words) = (self.clone(), ask.words.clone());
+      embedding.spawn(async move { store.query_vector(&words).await });
+    }
     let at = now();
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
@@ -639,6 +647,19 @@ impl Store {
     let mut cues = Cues::over(&reading, &named, &turn_stems);
     let mut standing = self.reached(&mut tx, &reading, opened_at, &cues, &asked, &core_ids).await?;
 
+    // The gateway is waited for with nothing of the database held: what the recall has written so far, the rows
+    // it released among it, is committed first.
+    let answered = match embedding.try_join_next() {
+      Some(answered) => Some(answered),
+      None if embedding.is_empty() => None,
+      None => {
+        self.commit(tx).await?;
+        let answered = embedding.join_next().await;
+        tx = self.begin().await?;
+        answered
+      }
+    };
+    let query = answered.transpose().map_err(|why| Fault::Failed(why.to_string()))?.flatten();
     if let Some(query) = &query {
       let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
       let near = self.nearest_live(&mut tx, brain_id, query, kept).await?;
@@ -703,12 +724,16 @@ impl Store {
 
     // The reranker is waited for with nothing of the database held: what the recall has written so far, the rows
     // it released among it, is committed first.
-    if !standing.is_empty() && self.reranker.asks(&ask.words) {
-      self.commit(tx).await?;
-      self.rerank(&ask.words, &mut standing).await;
-      tx = self.begin().await?;
-    } else if !standing.is_empty() {
-      self.reranker.passed();
+    if !standing.is_empty() {
+      let kept_to = Duration::from_millis(u64::try_from(self.rules.recall_ms).unwrap_or(0));
+      match self.reranker.admit(&ask.words, kept_to.saturating_sub(started.elapsed())) {
+        Some(turn) => {
+          self.commit(tx).await?;
+          self.rerank(turn, &ask.words, &mut standing).await;
+          tx = self.begin().await?;
+        }
+        None => self.reranker.passed(),
+      }
     }
 
     // One step of a session at a time from here, so steps that run at once hand a row once. A whole recall takes

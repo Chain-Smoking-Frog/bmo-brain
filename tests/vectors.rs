@@ -62,6 +62,10 @@ struct Gate {
   /// The most characters of a text the stand-in takes, none where zero; it refuses a batch holding a longer one,
   /// and always refuses a text that says `unembeddable`, as an engine refuses a text past its context.
   limit: Arc<AtomicUsize>,
+  /// Whether it leaves every ask unanswered.
+  hanging: Arc<AtomicBool>,
+  /// The wait each ask named in its header, none where it named none.
+  patience: Arc<std::sync::Mutex<Vec<Option<String>>>>,
   /// Every text it was handed, in order.
   seen: Arc<std::sync::Mutex<Vec<String>>>,
   /// The clock of the test's runtime at each ask: the time an ask stands at, rather than the time the test
@@ -76,6 +80,11 @@ async fn embeddings(
 ) -> (StatusCode, Json<Value>) {
   gate.asks.fetch_add(1, Ordering::SeqCst);
   gate.asked_at.lock().unwrap().push(tokio::time::Instant::now());
+  let patience = headers.get("x-litellm-timeout").and_then(|value| value.to_str().ok());
+  gate.patience.lock().unwrap().push(patience.map(str::to_owned));
+  if gate.hanging.load(Ordering::SeqCst) {
+    std::future::pending::<()>().await;
+  }
   if gate.down.load(Ordering::SeqCst) {
     return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "down" })));
   }
@@ -135,6 +144,8 @@ impl Gateway {
       limit: Arc::new(AtomicUsize::new(0)),
       seen: Arc::new(std::sync::Mutex::new(Vec::new())),
       asked_at: Arc::new(std::sync::Mutex::new(Vec::new())),
+      hanging: Arc::new(AtomicBool::new(false)),
+      patience: Arc::new(std::sync::Mutex::new(Vec::new())),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -160,6 +171,8 @@ impl Gateway {
       dims: DIMS,
       batch: 2,
       max_tokens: 480,
+      // Far past what a busy machine takes; a test of the wait names its own.
+      query_timeout_ms: 30_000,
       // The stand-in reads every word of a text, so the tests embed queries bare unless one asks otherwise.
       query_instruction: String::new(),
       // The waits the service itself stands at: a test that means to wait holds the clock and names its own.
@@ -737,4 +750,26 @@ async fn a_model_the_gateway_does_not_know_waits_the_long_pause_and_no_write_sho
   assert!(health.unknown_model.is_none());
   embedder.abort();
   drop(held);
+}
+
+#[tokio::test]
+async fn a_gateway_that_does_not_answer_is_waited_for_briefly_and_words_alone_answer() {
+  let gateway = Gateway::new().await;
+  let mut config = gateway.config("stand-in");
+  config.query_timeout_ms = 100;
+  let served = Served::embedding(config).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let car = client.memory_add(brain, &memory("The car is red.")).await.unwrap();
+  served.store.embed_backlog().await.unwrap();
+  gateway.gate.hanging.store(true, Ordering::SeqCst);
+
+  let turn = recall(client, brain, "where is my car").await;
+
+  assert!(turn.chosen.iter().any(|c| c.memory_id == car.id), "{:?}", turn.chosen);
+  assert!(turn.chosen.iter().all(|c| c.vector_similarity.is_none()), "{:?}", turn.chosen);
+  let health = client.health().await.unwrap().embedding.unwrap();
+  assert_eq!((health.vector_asks, health.word_asks, health.vector_skipped), (0, 1, 1));
+  // The backlog's ask names no wait; the query's names its own.
+  assert_eq!(*gateway.gate.patience.lock().unwrap(), [None, Some("0.1".to_owned())]);
 }

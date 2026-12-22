@@ -4,8 +4,25 @@
 
 use crate::support;
 
+use std::time::Duration;
+
 use bmo_brain_client::{BrainClient, NewBrain, NewMemory, Recall, RecallAsk, Rules, SubjectKey};
 use support::{Reranking, Served, labels};
+
+/// The rules with a recall's time far past what a busy machine takes, so the reranker is always asked.
+fn rules() -> Rules {
+  Rules {
+    recall_ms: 60_000,
+    ..Rules::default()
+  }
+}
+
+/// The clock moved on by these seconds, none of them waited.
+async fn later(seconds: u64) {
+  tokio::time::pause();
+  tokio::time::advance(Duration::from_secs(seconds)).await;
+  tokio::time::resume();
+}
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -77,7 +94,7 @@ fn handed(recall: &Recall) -> Vec<i64> {
 async fn the_rows_go_by_the_rerankers_scores_and_are_cut_before_the_largest_drop() {
   let gateway = Reranking::new().await;
   gateway.score(&[("gate", 0.2), ("well", 0.85), ("path", 0.9)]);
-  let served = Served::reranking(gateway.config(), Rules::default()).await;
+  let served = Served::reranking(gateway.config(), rules()).await;
   let client = &served.client;
   let (brain, [_, well, path]) = orchard(client).await;
   let item = SubjectKey {
@@ -129,7 +146,7 @@ async fn the_reranker_is_given_the_first_rows_alone_and_an_even_fall_of_scores_c
   gateway.score(&[("gate", 0.7), ("well", 0.8), ("path", 0.9)]);
   let rules = Rules {
     rerank_candidates: 2,
-    ..Rules::default()
+    ..rules()
   };
   let served = Served::reranking(gateway.config(), rules).await;
   let client = &served.client;
@@ -147,7 +164,7 @@ async fn the_reranker_is_given_the_first_rows_alone_and_an_even_fall_of_scores_c
 #[tokio::test]
 async fn a_row_is_ranked_by_its_text_with_its_condition() {
   let gateway = Reranking::new().await;
-  let served = Served::reranking(gateway.config(), Rules::default()).await;
+  let served = Served::reranking(gateway.config(), rules()).await;
   let client = &served.client;
   let (brain, _) = orchard(client).await;
   client
@@ -184,8 +201,8 @@ async fn where_no_reranker_answers_the_threshold_alone_stands() {
   unanswered.address = gone;
   for (served, named, fails) in [
     (Served::new().await, false, false),
-    (Served::reranking(gateway.config(), Rules::default()).await, true, true),
-    (Served::reranking(unanswered, Rules::default()).await, true, true),
+    (Served::reranking(gateway.config(), rules()).await, true, true),
+    (Served::reranking(unanswered, rules()).await, true, true),
   ] {
     let client = &served.client;
     let (brain, ids) = orchard(client).await;
@@ -200,6 +217,90 @@ async fn where_no_reranker_answers_the_threshold_alone_stands() {
     assert_eq!(health.last_error.is_some(), fails, "{:?}", health.last_error);
   }
   assert_eq!(gateway.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn an_unanswering_reranker_is_waited_for_briefly_and_then_asked_by_one_recall_after_a_pause() {
+  let gateway = Reranking::new().await;
+  gateway.hang();
+  let mut config = gateway.config();
+  config.timeout_ms = 100;
+  let served = Served::reranking(config, rules()).await;
+  let client = &served.client;
+  let (brain, ids) = orchard(client).await;
+
+  for _ in 0..3 {
+    assert_eq!(handed(&client.recall(brain, &ask(vec![])).await.unwrap()), ids);
+  }
+  assert_eq!(gateway.asked().len(), 1);
+  assert_eq!(gateway.patience(), ["0.1"]);
+  let health = client.health().await.unwrap().reranker;
+  assert_eq!((health.reranked_asks, health.unreranked_asks), (0, 3));
+  assert!(health.last_error.is_some());
+
+  later(10).await;
+  let question = ask(vec![]);
+  let (first, second, third) = tokio::join!(
+    client.recall(brain, &question),
+    client.recall(brain, &question),
+    client.recall(brain, &question)
+  );
+  for recall in [first, second, third] {
+    assert_eq!(handed(&recall.unwrap()), ids);
+  }
+  assert_eq!(gateway.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn each_failure_after_a_pause_doubles_it_up_to_five_minutes_and_an_answer_ends_it() {
+  let gateway = Reranking::new().await;
+  gateway.refuse();
+  let served = Served::reranking(gateway.config(), rules()).await;
+  let client = &served.client;
+  let (brain, _) = orchard(client).await;
+  let question = ask(vec![]);
+
+  client.recall(brain, &question).await.unwrap();
+  let mut asked = 1;
+  for pause in [10, 20, 40, 80, 160, 300, 300] {
+    later(pause - 5).await;
+    client.recall(brain, &question).await.unwrap();
+    assert_eq!(gateway.asked().len(), asked, "asked before {pause} seconds passed");
+    later(5).await;
+    client.recall(brain, &question).await.unwrap();
+    asked += 1;
+    assert_eq!(gateway.asked().len(), asked, "not asked after {pause} seconds");
+  }
+
+  gateway.mend();
+  later(300).await;
+  client.recall(brain, &question).await.unwrap();
+  client.recall(brain, &question).await.unwrap();
+  assert_eq!(gateway.asked().len(), asked + 2);
+  // The pause after the next failure is the first one again.
+  gateway.refuse();
+  client.recall(brain, &question).await.unwrap();
+  later(10).await;
+  client.recall(brain, &question).await.unwrap();
+  assert_eq!(gateway.asked().len(), asked + 4);
+}
+
+#[tokio::test]
+async fn a_recall_with_too_little_of_its_time_left_does_not_ask_the_reranker() {
+  let gateway = Reranking::new().await;
+  let rules = Rules {
+    recall_ms: 150,
+    ..Rules::default()
+  };
+  let served = Served::reranking(gateway.config(), rules).await;
+  let client = &served.client;
+  let (brain, ids) = orchard(client).await;
+
+  assert_eq!(handed(&client.recall(brain, &ask(vec![])).await.unwrap()), ids);
+
+  assert!(gateway.asked().is_empty());
+  let health = client.health().await.unwrap().reranker;
+  assert_eq!((health.reranked_asks, health.unreranked_asks, health.last_error), (0, 1, None));
 }
 
 #[test]

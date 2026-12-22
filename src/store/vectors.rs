@@ -28,6 +28,9 @@ const UNKNOWN_MODEL_PAUSE: Duration = Duration::from_secs(60);
 /// no `unknown_model_pause_most_ms`.
 const UNKNOWN_MODEL_PAUSE_MOST: Duration = Duration::from_secs(3600);
 
+/// The header telling the gateway how many seconds an ask is waited for.
+pub(crate) const PATIENCE_HEADER: &str = "x-litellm-timeout";
+
 /// The text the gateway is asked to embed before a refused text is recorded as the model's to refuse.
 const PROBE: &str = "ok";
 
@@ -61,6 +64,9 @@ pub struct EmbeddingConfig {
   /// Where a text is cut, by the conservative count of `estimated_tokens`, held under the engine's context.
   #[serde(default = "default_max_tokens")]
   pub max_tokens: usize,
+  /// How long an ask waits for its query's vector before it goes by words alone, in milliseconds.
+  #[serde(default = "default_query_timeout_ms")]
+  pub query_timeout_ms: u64,
   /// The instruction a query is embedded after; none where it is empty.
   #[serde(default = "default_query_instruction")]
   pub query_instruction: String,
@@ -79,6 +85,10 @@ pub struct EmbeddingConfig {
 
 fn default_max_tokens() -> usize {
   480
+}
+
+fn default_query_timeout_ms() -> u64 {
+  500
 }
 
 fn default_query_instruction() -> String {
@@ -260,7 +270,11 @@ impl Vectors {
   /// answered that the name it was given is not one it holds, refused where it answered that the ask is not one
   /// it takes, or down otherwise. An answer that carries vectors ends the state the first kind opens, and both
   /// endings of that state are said in the journal, once each.
-  async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, GatewayFault> {
+  async fn embed(
+    &self,
+    texts: &[String],
+    patience: Option<Duration>,
+  ) -> Result<Vec<Vec<f32>>, GatewayFault> {
     let (Some(config), Some(http)) = (&self.config, &self.http) else {
       return Err(GatewayFault::Down("no embedding model is named".to_owned()));
     };
@@ -271,7 +285,13 @@ impl Vectors {
       model: &config.model,
       input: texts,
     };
-    let asking = |bearer: &str| http.post(&address).bearer_auth(bearer).json(&ask).send();
+    let asking = |bearer: &str| {
+      let mut asked = http.post(&address).bearer_auth(bearer);
+      if let Some(patience) = patience {
+        asked = asked.header(PATIENCE_HEADER, patience.as_secs_f64().to_string());
+      }
+      asked.json(&ask).send()
+    };
     let answer = crate::config::under_keys(config.unit_key.as_deref(), key.trim(), asking)
       .await
       .map_err(|why| GatewayFault::Down(format!("{address}: {why}")))?;
@@ -323,12 +343,25 @@ impl Vectors {
     Ok(vectors)
   }
 
+  /// `embed` given up on after `patience`, the whole of it, a second key's ask and the answer's body too.
+  async fn embed_within(
+    &self,
+    texts: &[String],
+    patience: Duration,
+  ) -> Result<Vec<Vec<f32>>, GatewayFault> {
+    tokio::time::timeout(patience, self.embed(texts, Some(patience)))
+      .await
+      .unwrap_or_else(|_| {
+        Err(GatewayFault::Down(format!("no query vector within {} ms", patience.as_millis())))
+      })
+  }
+
   /// One text embedded, cut to half as many tokens each time the gateway refuses it, down to the fewest: its
   /// vector, none where it was refused even then, or why the gateway gave it no vector.
   async fn embed_one(&self, text: &str, most: f64) -> Result<Option<Vec<f32>>, EmbedFailure> {
     let mut budget = most;
     loop {
-      match self.embed(&[cut(text, budget)]).await {
+      match self.embed(&[cut(text, budget)], None).await {
         Ok(mut vectors) => return Ok(vectors.pop()),
         // An answer that the model is out of the gateway's table ends the ask: cutting the text answers nothing.
         Err(GatewayFault::UnknownModel(why)) => return Err(EmbedFailure::UnknownModel(why)),
@@ -336,7 +369,7 @@ impl Vectors {
         // Refused even at the fewest tokens: the text is the model's to refuse only where the gateway takes a
         // text of two letters, else the gateway itself refuses every ask, and nothing is recorded.
         Err(GatewayFault::Refused(why)) => {
-          return match self.embed(&[PROBE.to_owned()]).await {
+          return match self.embed(&[PROBE.to_owned()], None).await {
             Ok(_) => Ok(None),
             Err(_) => Err(EmbedFailure::Failed(format!("{why}, and it refuses a text of two letters too"))),
           };
@@ -571,7 +604,7 @@ impl Store {
         .collect();
       // A batch the gateway refuses is embedded one text at a time, each cut shorter while it is refused; a text
       // refused even at the fewest tokens is recorded as one the model does not embed.
-      let vectors: Vec<Option<Vec<f32>>> = match self.vectors.embed(&texts).await {
+      let vectors: Vec<Option<Vec<f32>>> = match self.vectors.embed(&texts, None).await {
         Ok(vectors) => vectors.into_iter().map(Some).collect(),
         // An answer that the gateway does not know the model ends the pass at once: the texts are the same
         // texts the next ask would carry, and every one of them would come back the same way.
@@ -659,7 +692,8 @@ impl Store {
       return None;
     };
     let text = query_text(words, &config.query_instruction, config.max_tokens as f64);
-    match vectors.embed(&[text]).await {
+    let patience = Duration::from_millis(config.query_timeout_ms);
+    match vectors.embed_within(&[text], patience).await {
       Ok(mut answered) => {
         vectors.answered();
         match answered.pop().as_deref().and_then(unit) {
