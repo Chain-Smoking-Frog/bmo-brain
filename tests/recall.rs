@@ -647,3 +647,57 @@ async fn steps_of_one_session_run_at_once_hand_each_row_once() {
     assert_eq!(handed, rules, "{session}");
   }
 }
+
+#[tokio::test]
+async fn the_searched_part_keeps_its_share_past_a_core_and_owed_rows_that_spend_the_budget() {
+  let mut answers = Vec::new();
+  for searched_share in [0.0, Rules::default().searched_share] {
+    let served = Served::ruled(Rules {
+      searched_share,
+      ..Rules::default()
+    })
+    .await;
+    let client = &served.client;
+    let brain = brain_of(client).await;
+    let room = subject("room", "room:a");
+    let standing = NewMemory {
+      kind: "situation".to_owned(),
+      ..memory("Answer briefly and name the orchard row first.", 9, std::slice::from_ref(&room))
+    };
+    let standing = client.memory_add(brain, &standing).await.unwrap().id;
+    let mut rules = Vec::new();
+    for text in ["shed", "well", "barn", "gate"].map(|place| format!("Members may ask about the {place}."))
+    {
+      let rule = NewMemory {
+        kind: "rule".to_owned(),
+        ..memory(&text, 5, std::slice::from_ref(&room))
+      };
+      rules.push(client.memory_add(brain, &rule).await.unwrap().id);
+    }
+    for n in 0..6 {
+      let note = memory(&format!("The kiln log {n} is kept by the door."), 5, &[]);
+      client.memory_add(brain, &note).await.unwrap();
+    }
+    let turn = RecallAsk {
+      room: Some(room),
+      ..ask(&[], "kiln", Some(90))
+    };
+    let recall = client.recall(brain, &turn).await.unwrap();
+    assert_eq!(recall.chosen[0].memory_id, standing, "{:?}", recall.chosen);
+    let owed: Vec<i64> = recall.chosen.iter().filter(|c| c.must).map(|c| c.memory_id).collect();
+    assert_eq!(owed, rules, "{:?}", recall.chosen);
+    answers.push(recall);
+  }
+  let [without, with] = &answers[..] else {
+    panic!("two answers");
+  };
+  let found = |recall: &Recall| {
+    let found = recall.chosen.iter().filter(|c| c.part == RecallPart::Searched && !c.must);
+    found.map(|c| c.token_count).collect::<Vec<_>>()
+  };
+  assert!(without.token_count > without.budget_tokens, "{:?}", without.chosen);
+  assert!(found(without).is_empty(), "{:?}", without.chosen);
+  assert!(!found(with).is_empty(), "{:?}", with.chosen);
+  assert!(found(with).iter().sum::<i64>() <= 30, "{:?}", with.chosen);
+  assert_eq!(with.chosen[..without.chosen.len()], without.chosen[..]);
+}

@@ -767,8 +767,9 @@ impl Store {
     }
 
     // The block: the core first, then what is owed to a named subject, then the rest of the searched part by
-    // Maximal Marginal Relevance over their order, under the budget, a row's relevance there being the reranker's
-    // score where it was ranked again and its activation where not.
+    // Maximal Marginal Relevance over their order, under what is left of the budget or its `searched_share`,
+    // whichever is more, a row's relevance there being the reranker's score where it was ranked again and its
+    // activation where not.
     let core: Vec<Weighed> =
       core.into_iter().map(|memory| self.weigh(memory, &reading, &cues, &asked)).collect();
     let replacing: Vec<i64> = core
@@ -817,7 +818,8 @@ impl Store {
         cost: *cost,
       })
       .collect();
-    for place in diverse(&offered, &chosen_stems, self.rules.mmr_lambda, budget - spent) {
+    let room = (budget - spent).max((budget as f64 * self.rules.searched_share) as i64);
+    for place in diverse(&offered, &chosen_stems, self.rules.mmr_lambda, room) {
       let (weighed, (line, cost)) = (&standing[place], std::mem::take(&mut searched[place]));
       spent += cost;
       lines.push(line);

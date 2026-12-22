@@ -380,8 +380,10 @@ The brain answers a block and a list of what it chose.
 
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
-  spoke, and what a holder left), and the searched part, chosen by activation. No line of either part runs
-  past the budget, a marked one no more than another, but for what is owed (below).
+  spoke, and what a holder left), and the searched part, chosen by activation. No line of the core runs past
+  the budget, a marked one no more than another. The searched part keeps a share of the budget for itself,
+  `searched_share`, a third where none is named: what it chooses runs within what the core and the owed rows
+  left of the budget or within that share, whichever is more, so a block may run past the budget.
 - **No rule of the room stands in the core.** A room's rules reach a turn that names the room as what is owed
   to it (below), in the searched part.
 - **The core carries the head of each speaker's sheet:** the first of their facts in the sheet's order
@@ -485,9 +487,9 @@ The brain answers a block and a list of what it chose.
   order. Where the rows were reranked, the order is the scores' and the reranker's score stands where the
   activation does. R_i is that value rescaled to 0 to 1 between the least and the greatest of the candidates,
   for this arithmetic alone, so the two terms stand on one scale; where every candidate's is the same, R_i is
-  one. A line that would carry the block past the budget is passed over, and the selection runs until the
-  candidates are spent, so a near-double of a row in the block comes late and is the first the budget leaves
-  out.
+  one. A line that would carry the chosen rows past their room, what is left of the budget or the searched
+  part's share of it, is passed over, and the selection runs until the candidates are spent, so a near-double
+  of a row in the block comes late and is the first the room leaves out.
 - **A release condition that comes true ends the memory.** Where the turn's words hold a row's
   `releaseCondition`, at least the share of its words the rules name, that situation has come true: the row is
   not handed out, and recall moves it to `invalidated` with the moment and the condition as its reason, whether
@@ -782,7 +784,7 @@ caller gives, reads nothing in it, and lets that key alone, and nothing else, en
   Where a holder's instructions are long, the row carried into a turn says when to read the whole of them,
   and the whole stands in the same brain under the same key.
 - **They stand on every turn.** A recall carries every live held row in its core, ahead of the searched
-  part and kept within the block's budget as every line is (「Recall」). A caller that reads a brain directly
+  part and kept within the block's budget as every core line is (「Recall」). A caller that reads a brain directly
   lists what is held with the same reads that list any memory, by `held` where it wants the held rows or the
   brain's own alone: a held row is a memory, read, counted and used as one (「Memories」). The
   situation a held row says when it is needed is words for the agent that reads them; the brain never reads

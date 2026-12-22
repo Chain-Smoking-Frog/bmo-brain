@@ -1898,7 +1898,7 @@ export interface components {
             bm25_k1: number;
             /**
              * Format: int64
-             * @description The tokens a recall block holds where the ask names no budget.
+             * @description The token budget of a recall block where the ask names none.
              * @default 1800
              */
             budget_tokens: number;
@@ -2017,6 +2017,12 @@ export interface components {
              * @default 3600000
              */
             same_session_ms: number;
+            /**
+             * Format: double
+             * @description The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
+             * @default 0.3333333333333333
+             */
+            searched_share: number;
             /**
              * Format: int64
              * @description The importance at which an unconsolidated episode tags its room's episodes written around it.

@@ -2692,7 +2692,7 @@
           },
           "budget_tokens": {
             "default": 1800,
-            "description": "The tokens a recall block holds where the ask names no budget.",
+            "description": "The token budget of a recall block where the ask names none.",
             "format": "int64",
             "type": "integer"
           },
@@ -2810,6 +2810,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "searched_share": {
+            "default": 0.3333333333333333,
+            "description": "The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.",
+            "format": "double",
+            "type": "number"
+          },
           "tag_importance": {
             "default": 8,
             "description": "The importance at which an unconsolidated episode tags its room's episodes written around it.",
@@ -2825,6 +2831,7 @@
         },
         "required": [
           "budget_tokens",
+          "searched_share",
           "recall_ms",
           "bm25_k1",
           "bm25_b",

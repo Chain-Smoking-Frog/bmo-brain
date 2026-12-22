@@ -214,3 +214,18 @@ fn a_walk_that_could_not_end_is_refused_as_the_configuration_is_read() {
   }
   std::fs::remove_file(&file).unwrap();
 }
+
+#[test]
+fn a_searched_share_outside_nought_to_one_is_refused_as_the_configuration_is_read() {
+  let file = std::env::temp_dir().join(format!("bmo-brain-share-{}.toml", std::process::id()));
+  let read = |rules: &str| {
+    let written = format!("listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndatabase = \"d\"\n[rules]\n{rules}\n");
+    std::fs::write(&file, written).unwrap();
+    bmo_brain::config::Config::read(&file)
+  };
+  assert!(read("searched_share = 0.0").is_ok());
+  for bad in ["searched_share = -0.1", "searched_share = 1.5"] {
+    assert!(read(bad).is_err(), "{bad}");
+  }
+  std::fs::remove_file(&file).unwrap();
+}

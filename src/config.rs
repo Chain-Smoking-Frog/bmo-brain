@@ -96,6 +96,10 @@ impl Config {
       ));
     }
 
+    if !(0.0..=1.0).contains(&rules.searched_share) {
+      return Err(format!("{}: rules.searched_share is from 0 to 1.", path.display()));
+    }
+
     Ok(config)
   }
 

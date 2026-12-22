@@ -58,7 +58,12 @@ impl Served {
 
   /// The service reading by these rules and reranking recall by the reranker named.
   pub async fn reranking(config: RerankerConfig, rules: Rules) -> Served {
-    Self::serving(None, vec![], None, None, Some((config, rules))).await
+    Self::serving(None, vec![], None, None, Some((Some(config), rules))).await
+  }
+
+  /// The service reading by these rules.
+  pub async fn ruled(rules: Rules) -> Served {
+    Self::serving(None, vec![], None, None, Some((None, rules))).await
   }
 
   /// The service searching by meaning with the embedding model named, its vectors read in and no embedder
@@ -93,13 +98,13 @@ impl Served {
     calls: Vec<String>,
     embedding: Option<bmo_brain::store::vectors::EmbeddingConfig>,
     keys: Option<bmo_brain::chain::Keys>,
-    reranker: Option<(RerankerConfig, Rules)>,
+    ruled: Option<(Option<RerankerConfig>, Rules)>,
   ) -> Served {
     let scratch = Scratch::copy().await;
     let pool = PgPoolOptions::new().max_connections(8).connect_with(scratch.options()).await.unwrap();
     let mut store = Store::over(pool).embedding(embedding);
-    if let Some((config, rules)) = reranker {
-      store = store.reranking(Some(config)).by(rules);
+    if let Some((reranker, rules)) = ruled {
+      store = store.reranking(reranker).by(rules);
     }
     store.load_vectors().await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

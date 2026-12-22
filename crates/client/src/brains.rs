@@ -1129,8 +1129,10 @@ pub struct Injected {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields, rename_all = "snake_case")]
 pub struct Rules {
-  /// The tokens a recall block holds where the ask names no budget.
+  /// The token budget of a recall block where the ask names none.
   pub budget_tokens: i64,
+  /// The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
+  pub searched_share: f64,
   /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
   pub recall_ms: i64,
   /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
@@ -1188,6 +1190,7 @@ impl Default for Rules {
   fn default() -> Self {
     Self {
       budget_tokens: 1_800,
+      searched_share: 1.0 / 3.0,
       recall_ms: 1_000,
       bm25_k1: 1.2,
       bm25_b: 0.75,

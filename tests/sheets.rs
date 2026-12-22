@@ -454,10 +454,12 @@ async fn recall_core_carries_the_cap_of_a_speakers_facts_newest_first_and_keeps_
   assert!(recall.token_count <= recall.budget_tokens);
   assert_eq!(recall.token_count, recall.chosen.iter().map(|c| c.token_count).sum::<i64>());
 
-  // A tight budget, then the same session again with its rows marked: neither runs past it.
+  // A tight budget, then the same session again with its rows marked: the core never runs past it.
   for _ in 0..2 {
     let tight = client.recall(brain, &ask(Some(40))).await.unwrap();
-    assert!(tight.token_count <= 40, "{} tokens", tight.token_count);
+    let core = tight.chosen.iter().filter(|c| c.part == RecallPart::Core);
+    let spent: i64 = core.map(|c| c.token_count).sum();
+    assert!(spent <= 40, "{spent} tokens");
     assert!(!tight.chosen.is_empty());
   }
 }
