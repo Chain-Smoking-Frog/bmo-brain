@@ -7,9 +7,8 @@ use bmo_brain_client::DuplicateCandidate;
 
 use super::brains::brain_of;
 use super::vectors::dot;
-use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, overlap};
-use super::{Held, Store, UNCOMPARED, limit_within};
+use super::{Held, Store, UNCOMPARED, limit_within, rows_of};
 
 /// How many candidates a reading answers where the ask names no limit, and at most.
 const CANDIDATES: i64 = 50;
@@ -115,11 +114,7 @@ impl Store {
       .collect::<BTreeSet<_>>()
       .into_iter()
       .collect();
-    let rows: Vec<MemoryRow> =
-      sqlx::query_as(&format!("SELECT {MEMORY_COLUMNS} FROM memories WHERE id = ANY($1) ORDER BY id"))
-        .bind(&wanted)
-        .fetch_all(&mut *tx)
-        .await?;
+    let rows = rows_of(&mut tx, &wanted).await?;
     let members: BTreeMap<i64, bmo_brain_client::Memory> = self
       .members(&mut tx, rows)
       .await?

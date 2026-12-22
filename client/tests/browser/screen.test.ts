@@ -51,7 +51,6 @@ interface Row {
   // 「What a holder leaves」).
   heldBy?: string;
   fixed?: boolean;
-  labels?: Record<string, string>;
 }
 
 interface LayerRow {
@@ -117,7 +116,7 @@ function memoryOf(row: Row): Record<string, unknown> {
     fixed: row.fixed ?? false,
     importance: 5,
     key: null,
-    labels: row.labels ?? {},
+    labels: {},
     lastConfirmedAt: null,
     lastUsedAt: null,
     lineageId: row.id,
@@ -144,10 +143,8 @@ function listed(query: URLSearchParams): Row[] {
   const statuses = query.get("status")?.split(",");
   const types = query.get("type")?.split(",");
   const layerId = query.get("layerId");
-  const label = query.get("label");
 
   return rows
-    .filter((row) => label === null || (row.labels ?? {})[label] !== undefined)
     .filter((row) => (statuses === undefined ? row.status === "active" : statuses.includes(row.status)))
     .filter((row) => types === undefined || types.includes(row.type))
     .filter((row) => (layerId !== null ? row.layerId === Number(layerId) : query.get("unfiled") !== "true" || row.layerId === null))
