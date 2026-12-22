@@ -11,53 +11,20 @@ use bmo_brain::store::words::{overlap, stems};
 use std::collections::BTreeSet;
 
 use bmo_brain_client::{
-  BrainClient, Hits, MemoryMove, MemoryStatus, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
-  RecallState, Rules, SimilarAsk, SubjectKey,
+  Hits, MemoryMove, MemoryStatus, NewMemory, Recall, RecallAsk, RecallPart, RecallState, Rules, SimilarAsk,
+  SubjectKey,
 };
-use support::{Served, labels, later};
-
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
+use support::{Served, brain_of, later, subject};
 
 fn memory(text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
-    key: None,
     kind: "note".to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
     subjects: subjects.to_vec(),
     importance: Some(importance),
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
-}
-
-async fn brain_of(client: &BrainClient) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 fn ask(speakers: &[SubjectKey], words: &str, budget: Option<i64>) -> RecallAsk {
@@ -455,20 +422,6 @@ async fn the_situations_subjects_and_concepts_reach_rows_the_words_never_name() 
   assert_eq!(searched(&said), [shed.id], "{:?}", said.chosen);
   let half = client.recall(brain, &ask(&[], "checking it", None)).await.unwrap();
   assert!(searched(&half).is_empty(), "{:?}", half.chosen);
-}
-
-#[tokio::test]
-async fn an_old_unused_row_reached_weakly_falls_under_the_threshold_and_stays_live() {
-  let served = Served::new().await;
-  let client = &served.client;
-  let brain = brain_of(client).await;
-  let old = client.memory_add(brain, &memory("Orchard gate sticks.", 9, &[])).await.unwrap();
-  let fresh = client.memory_add(brain, &memory("Orchard well is dry.", 1, &[])).await.unwrap();
-  age(&served, old.id, 200).await;
-  let recall = client.recall(brain, &ask(&[], "orchard", None)).await.unwrap();
-  assert_eq!(searched(&recall), [fresh.id], "{:?}", recall.chosen);
-  assert!(recall.chosen[0].activation.is_some_and(|a| a >= Rules::default().actr_threshold));
-  assert_eq!(client.memory(brain, old.id).await.unwrap().status, MemoryStatus::Active);
 }
 
 #[tokio::test]

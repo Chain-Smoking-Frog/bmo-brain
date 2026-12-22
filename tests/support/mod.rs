@@ -28,7 +28,8 @@ use bmo_brain::api::console::Console;
 use bmo_brain::api::{Brain, Stopping, router};
 use bmo_brain::store::Store;
 use bmo_brain::store::rerank::RerankerConfig;
-use bmo_brain_client::{BrainClient, Rules};
+use bmo_brain::store::vectors::EmbeddingConfig;
+use bmo_brain_client::{BrainClient, NewBrain, Rules, SubjectKey};
 use scratch::Scratch;
 use sqlx::PgConnection;
 use sqlx::postgres::PgPoolOptions;
@@ -39,6 +40,17 @@ use tokio::task::JoinHandle;
 pub const TOKEN: &str = "the-brain-token";
 /// The console's token the served brain takes.
 pub const CONSOLE_TOKEN: &str = "the-console-token";
+
+/// What a served brain is set up with; the default is a plain service.
+#[derive(Default)]
+struct Setup<'a> {
+  bundle: Option<&'a std::path::Path>,
+  calls: Vec<String>,
+  embedding: Option<EmbeddingConfig>,
+  keys: Option<bmo_brain::chain::Keys>,
+  reranker: Option<RerankerConfig>,
+  rules: Option<Rules>,
+}
 
 /// The service over a migrated, empty database of the test's own, answering on a port of its own until the
 /// guard goes.
@@ -53,39 +65,61 @@ pub struct Served {
 
 impl Served {
   pub async fn new() -> Served {
-    Self::serving(None, vec![], None, None, None).await
+    Self::serving(Setup::default()).await
   }
 
   /// The service reading by these rules and reranking recall by the reranker named.
   pub async fn reranking(config: RerankerConfig, rules: Rules) -> Served {
-    Self::serving(None, vec![], None, None, Some((Some(config), rules))).await
+    Self::serving(Setup {
+      reranker: Some(config),
+      rules: Some(rules),
+      ..Setup::default()
+    })
+    .await
   }
 
   /// The service reading by these rules.
   pub async fn ruled(rules: Rules) -> Served {
-    Self::serving(None, vec![], None, None, Some((None, rules))).await
+    Self::serving(Setup {
+      rules: Some(rules),
+      ..Setup::default()
+    })
+    .await
   }
 
   /// The service searching by meaning with the embedding model named, its vectors read in and no embedder
   /// standing; a test stands one or fills the backlog itself.
-  pub async fn embedding(config: bmo_brain::store::vectors::EmbeddingConfig) -> Served {
-    Self::serving(None, vec![], Some(config), None, None).await
+  pub async fn embedding(config: EmbeddingConfig) -> Served {
+    Self::serving(Setup {
+      embedding: Some(config),
+      ..Setup::default()
+    })
+    .await
   }
 
   /// The service searching by meaning with the embedding model named, reading by these rules.
-  pub async fn embedding_by(config: bmo_brain::store::vectors::EmbeddingConfig, rules: Rules) -> Served {
-    Self::serving(None, vec![], Some(config), None, Some((None, rules))).await
+  pub async fn embedding_by(config: EmbeddingConfig, rules: Rules) -> Served {
+    Self::serving(Setup {
+      embedding: Some(config),
+      rules: Some(rules),
+      ..Setup::default()
+    })
+    .await
   }
 
   /// The service serving the console bundle built into this folder, where it holds one.
   pub async fn with_bundle(folder: &std::path::Path) -> Served {
-    Self::serving(Some(folder), vec![], None, None, None).await
+    Self::with_bundle_calling(folder, &[]).await
   }
 
   /// The service serving the console bundle built into this folder, its screen calling the services named.
   pub async fn with_bundle_calling(folder: &std::path::Path, calls: &[&str]) -> Served {
-    Self::serving(Some(folder), calls.iter().map(|call| (*call).to_owned()).collect(), None, None, None)
-      .await
+    Self::serving(Setup {
+      bundle: Some(folder),
+      calls: calls.iter().map(|call| (*call).to_owned()).collect(),
+      ..Setup::default()
+    })
+    .await
   }
 
   /// The service judging the keys it is handed by the account service at this address.
@@ -95,21 +129,27 @@ impl Served {
       token: "the-account-token".to_owned(),
       key: None,
     };
-    Self::serving(None, vec![], None, Some(bmo_brain::chain::Keys::over(&service)), None).await
+    Self::serving(Setup {
+      keys: Some(bmo_brain::chain::Keys::over(&service)),
+      ..Setup::default()
+    })
+    .await
   }
 
-  async fn serving(
-    bundle: Option<&std::path::Path>,
-    calls: Vec<String>,
-    embedding: Option<bmo_brain::store::vectors::EmbeddingConfig>,
-    keys: Option<bmo_brain::chain::Keys>,
-    ruled: Option<(Option<RerankerConfig>, Rules)>,
-  ) -> Served {
+  async fn serving(setup: Setup<'_>) -> Served {
+    let Setup {
+      bundle,
+      calls,
+      embedding,
+      keys,
+      reranker,
+      rules,
+    } = setup;
     let scratch = Scratch::copy().await;
     let pool = PgPoolOptions::new().max_connections(8).connect_with(scratch.options()).await.unwrap();
-    let mut store = Store::over(pool).embedding(embedding);
-    if let Some((reranker, rules)) = ruled {
-      store = store.reranking(reranker).by(rules);
+    let mut store = Store::over(pool).embedding(embedding).reranking(reranker);
+    if let Some(rules) = rules {
+      store = store.by(rules);
     }
     store.load_vectors().await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -213,4 +253,30 @@ pub fn refused<T: std::fmt::Debug>(answer: bmo_brain_client::Answer<T>) -> (u16,
 /// Labels from pairs.
 pub fn labels(pairs: &[(&str, &str)]) -> bmo_brain_client::Labels {
   pairs.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect()
+}
+
+pub fn subject(kind: &str, key: &str) -> SubjectKey {
+  SubjectKey {
+    kind: kind.to_owned(),
+    key: key.to_owned(),
+  }
+}
+
+/// A brain made for `agent-a`.
+pub async fn brain_of(client: &BrainClient) -> i64 {
+  brain_for(client, "agent-a").await
+}
+
+/// A brain made for the agent named.
+pub async fn brain_for(client: &BrainClient, agent: &str) -> i64 {
+  client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: agent.to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap()
+    .id
 }

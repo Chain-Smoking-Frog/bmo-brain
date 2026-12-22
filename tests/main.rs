@@ -3,6 +3,7 @@
 
 mod support;
 
+mod account_service;
 mod base;
 mod baseline;
 mod brains;
@@ -23,7 +24,6 @@ mod orgs;
 mod people;
 mod recall;
 mod removals;
-mod repository;
 mod rerank;
 mod road;
 mod rooms;

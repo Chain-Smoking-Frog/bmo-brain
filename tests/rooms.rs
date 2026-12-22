@@ -38,12 +38,8 @@ async fn remember(
   told: &[(&str, &str)],
 ) -> i64 {
   let body = NewMemory {
-    key: None,
     kind: "fact".to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
     subjects: about
       .iter()
       .map(|(kind, key)| SubjectKey {
@@ -51,18 +47,9 @@ async fn remember(
         key: key.to_string(),
       })
       .collect(),
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
     labels: labels(told),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   };
   served.client.memory_add(brain_id, &body).await.unwrap().id
 }

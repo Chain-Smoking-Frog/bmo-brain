@@ -22,10 +22,10 @@ or deployment is configuration its consumer passes in.
 
 ## The check
 
-`tests/repository.rs` reads every file git tracks or would track, that reads as text, line by line, and fails
-where it finds a mail address, a home path, a telephone number, a token or a private network address. It
-reports the file, the line and the kind, never the value it found. Files git ignores, such as the build
-output, are not read.
+The testbed's `personal-data` quick check, which `testbed.toml` enables, reads every file git tracks or would
+track, that reads as text, line by line, and fails where it finds a mail address, a home path, a telephone
+number, a token or a private network address. It reports the file, the line and the kind, never the value it
+found.
 
 The check carries the forms, not a list of the values it refuses. A word that names a person or a company is
 never written here for a scan to look for; a writer follows the rule itself.

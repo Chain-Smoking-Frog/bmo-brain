@@ -8,16 +8,9 @@ use crate::support;
 use bmo_brain_client::{
   Audience, BrainClient, BrainKind, BrainsQuery, ExportQuery, Learning, MemoryMerge, MemoryMove,
   MemoryStatus, MemoryVersion, NewBrain, NewMemory, NewSubject, OrgTopicsQuery, Restoration, Source,
-  Standing, SubjectKey,
+  Standing,
 };
-use support::{Served, refused};
-
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
+use support::{Served, refused, subject};
 
 /// A head's fact of a topic.
 fn topic_fact(topic: &str, text: &str) -> NewMemory {

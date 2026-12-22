@@ -6,32 +6,17 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewLayer, NewMemory,
-  Restoration, SubjectKey, SubjectsQuery, TalliesQuery, TallyBy, TypesQuery,
+  MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewLayer, NewMemory, Restoration, SubjectKey,
+  SubjectsQuery, TalliesQuery, TallyBy, TypesQuery,
 };
-use support::{CONSOLE_TOKEN, Served, TOKEN, labels, refused};
+use support::{CONSOLE_TOKEN, Served, TOKEN, brain_of, labels, refused};
 
 fn memory(kind: &str, text: &str) -> NewMemory {
   NewMemory {
-    key: None,
     kind: kind.to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
-    subjects: vec![],
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
 }
 
@@ -64,19 +49,6 @@ fn tallies(by: TallyBy) -> TalliesQuery {
     situation: None,
     groups: None,
   }
-}
-
-async fn brain_of(client: &BrainClient) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 fn ids(page: &bmo_brain_client::Page<bmo_brain_client::Memory>) -> Vec<i64> {

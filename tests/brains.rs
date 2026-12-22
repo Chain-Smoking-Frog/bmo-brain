@@ -5,54 +5,19 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, BrainsQuery, Confirmations, ExportQuery, Fold, Hits, LayersQuery, MemoriesQuery,
-  MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewLayer, NewMemory, NewSubject,
-  PersonaQuery, RecallAsk, RecallPart, SubjectKey, SubjectsQuery, TypesQuery,
+  BrainsQuery, Confirmations, ExportQuery, Fold, Hits, LayersQuery, MemoriesQuery, MemoryMerge, MemoryMove,
+  MemoryStatus, MemoryVersion, NewBrain, NewLayer, NewMemory, NewSubject, PersonaQuery, RecallAsk,
+  RecallPart, SubjectsQuery, TypesQuery,
 };
-use support::{Served, labels, refused};
-
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
+use support::{Served, brain_for, refused, subject};
 
 fn memory(kind: &str, text: &str) -> NewMemory {
   NewMemory {
-    key: None,
     kind: kind.to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
-    subjects: vec![],
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
-}
-
-async fn brain_of(client: &BrainClient, agent: &str) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: agent.to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 #[tokio::test]
@@ -78,7 +43,7 @@ async fn a_brain_is_made_once_per_account_and_agent_and_listed_by_them() {
     })
     .await;
   assert_eq!(refused(again), (409, "conflict".to_owned()));
-  brain_of(client, "agent-b").await;
+  brain_for(client, "agent-b").await;
   let listed = client
     .brains(&BrainsQuery {
       account_key: Some("account-a".to_owned()),
@@ -101,7 +66,7 @@ async fn a_brain_is_made_once_per_account_and_agent_and_listed_by_them() {
 async fn a_subject_is_found_by_its_type_and_key_and_a_layer_by_its_name() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let person = client
     .subject_add(
       brain,
@@ -174,7 +139,7 @@ async fn a_subject_is_found_by_its_type_and_key_and_a_layer_by_its_name() {
   assert_eq!(again.id, base.id);
   let layers = client.layers(brain, &LayersQuery::default()).await.unwrap();
   assert_eq!(layers.items.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["base", "tone"]);
-  let other = brain_of(client, "agent-b").await;
+  let other = brain_for(client, "agent-b").await;
   assert_eq!(refused(client.subject(other, person.id).await), (404, "not-found".to_owned()));
 }
 
@@ -182,7 +147,7 @@ async fn a_subject_is_found_by_its_type_and_key_and_a_layer_by_its_name() {
 async fn the_layer_page_walks_the_list_in_position_order_past_the_layer_last_seen() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let mut ids = vec![];
   for (name, position) in [("lore", 2), ("persona", 0), ("tone", 1)] {
     let layer = client
@@ -227,7 +192,7 @@ async fn the_layer_page_walks_the_list_in_position_order_past_the_layer_last_see
 async fn a_memory_is_versioned_never_edited_and_its_key_moves_with_the_live_version() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let first = client
     .memory_add(
       brain,
@@ -374,7 +339,7 @@ async fn a_memory_is_versioned_never_edited_and_its_key_moves_with_the_live_vers
 async fn a_version_moves_a_memory_between_layers_after_the_last_there_and_out_of_every_layer() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let layer = |name: &str| NewLayer {
     name: name.to_owned(),
     description: String::new(),
@@ -423,7 +388,7 @@ async fn a_version_moves_a_memory_between_layers_after_the_last_there_and_out_of
 async fn hits_and_confirmations_record_a_use_and_nothing_else() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let row = client.memory_add(brain, &memory("fact", "A fact")).await.unwrap();
   assert_eq!((row.use_count, row.last_used_at), (0, None));
   let recorded = client
@@ -467,7 +432,7 @@ async fn hits_and_confirmations_record_a_use_and_nothing_else() {
 async fn the_types_in_use_count_their_live_rows_with_the_reserved_ones_first() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let closing = |status| MemoryMove {
     status,
     at: None,
@@ -514,7 +479,7 @@ async fn the_types_in_use_count_their_live_rows_with_the_reserved_ones_first() {
 async fn the_types_are_paged_in_their_own_order_by_the_type_last_seen_and_narrowed_by_words() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   for kind in ["zebra", "alpha", "beta"] {
     client.memory_add(brain, &memory(kind, kind)).await.unwrap();
   }
@@ -594,7 +559,7 @@ async fn the_types_are_paged_in_their_own_order_by_the_type_last_seen_and_narrow
 async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps_the_budget() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let room = subject("room", "7");
   let speaker = subject("person", "1");
   let rule = client
@@ -767,7 +732,7 @@ async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps
 async fn the_persona_renders_in_layer_order_and_the_same_bytes_twice() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let tone = client
     .layer_add(
       brain,
@@ -873,7 +838,7 @@ async fn the_persona_renders_in_layer_order_and_the_same_bytes_twice() {
 async fn a_key_may_hold_a_slash_and_an_injected_key_is_held_to_the_same_rule() {
   let served = Served::new().await;
   let client = &served.client;
-  let source = brain_of(client, "agent-a").await;
+  let source = brain_for(client, "agent-a").await;
   let piece = client
     .memory_add(
       source,
@@ -904,7 +869,7 @@ async fn a_key_may_hold_a_slash_and_an_injected_key_is_held_to_the_same_rule() {
   }
   let broken = std::fs::read(&path).unwrap();
   std::fs::remove_file(&path).ok();
-  let target = brain_of(client, "agent-b").await;
+  let target = brain_for(client, "agent-b").await;
   assert_eq!(refused(client.inject(target, broken).await), (400, "bad-request".to_owned()));
   let kept = client
     .memories(
@@ -923,7 +888,7 @@ async fn a_key_may_hold_a_slash_and_an_injected_key_is_held_to_the_same_rule() {
 async fn a_brain_file_is_exported_and_injected_without_overwriting() {
   let served = Served::new().await;
   let client = &served.client;
-  let source = brain_of(client, "agent-a").await;
+  let source = brain_for(client, "agent-a").await;
   let lore = client
     .layer_add(
       source,
@@ -992,7 +957,7 @@ async fn a_brain_file_is_exported_and_injected_without_overwriting() {
     (404, "not-found".to_owned())
   );
 
-  let target = brain_of(client, "agent-b").await;
+  let target = brain_for(client, "agent-b").await;
   let injected = client.inject(target, file.clone()).await.unwrap();
   assert_eq!(
     (
@@ -1057,7 +1022,7 @@ async fn a_brain_file_is_exported_and_injected_without_overwriting() {
 async fn a_merge_writes_one_row_over_several_and_supersedes_each() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let one = client
     .memory_add(
       brain,
@@ -1176,7 +1141,7 @@ async fn a_merge_writes_one_row_over_several_and_supersedes_each() {
 async fn recall_core_carries_no_rule_and_the_rooms_rules_are_owed_in_the_searched_part() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let room = subject("room", "7");
   let speaker = subject("person", "1");
   let mut rules = Vec::new();
@@ -1262,7 +1227,7 @@ async fn recall_core_carries_no_rule_and_the_rooms_rules_are_owed_in_the_searche
 async fn a_memory_carries_the_situation_that_recalls_it_and_the_one_that_ends_it() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let recall = "the member asks about the harvest";
   let release = "the harvest is sold";
   let written = client
@@ -1391,7 +1356,7 @@ async fn a_memory_carries_the_situation_that_recalls_it_and_the_one_that_ends_it
 async fn recall_brings_a_memory_out_by_its_situation_and_ends_the_one_a_turn_releases() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let room = subject("room", "7");
   let roof = client
     .memory_add(

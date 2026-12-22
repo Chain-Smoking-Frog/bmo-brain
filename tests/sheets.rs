@@ -5,53 +5,18 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, ExportQuery, Learning, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain,
-  NewMemory, NewSubject, RecallAsk, RecallPart, Restoration, SheetQuery, Source, SubjectKey, TypesQuery,
+  BrainClient, ExportQuery, Learning, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
+  NewSubject, RecallAsk, RecallPart, Restoration, SheetQuery, Source, SubjectKey, TypesQuery,
 };
-use support::{Served, labels, refused};
-
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
+use support::{Served, brain_for, labels, refused, subject};
 
 fn memory(kind: &str, text: &str) -> NewMemory {
   NewMemory {
-    key: None,
     kind: kind.to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
-    subjects: vec![],
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
-}
-
-async fn brain_of(client: &BrainClient, agent: &str) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: agent.to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 async fn subject_id(client: &BrainClient, brain: i64, kind: &str, key: &str) -> i64 {
@@ -113,7 +78,7 @@ async fn put_sheet(served: &Served, brain: i64, subjects: &[i64], text: &str, st
 async fn a_sheet_renders_the_live_facts_in_a_fixed_order_and_the_same_bytes_twice() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let person = subject("person", "1");
   let room = subject("room", "7");
   let write = |kind: &'static str, text: &'static str, subjects: Vec<SubjectKey>, importance, at: &str| {
@@ -243,7 +208,7 @@ fn line_ids(sheet: &str) -> Vec<i64> {
 async fn a_sheet_orders_equal_importance_newest_first_and_renders_its_first_lines_on_a_limit() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let person = subject("person", "1");
   let write = |text: &'static str, importance, at: &str| {
     let body = NewMemory {
@@ -287,7 +252,7 @@ async fn a_sheet_orders_equal_importance_newest_first_and_renders_its_first_line
 async fn a_sheet_puts_every_name_ahead_of_its_facts_the_rooms_first_and_a_limit_cuts_facts_alone() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let person = subject("person", "1");
   let room = subject("room", "7");
   let write = |kind: &'static str, text: &'static str, subjects: Vec<SubjectKey>, importance, at: &str| {
@@ -343,7 +308,7 @@ async fn a_sheet_puts_every_name_ahead_of_its_facts_the_rooms_first_and_a_limit_
 async fn recall_core_carries_the_cap_of_a_speakers_facts_newest_first_and_keeps_the_budget() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let room = subject("room", "7");
   let speaker = subject("person", "1");
   let cap = served.store.rules.core_fact_cap;
@@ -419,7 +384,7 @@ async fn recall_core_carries_the_cap_of_a_speakers_facts_newest_first_and_keeps_
 async fn no_write_takes_the_type_sheet() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let bad = (400, "bad-request".to_owned());
   assert_eq!(refused(client.memory_add(brain, &memory("sheet", "A whole sheet.")).await), bad);
   let one = client.memory_add(brain, &memory("fact", "One.")).await.unwrap();
@@ -475,7 +440,7 @@ async fn no_write_takes_the_type_sheet() {
   };
   assert_eq!(refused(client.memory_version(brain, sheet, &reworded).await), bad);
   let file = client.export(brain, &ExportQuery::default()).await.unwrap();
-  let other = brain_of(client, "agent-b").await;
+  let other = brain_for(client, "agent-b").await;
   assert_eq!(refused(client.inject(other, file).await), bad);
   client
     .memory_move(
@@ -517,7 +482,7 @@ async fn no_write_takes_the_type_sheet() {
 async fn a_learning_is_dated_where_it_names_when_it_began() {
   let served = Served::new().await;
   let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
+  let brain = brain_for(client, "agent-a").await;
   let learned = client
     .learn(
       brain,

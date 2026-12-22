@@ -4,44 +4,16 @@
 
 use crate::support;
 
-use bmo_brain_client::{BrainClient, Hits, MemoriesQuery, NewBrain, NewMemory, RecallAsk, RecallPart};
-use support::{Served, labels};
+use bmo_brain_client::{MemoriesQuery, NewMemory};
+use support::{Served, brain_of};
 
 fn memory(kind: &str, text: &str) -> NewMemory {
   NewMemory {
-    key: None,
     kind: kind.to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
-    subjects: vec![],
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
-}
-
-async fn brain_of(client: &BrainClient) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 #[tokio::test]
@@ -109,48 +81,4 @@ async fn an_explicit_read_records_a_use_and_a_list_that_is_none_does_not() {
     .await
     .unwrap();
   assert_eq!(ordered.items.iter().map(|m| m.id).collect::<Vec<_>>(), [row.id, other.id]);
-}
-
-#[tokio::test]
-async fn recall_puts_the_row_used_last_first_among_rows_that_score_the_same() {
-  let served = Served::new().await;
-  let client = &served.client;
-  let brain = brain_of(client).await;
-  let first = client
-    .memory_add(brain, &memory("fact", "Tomatoes grow in the first bed by the gate."))
-    .await
-    .unwrap();
-  let second = client
-    .memory_add(brain, &memory("fact", "Tomatoes ripen slowly near the shed."))
-    .await
-    .unwrap();
-  let ask = RecallAsk {
-    words: "tomatoes".to_owned(),
-    record: Some(false),
-    ..RecallAsk::default()
-  };
-  let searched = |recall: &bmo_brain_client::Recall| -> Vec<i64> {
-    recall
-      .chosen
-      .iter()
-      .filter(|c| c.part == RecallPart::Searched)
-      .map(|c| c.memory_id)
-      .collect()
-  };
-  let before = client.recall(brain, &ask).await.unwrap();
-  assert_eq!(searched(&before), [first.id, second.id], "{:?}", before.chosen);
-  client
-    .hits_record(
-      brain,
-      &Hits {
-        memory_ids: vec![second.id],
-        session_key: None,
-        actor_name: "agent-session".to_owned(),
-        at: None,
-      },
-    )
-    .await
-    .unwrap();
-  let after = client.recall(brain, &ask).await.unwrap();
-  assert_eq!(searched(&after), [second.id, first.id], "{:?}", after.chosen);
 }

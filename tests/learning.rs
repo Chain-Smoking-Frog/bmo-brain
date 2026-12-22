@@ -5,40 +5,19 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, Consolidated, Learning, Memory, MemoryStatus, NewBrain, NewMemory, RecallAsk, SimilarAsk,
-  Source, SubjectKey, UnconsolidatedQuery,
+  Consolidated, Learning, Memory, MemoryStatus, NewMemory, RecallAsk, SimilarAsk, Source, SubjectKey,
+  UnconsolidatedQuery,
 };
 use sqlx::{Connection, PgConnection};
-use support::{Served, labels, refused};
-
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
+use support::{Served, brain_of, labels, refused, subject};
 
 fn memory(kind: &str, text: &str, subjects: Vec<SubjectKey>) -> NewMemory {
   NewMemory {
-    key: None,
     kind: kind.to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
     subjects,
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
 }
 
@@ -69,19 +48,6 @@ fn learning(kind: &str, text: &str, source: Source) -> Learning {
     session_key: None,
     probe: None,
   }
-}
-
-async fn brain_of(client: &BrainClient) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 #[tokio::test]

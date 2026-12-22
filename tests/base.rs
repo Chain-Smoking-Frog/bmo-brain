@@ -14,14 +14,7 @@ use bmo_brain_client::{
   BrainKind, BrainsQuery, MemoriesQuery, MemoryStatus, NewBrain, NewMemory, SubjectKey,
 };
 use serde_json::{Value, json};
-use support::Served;
-
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
+use support::{Served, subject};
 
 fn tip(kind: &str, text: &str, subjects: Vec<SubjectKey>) -> NewMemory {
   NewMemory {

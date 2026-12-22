@@ -5,7 +5,7 @@
 use crate::support;
 
 use bmo_brain_client::{BrainClient, BrainKind, BrainsHeld, BrainsQuery, NewBrain, NewMemory};
-use support::{CONSOLE_TOKEN, Served, labels, refused};
+use support::{CONSOLE_TOKEN, Served, refused};
 
 async fn brain(client: &BrainClient, kind: BrainKind, account: &str, agent: &str) -> i64 {
   client
@@ -25,25 +25,10 @@ async fn remember(client: &BrainClient, brain_id: i64, text: &str) {
     .memory_add(
       brain_id,
       &NewMemory {
-        key: None,
         kind: "fact".to_owned(),
         text: text.to_owned(),
-        layer_id: None,
-        position: None,
-        subject_ids: vec![],
-        subjects: vec![],
-        importance: None,
-        valid_from: None,
-        recall_condition: None,
-        release_condition: None,
-        status: None,
         actor_name: "writer-a".to_owned(),
-        labels: labels(&[]),
-        internal_only: None,
-        shared: None,
-        locked: None,
-        standing: None,
-        fixed: None,
+        ..Default::default()
       },
     )
     .await

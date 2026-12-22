@@ -25,7 +25,7 @@ paths = ["package", "client"]
 dir = "tools"
 
 [check]
-quick = ["layout", "dependencies", "cargo-profile", "shared-versions"]
+quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data", "language"]
 # The lines of another language a test gives as its input: the words the console reads and the memories the vectors sort.
 korean_ledger = "korean-ledger.json"
 base_libraries = ["bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui"]

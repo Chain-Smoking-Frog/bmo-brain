@@ -14,13 +14,13 @@ use axum::routing::post;
 use bmo_brain::store::Store;
 use bmo_brain::store::vectors::{EmbedFailure, EmbeddingConfig, says_the_model_is_unknown};
 use bmo_brain_client::{
-  BrainClient, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart,
-  RecallState, Rules, SimilarAsk, SubjectKey,
+  BrainClient, DuplicatesQuery, MemoriesQuery, NewMemory, Recall, RecallAsk, RecallPart, RecallState,
+  Rules, SimilarAsk, SubjectKey,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
-use crate::support::{Served, TOKEN, labels, later, until};
+use crate::support::{Served, TOKEN, brain_of, later, until};
 
 const KEY: &str = "stand-in-key";
 const DIMS: usize = 8;
@@ -263,39 +263,11 @@ impl Drop for Gateway {
 
 fn memory(text: &str) -> NewMemory {
   NewMemory {
-    key: None,
     kind: "fact".to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
-    subjects: vec![],
-    importance: None,
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
-}
-
-async fn brain_of(client: &BrainClient) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 async fn recall(client: &BrainClient, brain: i64, words: &str) -> Recall {

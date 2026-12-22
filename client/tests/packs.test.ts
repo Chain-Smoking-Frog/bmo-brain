@@ -5,7 +5,6 @@ import { readFileSync, readdirSync } from "node:fs";
 // each holding every key the others hold, each a word with the same placeholders.
 
 const FOLDER = new URL("../i18n/locales/", import.meta.url);
-const LOCALES = ["en", "ja", "ko", "zh-CN"];
 
 type Tree = { [key: string]: string | Tree };
 
@@ -24,10 +23,6 @@ const packs = new Map(
 );
 
 const placeholders = (word: string): string[] => [...word.matchAll(/\{(\w+)\}/g)].map((found) => found[1]!).sort();
-
-test("the screen speaks English, Korean, Japanese and Simplified Chinese", () => {
-  expect([...packs.keys()].sort()).toEqual(LOCALES);
-});
 
 test("every pack holds the same keys, in the same order, each a word", () => {
   const keys = [...packs.get("ko")!.keys()];

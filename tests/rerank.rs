@@ -7,7 +7,7 @@ use crate::support;
 use bmo_brain_client::{
   BrainClient, NewBrain, NewMemory, Recall, RecallAsk, RecallState, Rules, SubjectKey,
 };
-use support::{Reranking, Served, labels, later, until};
+use support::{Reranking, Served, later, until};
 
 /// The rules with a recall's time far past what a busy machine takes, so the reranker is always asked.
 fn rules() -> Rules {
@@ -19,25 +19,12 @@ fn rules() -> Rules {
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
-    key: None,
     kind: kind.to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
     subjects: subjects.to_vec(),
     importance: Some(importance),
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
 }
 

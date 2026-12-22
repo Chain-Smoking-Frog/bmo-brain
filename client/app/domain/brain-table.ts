@@ -26,8 +26,3 @@ export const MEMORY_COLUMNS: readonly MemoryColumn[] = [
 
 // Under this width of its pane the table gives way to the stacked rows a phone shows.
 export const STACK_BELOW_PX = 588;
-
-// The least width the table's columns take together, in pixels.
-export function leastTableWidth(columns: readonly MemoryColumn[] = MEMORY_COLUMNS): number {
-  return columns.reduce((sum, column) => sum + column.rem * 16, 0);
-}

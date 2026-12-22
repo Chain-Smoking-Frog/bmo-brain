@@ -15,14 +15,14 @@ rules it keeps.
   "feature A works through B"; an existing one that says far more may be cut down to that.
 - **No `bmo-*` dependency but the base libraries** `bmo-app-transport`, `bmo-chain`, `bmo-chat`,
   `bmo-chat-client` and `bmo-ui`, and this repository's own crates. Another unit is reached over HTTP on the road the
-  transport gives it. `tests/repository.rs` fails on any other.
+  transport gives it. The testbed's `dependencies` check fails on any other.
 - **English only** in code, comments, strings, tests and documents, and in commit messages. What a machine
   reads is a status code and a kebab-case code; the sentence beside it is English. The README alone also comes
   translated, as `README.ko.md`, `README.ja.md` and `README.zh-CN.md` beside it, each kept to the English one.
 - **No personal data** in code, comments, documents, test fixtures or commits: no agent, owner, host or
   company name, mail address, telephone number, home path, token or private network address. Tests use
   neutral names such as `writer-a` and `room:a`. `docs/PERSONAL-DATA.md` states the rule, and
-  `tests/repository.rs` names the file, line and kind of each value it finds.
+  the testbed's `personal-data` check names the file, line and kind of each value it finds.
 - **Tests live in `tests/`.** A crate's tests are in its own `tests/`; checks that span the repository and the
   service's own tests are in the root `tests/`. No test module sits in `src/`.
 - **No directory named after its parent** (no `x/x`), and **only Cargo manifests at the root**: the root

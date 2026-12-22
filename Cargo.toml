@@ -23,7 +23,6 @@ regex = "1.12"
 reqwest = { version = "0.13.5", features = ["json", "query", "stream"] }
 rmcp = { version = "3.5.0", default-features = false, features = ["server", "transport-io"] }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
-rust-ini = "0.21"
 rust-stemmers = "1.2.0"
 schemars = "1.0.4"
 serde = { version = "1.0.219", features = ["derive"] }
@@ -89,10 +88,6 @@ sqlx.workspace = true
 tokio.workspace = true
 # The configuration file.
 toml.workspace = true
-
-[dev-dependencies]
-# The service's unit file, read in its INI shape by the repository's checks.
-rust-ini.workspace = true
 
 [[test]]
 name = "main"

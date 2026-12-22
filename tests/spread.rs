@@ -5,58 +5,23 @@
 
 use crate::support;
 
-use bmo_brain_client::{
-  BrainClient, MissesQuery, NewBrain, NewMemory, Recall, RecallAsk, RecallPart, SimilarAsk, SubjectKey,
-};
-use support::{Served, labels};
+use bmo_brain_client::{MissesQuery, NewMemory, Recall, RecallAsk, RecallPart, SimilarAsk, SubjectKey};
+use support::{Served, brain_of, subject};
 
 /// A row about the minutes, its noun carrying a particle, and a turn asking for them with another.
 const MINUTES: &str =
   "\u{d68c}\u{c758}\u{b85d}\u{c740} \u{acf5}\u{c720} \u{d3f4}\u{b354}\u{c5d0} \u{c788}\u{b2e4}.";
 const ASKED: &str = "\u{d68c}\u{c758}\u{b85d}\u{c5d0}\u{c11c} \u{cc3e}\u{c544}\u{c918}";
 
-fn subject(kind: &str, key: &str) -> SubjectKey {
-  SubjectKey {
-    kind: kind.to_owned(),
-    key: key.to_owned(),
-  }
-}
-
 fn memory(text: &str, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
-    key: None,
     kind: "note".to_owned(),
     text: text.to_owned(),
-    layer_id: None,
-    position: None,
-    subject_ids: vec![],
     subjects: subjects.to_vec(),
     importance: Some(5),
-    valid_from: None,
-    recall_condition: None,
-    release_condition: None,
-    status: None,
     actor_name: "writer-a".to_owned(),
-    labels: labels(&[]),
-    internal_only: None,
-    shared: None,
-    locked: None,
-    standing: None,
-    fixed: None,
+    ..Default::default()
   }
-}
-
-async fn brain_of(client: &BrainClient) -> i64 {
-  client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap()
-    .id
 }
 
 fn ask(words: &str, record: bool) -> RecallAsk {
