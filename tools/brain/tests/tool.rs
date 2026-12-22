@@ -835,7 +835,7 @@ impl AgencyRoot {
       "namespaces": ["bmo"],
       "capabilities": ["room.chat"],
       "variables": {
-        "BMO_TURN_AGENT": agent, "BMO_TURN_CHAT": "7", "BMO_RUN_NAME": run,
+        "BMO_RUN_AGENT": agent, "BMO_RUN_CHAT": "7", "BMO_RUN_NAME": run,
         "BMO_DATA_DIR": self.0.to_string_lossy(),
       },
     })
