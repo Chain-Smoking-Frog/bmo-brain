@@ -144,7 +144,6 @@
       "memory_head": "记忆 #{id} · {type}",
       "shown_count": "{n} 条",
       "first_layer": "{name}（第一层）",
-      "chosen": "已选",
       "sleep_of": "昨夜睡眠 — {date} · {ago}"
     },
     "order": {
@@ -160,7 +159,6 @@
       "map_choose": "请选择放在中心的对象。",
       "no_brains": "没有大脑。",
       "no_layers": "没有层。",
-      "no_memory_open": "选中的记忆将显示在这里。",
       "nothing": "暂无内容。",
       "superseded_band": "此版本已被取代。",
       "timeline_empty": "选中记忆的版本谱系将显示在这里。",

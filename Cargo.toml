@@ -10,7 +10,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
+axum = "0.8.9"
 bmo-brain-client = { path = "crates/client" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
@@ -62,7 +62,7 @@ bmo-brain-client.workspace = true
 bmo-app-transport = { workspace = true, features = ["serve"] }
 # What the account service says of the unit that called, and the relations the brain declares there.
 bmo-chain.workspace = true
-# The dates a sheet split reads, and the days a sheet and a recall line print.
+# The days a sheet and a recall line print.
 chrono.workspace = true
 # The binary's command line.
 clap.workspace = true
@@ -91,11 +91,8 @@ tokio.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
-# The personal-data forms the repository's check reads.
-regex.workspace = true
 # The service's unit file, read in its INI shape by the repository's checks.
 rust-ini.workspace = true
-tokio.workspace = true
 
 [[test]]
 name = "main"

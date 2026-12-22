@@ -33,7 +33,7 @@ Without `[embedding]` the brain searches by words alone. The model keeps its own
 
 | Folder | Holds |
 |---|---|
-| `src/` | the service's own package: its store (the brains, their subjects, layers, memories, recall, sheets and brain files), routes, clock, MCP server, OpenAPI document and the sheet split |
+| `src/` | the service's own package: its store (the brains, their subjects, layers, memories, recall, sheets and brain files), routes, clock, MCP server, OpenAPI document |
 | `crates/` | `client/`, the crate `bmo-brain-client`, every body and member as a Rust type and one method for each route |
 | `package/` | the TypeScript package `bmo-brain-client`, generated from `docs/openapi.json`: every body as a type and a typed call for each route |
 | `client/` | the brain's screen, a Nuxt layer on bmo-ui built into the console bundle the brain serves: its pages, components, words, build and tests |
@@ -91,4 +91,3 @@ The service publishes its client in two languages, both from `docs/openapi.json`
 - `bmo-brain --config <file> embed` embeds every live row lacking a vector of the configured model.
 - `bmo-brain --config <file> tool-env` writes the env file the brain's tool reads the service's address and token
   from, under the data root.
-- `bmo-brain --config <file> sheets split` splits the live sheet rows into facts; `--dry-run` writes nothing.

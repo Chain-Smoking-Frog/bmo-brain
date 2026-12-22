@@ -144,7 +144,6 @@
       "memory_head": "기억 #{id} · {type}",
       "shown_count": "{n}개",
       "first_layer": "{name} (첫 레이어)",
-      "chosen": "선택",
       "sleep_of": "지난밤 수면 — {date} · {ago}"
     },
     "order": {
@@ -160,7 +159,6 @@
       "map_choose": "가운데 둘 대상을 고르세요.",
       "no_brains": "브레인이 없습니다.",
       "no_layers": "레이어가 없습니다.",
-      "no_memory_open": "선택된 기억이 이곳에 표시됩니다.",
       "nothing": "없습니다.",
       "superseded_band": "이 버전은 대체되었습니다.",
       "timeline_empty": "선택된 기억의 계보가 이곳에 표시됩니다.",

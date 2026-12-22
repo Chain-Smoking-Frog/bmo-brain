@@ -2,8 +2,8 @@
 //! live memories like a candidate, a learning applied whole, the unconsolidated episodes and their marks.
 
 use bmo_brain_client::{
-  Labels, Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Probed,
-  SimilarAsk, SubjectKey,
+  Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Probed, SimilarAsk,
+  SubjectKey,
 };
 use std::collections::BTreeSet;
 
@@ -502,9 +502,4 @@ impl Store {
     self.commit(tx).await?;
     Ok(marked.len() as i64)
   }
-}
-
-/// Labels with a learning's source, for a test or a caller that builds them.
-pub fn source_labels(source: &str) -> Labels {
-  Labels::from([("source".to_owned(), source.to_owned())])
 }

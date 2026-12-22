@@ -15,7 +15,6 @@ make them the same way, through one module of the service's test support.
   of a few attempts.
 - **What a binary that is gone left behind is swept.** Before a binary makes its first database it drops every
   database of these two names whose process no longer runs on this machine and that no client's session is
-  on; the template, which lives as long as its binary, is dropped this way by the next run. The sweep also
-  reads `brain_rs_tmpl_`, `brain_rs_copy_` and `brain_tool_`, the names a checkout behind this rule still
-  makes its databases under, and no other name, so another repository's databases on the same server are
-  never touched. A database it cannot drop is named on the error stream and left for the next run.
+  on; the template, which lives as long as its binary, is dropped this way by the next run. The sweep reads no
+  other name, so another repository's databases on the same server are never touched. A database it cannot drop
+  is named on the error stream and left for the next run.

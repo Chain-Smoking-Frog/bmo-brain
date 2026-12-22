@@ -2,9 +2,7 @@
 
 This document states the shape of the brain: what it holds, whose it is, how a memory is written, kept,
 weakened, superseded and read back, and what the brain does on its own. `docs/boundary-api.md` states the
-routes, events, tools and codes that realise this shape. The decisions here follow the owner's restructuring
-record (archive document 301), its upgrade record (archive document 303, the brain section) and the memory
-study those rest on (archive document 302).
+routes, events, tools and codes that realise this shape.
 
 ## What the brain is
 
@@ -653,9 +651,6 @@ judged on the brain's own record.
   rendering does. The rendering is the whole sheet; a reader may ask for its head alone, every name and the
   first facts, in the same order, so a head never leaves out what a person is called. A change to a sheet is
   a change to a name or a fact: a new version, a closed row or a new row.
-- **A `sheet` row a store still holds live is split into facts** by the brain's own command
-  (`docs/boundary-api.md`, 「Splitting sheets」): one fact per line of it, carrying its subjects, and the
-  sheet row is then `done`.
 - **What a user said in one room stays in that room's memories** unless it is theirs: the reading narrows
   by the room's subject, and the one carry-over, a user's own words into their private room, is the caller's
   to ask for by naming both rooms.
@@ -1084,18 +1079,3 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
 
 A repository's documents, the rulebooks, the docs and the agents' instructions, are not here: a checkout is
 read in the review screen, and the composed system prompt is the agency's to show.
-
-## The order of building
-
-1. The three tables, the brain member, versions, the reference and recall routes, the type list, export and
-   injection, the data move, the client in both languages and the documents, with the old routes still
-   answering.
-2. The writing: the material of the write judgement, the one call that applies it, the consolidation
-   reads and marks, and the due signal in recall.
-3. The readers move: the reference selection onto recall, the room rules and sheets onto the subject routes,
-   the session records onto the agency's own; then the old routes and tables go (「What the brain holds
-   besides brains」). Once the reference selection reads this structure, its training data is rebuilt on it
-   and its decision model retrained, at the owner's word only, as that unit's own item.
-4. The persona and lore of each agent injected from their content repositories' exports, and the agency's
-   prompt composition onto the persona rendering.
-5. The screen, the console's one view of a brain (「The screen」).

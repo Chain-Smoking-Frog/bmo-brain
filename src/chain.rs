@@ -11,10 +11,8 @@ use bmo_brain_client::HttpClient;
 use bmo_chain::{CALLER_KEY, Chain, Designed, Verdict};
 use serde_json::{Value, json};
 
-/// The unit name the kinds are declared under.
-pub const DECLARED_BY: &str = "brain";
-
-/// The namespace of the brain's objects, and of the key it calls the account service under (`env/identity`).
+/// The unit's name: the namespace of the brain's objects, the name its kinds are declared under, and that of the
+/// key it calls the account service under (`env/identity`).
 pub const NAMESPACE: &str = "brain";
 
 /// The relations the brain's design allows, each with why (docs/boundary-api.md, 「Who may call」); compiled in, and
@@ -56,7 +54,7 @@ pub const KINDS: [(&str, &str); 2] = [
 pub fn declaration(key: &str, description: &str) -> Value {
   json!({
     "key": key,
-    "declaredBy": DECLARED_BY,
+    "declaredBy": NAMESPACE,
     "description": description,
     "shape": "flag",
     "mode": "narrowing",
@@ -163,7 +161,7 @@ impl Keys {
   /// The account service at the address, asked over the road the base's transport gives it, under the service
   /// token and the brain's key where it holds one.
   pub fn over(service: &AccountService) -> Self {
-    let chain = Chain::new(&service.address, &service.token, DECLARED_BY, ASK_WAIT)
+    let chain = Chain::new(&service.address, &service.token, NAMESPACE, ASK_WAIT)
       .with_road(|builder, address| bmo_app_transport::apply(builder.no_proxy(), address))
       .keyed(service.key.clone());
     Self { chain }

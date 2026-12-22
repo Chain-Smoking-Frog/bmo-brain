@@ -1,21 +1,14 @@
 //! A subject's sheet, rendered from its names and facts and never stored (docs/design.md, 「A person is a
-//! subject」; docs/boundary-api.md, 「Subjects」 and 「Splitting sheets」): the rendering and its room, the
-//! refusal of the type `sheet`, the head of it recall's core carries (docs/boundary-api.md, 「Recall」), and
-//! the split of the sheet rows a store still holds live, run through the binary.
+//! subject」; docs/boundary-api.md, 「Subjects」): the rendering and its room, the refusal of the type `sheet`,
+//! and the head of it recall's core carries (docs/boundary-api.md, 「Recall」).
 
 use crate::support;
 
-use std::path::PathBuf;
-use std::process::Output;
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use bmo_brain_client::{
-  BrainClient, ExportQuery, Learning, MemoriesQuery, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion,
-  NewBrain, NewMemory, NewSubject, RecallAsk, RecallPart, Restoration, SheetQuery, Source, SubjectKey,
-  TypesQuery,
+  BrainClient, ExportQuery, Learning, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain,
+  NewMemory, NewSubject, RecallAsk, RecallPart, Restoration, SheetQuery, Source, SubjectKey, TypesQuery,
 };
-use support::{Served, TOKEN, labels, refused};
-use tokio::process::Command;
+use support::{Served, labels, refused};
 
 fn subject(kind: &str, key: &str) -> SubjectKey {
   SubjectKey {
@@ -114,48 +107,6 @@ async fn put_sheet(served: &Served, brain: i64, subjects: &[i64], text: &str, st
       .unwrap();
   }
   id
-}
-
-/// A configuration naming the test's own database, in a folder of the test's own.
-struct Workspace {
-  folder: PathBuf,
-  config: PathBuf,
-}
-
-impl Workspace {
-  fn over(served: &Served) -> Workspace {
-    static MADE: AtomicU32 = AtomicU32::new(0);
-    let folder = std::env::temp_dir().join(format!(
-      "bmo-brain-sheets-{}-{}",
-      std::process::id(),
-      MADE.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::create_dir_all(&folder).unwrap();
-    let config = folder.join("brain.toml");
-    std::fs::write(
-      &config,
-      format!("listen = \"[::1]:1\"\ntoken = \"{TOKEN}\"\ndatabase = \"{}\"\n", served.address()),
-    )
-    .unwrap();
-    Workspace { folder, config }
-  }
-
-  async fn run(&self, words: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_bmo-brain"))
-      .arg("--config")
-      .arg(&self.config)
-      .args(words)
-      .kill_on_drop(true)
-      .output()
-      .await
-      .unwrap()
-  }
-}
-
-impl Drop for Workspace {
-  fn drop(&mut self) {
-    let _ = std::fs::remove_dir_all(&self.folder);
-  }
 }
 
 #[tokio::test]
@@ -600,112 +551,4 @@ async fn a_learning_is_dated_where_it_names_when_it_began() {
     .await
     .unwrap();
   assert_eq!(learned.written.unwrap().valid_from, day("2026-05-04"));
-}
-
-const SHEET_TEXT: &str = "# Profile\n\
-\n\
-- [date 2026-02-03 · confirmed 2026-03-04] Keeps a garden.\n\
-- [fact · confirmed 2026-03-05] Grows beans.\n\
-- [basis 2025-01-01~2025-06-30 · confirmed 2026-03-06] Lived by the river.\n\
-## Habits\n\
-- Walks at dawn.\n\
-* [2026-04-01] Reads on trains.\n\
-1. [note] Keeps a bracket that is no note.\n\
-- [date 2026-02-03]\n\
--\n";
-
-#[tokio::test]
-async fn sheets_split_into_facts_once_and_print_ids_and_counts_alone() {
-  let served = Served::new().await;
-  let client = &served.client;
-  let brain = brain_of(client, "agent-a").await;
-  let person = subject_id(client, brain, "person", "1").await;
-  let room = subject_id(client, brain, "room", "7").await;
-  let common = put_sheet(&served, brain, &[person], SHEET_TEXT, "active").await;
-  let roomed =
-    put_sheet(&served, brain, &[person, room], "## In the room\n- Asks about rain.\n", "pending").await;
-  let workspace = Workspace::over(&served);
-
-  let dry = workspace.run(&["sheets", "split", "--dry-run"]).await;
-  assert!(dry.status.success(), "{}", String::from_utf8_lossy(&dry.stderr));
-  let printed = String::from_utf8(dry.stdout).unwrap();
-  assert_eq!(
-    printed,
-    format!(
-      "sheet {common} brain {brain} subjects {person} lines 11 facts 6 headings 2 empty 3\n\
-       sheet {roomed} brain {brain} subjects {person},{room} lines 2 facts 1 headings 1 empty 0\n\
-       brain {brain} sheets 2 facts 7 skipped 6\n"
-    )
-  );
-  for words in ["garden", "beans", "river", "Asks", "Profile"] {
-    assert!(!printed.contains(words), "the output holds no text: {printed}");
-  }
-  let facts = MemoriesQuery {
-    kind: Some("fact".to_owned()),
-    ..MemoriesQuery::default()
-  };
-  assert!(
-    client.memories(brain, &facts).await.unwrap().items.is_empty(),
-    "a dry run writes nothing"
-  );
-
-  let real = workspace.run(&["sheets", "split"]).await;
-  assert!(real.status.success(), "{}", String::from_utf8_lossy(&real.stderr));
-  assert_eq!(String::from_utf8(real.stdout).unwrap(), printed);
-
-  let all_facts = MemoriesQuery {
-    kind: Some("fact".to_owned()),
-    status: Some("active,pending".to_owned()),
-    ..MemoriesQuery::default()
-  };
-  let written = client.memories(brain, &all_facts).await.unwrap().items;
-  let texts: Vec<&str> = written.iter().map(|m| m.text.as_str()).collect();
-  assert_eq!(
-    texts,
-    [
-      "Keeps a garden.",
-      "Grows beans.",
-      "[2025-01-01~2025-06-30] Lived by the river.",
-      "Walks at dawn.",
-      "Reads on trains.",
-      "[note] Keeps a bracket that is no note.",
-      "Asks about rain.",
-    ]
-  );
-  let garden = &written[0];
-  assert_eq!(garden.valid_from, day("2026-02-03"));
-  assert_eq!(garden.last_confirmed_at, Some(day("2026-03-04")));
-  assert_eq!(garden.actor_name, "migration");
-  assert_eq!(garden.importance, 6);
-  assert_eq!(garden.status, MemoryStatus::Active);
-  assert_eq!(garden.subjects.iter().map(|s| s.id).collect::<Vec<_>>(), [person]);
-  assert_eq!(garden.labels.get("splitFrom"), Some(&common.to_string()));
-  assert_eq!(garden.labels.get("section").map(String::as_str), Some("Profile"));
-  assert_eq!(garden.labels.get("origin").map(String::as_str), Some("test"));
-  assert_eq!(
-    garden.labels.get("prefix").map(String::as_str),
-    Some("[date 2026-02-03 · confirmed 2026-03-04]")
-  );
-  assert_eq!(written[1].valid_from, day("2026-01-01"), "no date read: the sheet's");
-  assert_eq!(written[1].last_confirmed_at, Some(day("2026-03-05")));
-  assert_eq!(written[2].valid_from, day("2025-01-01"));
-  assert_eq!(written[3].labels.get("section").map(String::as_str), Some("Habits"));
-  assert_eq!(written[3].labels.get("prefix"), None);
-  assert_eq!(written[4].valid_from, day("2026-04-01"));
-  assert_eq!(written[5].valid_from, day("2026-01-01"));
-  assert_eq!(written[6].status, MemoryStatus::Pending);
-  assert_eq!(written[6].subjects.iter().map(|s| s.id).collect::<Vec<_>>(), [person, room]);
-
-  for sheet in [common, roomed] {
-    let moved = client.memory(brain, sheet).await.unwrap();
-    assert_eq!(moved.status, MemoryStatus::Done);
-    assert_eq!(moved.reason.as_deref(), Some("split into facts"));
-    assert_eq!(moved.superseded_by, None);
-    assert_eq!(moved.actor_name, "writer-a");
-  }
-
-  let again = workspace.run(&["sheets", "split"]).await;
-  assert!(again.status.success());
-  assert_eq!(String::from_utf8(again.stdout).unwrap(), "", "a sheet already split is not read again");
-  assert_eq!(client.memories(brain, &all_facts).await.unwrap().items.len(), 7);
 }

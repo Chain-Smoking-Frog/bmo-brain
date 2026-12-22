@@ -144,7 +144,6 @@
       "memory_head": "記憶 #{id} · {type}",
       "shown_count": "{n}件",
       "first_layer": "{name}（最初のレイヤー）",
-      "chosen": "選択中",
       "sleep_of": "昨夜の睡眠 — {date} · {ago}"
     },
     "order": {
@@ -160,7 +159,6 @@
       "map_choose": "中央に置く対象を選んでください。",
       "no_brains": "ブレインがありません。",
       "no_layers": "レイヤーがありません。",
-      "no_memory_open": "選んだ記憶がここに表示されます。",
       "nothing": "ありません。",
       "superseded_band": "このバージョンは置き換えられました。",
       "timeline_empty": "選んだ記憶の系譜がここに表示されます。",

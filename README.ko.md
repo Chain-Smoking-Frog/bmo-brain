@@ -28,7 +28,7 @@
 
 | Folder | Holds |
 |---|---|
-| `src/` | 서비스 자체 패키지: 저장소(브레인, 주제, 레이어, 기억, 회상, 시트, 브레인 파일), 라우트, 클록, MCP 서버, OpenAPI 문서, 시트 분할 |
+| `src/` | 서비스 자체 패키지: 저장소(브레인, 주제, 레이어, 기억, 회상, 시트, 브레인 파일), 라우트, 클록, MCP 서버, OpenAPI 문서 |
 | `crates/` | `client/`: 크레이트 `bmo-brain-client`. 모든 본문과 멤버를 Rust 타입으로, 라우트마다 메서드 하나씩 제공합니다 |
 | `package/` | `docs/openapi.json`에서 생성한 TypeScript 패키지 `bmo-brain-client`: 모든 본문의 타입과 라우트마다 타입이 붙은 호출 |
 | `client/` | 브레인 화면: 브레인이 제공하는 콘솔 번들에 빌드되는 bmo-ui 기반 Nuxt 레이어로, 페이지, 컴포넌트, 문구, 빌드, 테스트를 담습니다 |
@@ -88,5 +88,3 @@ Rust 크레이트 `bmo-brain-client`와 `package/` 아래의 TypeScript 패키�
 - `bmo-brain --config <file> embed`는 설정된 모델의 벡터가 없는 모든 활성 행을 임베딩합니다.
 - `bmo-brain --config <file> tool-env`는 브레인의 도구가 서비스 주소와 토큰을 읽어 갈 env 파일을 데이터 루트
   아래에 씁니다.
-- `bmo-brain --config <file> sheets split`은 활성 시트 행을 사실(fact)들로 나눕니다. `--dry-run`을 주면 아무것도
-  쓰지 않습니다.

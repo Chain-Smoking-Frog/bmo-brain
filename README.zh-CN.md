@@ -25,7 +25,7 @@
 
 | Folder | Holds |
 |---|---|
-| `src/` | 服务自身的包：存储（大脑、主题、层、记忆、回忆、表单和大脑文件）、路由、时钟、MCP 服务器、OpenAPI 文档以及表单拆分 |
+| `src/` | 服务自身的包：存储（大脑、主题、层、记忆、回忆、表单和大脑文件）、路由、时钟、MCP 服务器、OpenAPI 文档 |
 | `crates/` | `client/`，即 crate `bmo-brain-client`：每个请求体和成员都对应一个 Rust 类型，每条路由对应一个方法 |
 | `package/` | 由 `docs/openapi.json` 生成的 TypeScript 包 `bmo-brain-client`：每个请求体的类型，以及每条路由的类型化调用 |
 | `client/` | 大脑的界面：基于 bmo-ui 的 Nuxt 层，构建进大脑所提供的控制台包中，包含页面、组件、文案、构建和测试 |
@@ -80,4 +80,3 @@ bun run --cwd client check
 - `bmo-brain openapi` 输出 OpenAPI 文档；`docs/openapi.json` 就是它的输出。
 - `bmo-brain --config <file> embed` 为所有缺少所配置模型向量的有效行生成嵌入。
 - `bmo-brain --config <file> tool-env` 在数据根目录下写入 env 文件，大脑的工具从中读取服务的地址和令牌。
-- `bmo-brain --config <file> sheets split` 将有效的表单行拆分为事实；加上 `--dry-run` 则不写入任何内容。

@@ -25,8 +25,7 @@ changes; a brain moves in and out as a brain file. The brain never executes and 
 
 The binary, `bmo-brain`, reads the TOML file `--config` names at start and holds it for its life. `bmo-brain
 --config <file> serve` runs the migrations and answers on the listen address; `bmo-brain --config <file> health`
-asks the service the file names whether it is ready and ends; `bmo-brain --config <file> sheets split` splits the
-live `sheet` rows of the database the file names into facts (「Splitting sheets」); `bmo-brain --config <file>
+asks the service the file names whether it is ready and ends; `bmo-brain --config <file>
 embed` embeds every live row lacking a vector of the configuration's model, deletes the other models' vectors once
 none lacks one, prints how many it embedded, and ends (`docs/design.md`, 「Vectors」); `bmo-brain --config <file>
 chain declare` declares the brain's kinds on the delegation chain (「Declaring the chain's kinds」); `bmo-brain
@@ -579,29 +578,6 @@ layer's own bundle build.
 - **A key declares its own unit's set alone:** `POST /declarations` with another `heldBy`, and `DELETE
   /holders/{holderKey}` for another key, are 403 `forbidden`. The `holder` commands present the key of the holder's
   own unit where the data root holds one, else the token of `env/brain.env`.
-
-## Splitting sheets
-
-`bmo-brain --config <file> sheets split [--dry-run]` reads the database the configuration names, not the
-routes, and splits every live `sheet` memory of every brain into `fact` memories (`docs/design.md`, 「A
-person is a subject」).
-
-- **A line is a fact** where it is a bullet: a `-`, `*` or `•`, or a number followed by `.` or `)`, then its
-  words. A heading (a line beginning with `#`) and a line with no words are skipped and counted; any other
-  line with words is a fact as it stands.
-- **A bullet's leading bracket is read** where it carries one: the first date after `date` or `basis`, else
-  a date standing first in it, is the fact's `validFrom`; the date after `confirmed` its `lastConfirmedAt`.
-  The bracket is taken off the text, except where its date is a span (`<date>~<date>`), which the text keeps
-  as `[<date>~<date>]` ahead of its words. Where no date is read, the fact's `validFrom` is the sheet's.
-- **Each fact carries the sheet's** subjects, layer, importance, status (`active` or `pending`), the two
-  conditions and labels, with the labels `splitFrom` (the sheet's id), `section` (the words of the nearest heading
-  above it, where one stands) and `prefix` (the bracket as it stood, where one did); its `actorName` is
-  `migration`.
-- **The sheet is then moved to `done`** with the reason `split into facts`, in the same transaction as its
-  facts, so a sheet is split whole or not at all, and a sheet already split, being `done`, is not read again.
-- **It prints ids and counts alone,** never a text: a line per sheet, `sheet <id> brain <id> subjects
-  <ids> lines <n> facts <n> headings <n> empty <n>`, then a line per brain, `brain <id> sheets <n> facts <n>
-  skipped <n>`. `--dry-run` prints the same and writes nothing.
 
 ## Declaring the chain's kinds
 

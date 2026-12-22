@@ -253,10 +253,6 @@ pub struct AddArgs {
   pub chat: Option<i64>,
   #[serde(rename = "for", default)]
   pub for_: Option<i64>,
-  #[serde(default)]
-  pub by: Option<i64>,
-  #[serde(default)]
-  pub message: Option<i64>,
 }
 
 /// The arguments of an update.
@@ -266,10 +262,6 @@ pub struct UpdateArgs {
   pub memory: Option<String>,
   #[serde(default)]
   pub action: Option<String>,
-  #[serde(default)]
-  pub chat: Option<i64>,
-  #[serde(default)]
-  pub message: Option<i64>,
 }
 
 /// The arguments of a done.
@@ -279,25 +271,15 @@ pub struct DoneArgs {
   pub memory: Option<String>,
   #[serde(default)]
   pub text: Option<String>,
-  #[serde(default)]
-  pub chat: Option<i64>,
-  #[serde(default)]
-  pub message: Option<i64>,
 }
 
-/// The arguments of a retire.
+/// The arguments of a retire and of a candidate.
 #[derive(Clone, Debug, Default, Deserialize)]
-pub struct RetireArgs {
+pub struct ReasonedArgs {
   #[serde(default)]
   pub memory: Option<String>,
   #[serde(default)]
   pub why: Option<String>,
-  #[serde(default)]
-  pub chat: Option<i64>,
-  #[serde(default)]
-  pub global: Option<bool>,
-  #[serde(default)]
-  pub message: Option<i64>,
 }
 
 /// The arguments of a revive.
@@ -305,27 +287,6 @@ pub struct RetireArgs {
 pub struct ReviveArgs {
   #[serde(default)]
   pub memory: Option<String>,
-  #[serde(default)]
-  pub chat: Option<i64>,
-  #[serde(default)]
-  pub global: Option<bool>,
-  #[serde(default)]
-  pub message: Option<i64>,
-}
-
-/// The arguments of a candidate.
-#[derive(Clone, Debug, Default, Deserialize)]
-pub struct CandidateArgs {
-  #[serde(default)]
-  pub memory: Option<String>,
-  #[serde(default)]
-  pub why: Option<String>,
-  #[serde(default)]
-  pub chat: Option<i64>,
-  #[serde(default)]
-  pub global: Option<bool>,
-  #[serde(default)]
-  pub message: Option<i64>,
 }
 
 /// One entry called with the arguments that matter to it, after they read.
@@ -437,7 +398,7 @@ pub fn parse(entry: &str, arguments: &Value) -> Result<Call, String> {
       })
     }
     "memory_retire" => {
-      let args: RetireArgs = read(arguments)?;
+      let args: ReasonedArgs = read(arguments)?;
       Ok(Call::Retire {
         memory: required(args.memory, "memory")?,
         why: required(args.why, "why")?,
@@ -450,7 +411,7 @@ pub fn parse(entry: &str, arguments: &Value) -> Result<Call, String> {
       })
     }
     "memory_candidate" => {
-      let args: CandidateArgs = read(arguments)?;
+      let args: ReasonedArgs = read(arguments)?;
       Ok(Call::Candidate {
         memory: required(args.memory, "memory")?,
         why: required(args.why, "why")?,

@@ -15,9 +15,6 @@ use sqlx::{ConnectOptions, Connection, Executor, PgConnection};
 const TEMPLATE: &str = "bmo_brain_test_tmpl_";
 /// What a copy's name begins with, followed by the process that made it and a count.
 const COPY: &str = "bmo_brain_test_copy_";
-/// The names a checkout behind this module still makes its databases under, each followed by the process and,
-/// but for a template, a count; the sweep drops them as it drops its own.
-const FORMER: [&str; 3] = ["brain_rs_tmpl_", "brain_rs_copy_", "brain_tool_"];
 /// How many times a drop ends the database's sessions and tries again before it gives up.
 const DROP_ATTEMPTS: usize = 3;
 
@@ -133,7 +130,7 @@ fn on_own_runtime<T: Send + 'static>(work: impl Future<Output = T> + Send + 'sta
   .expect("the scratch work ends")
 }
 
-/// Drops every template and copy a dead process of this harness left, under its own names and the former ones.
+/// Drops every template and copy a dead process of this harness left, under its own names.
 /// A database is left alone while its process runs on this machine or a client's session is on it, so a run of
 /// another checkout's harness against the same server keeps its own; this process has made none yet, so its own
 /// id counts as gone. A database the sweep cannot drop is named on the error stream and left for the next run.
@@ -179,10 +176,7 @@ async fn sweep() {
 /// The process id a template's or a copy's name carries, if the name is one the sweep drops: one of its prefixes
 /// followed by the id alone or by the id and a count.
 fn process_of(name: &str) -> Option<u32> {
-  let rest = [TEMPLATE, COPY]
-    .into_iter()
-    .chain(FORMER)
-    .find_map(|prefix| name.strip_prefix(prefix))?;
+  let rest = [TEMPLATE, COPY].into_iter().find_map(|prefix| name.strip_prefix(prefix))?;
   let (process, count) = rest.split_once('_').unwrap_or((rest, "0"));
 
   count.parse::<u32>().ok()?;

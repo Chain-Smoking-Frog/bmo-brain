@@ -144,7 +144,6 @@
       "memory_head": "Memory #{id} · {type}",
       "shown_count": "{n}",
       "first_layer": "{name} (first layer)",
-      "chosen": "Chosen",
       "sleep_of": "Last night's sleep — {date} · {ago}"
     },
     "order": {
@@ -160,7 +159,6 @@
       "map_choose": "Choose a subject to put in the centre.",
       "no_brains": "No brains.",
       "no_layers": "No layers.",
-      "no_memory_open": "The chosen memory appears here.",
       "nothing": "Nothing here.",
       "superseded_band": "This version has been superseded.",
       "timeline_empty": "The chosen memory's lineage appears here.",
