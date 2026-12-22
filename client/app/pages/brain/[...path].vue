@@ -121,7 +121,7 @@
             <component :is="viewPart" v-bind="viewProps" />
           </div>
           <div v-if="place.memory !== null" class="absolute inset-0 z-30 flex min-h-0 flex-col bg-default">
-            <BrainRow v-bind="rowProps" :narrow="true" @close="go({ memory: null })" @open="openMemory" @subject="go({ subject: $event, memory: null })" @layer="go({ layer: $event, memory: null })" @changed="reread" @timeline="go({ view: 'timeline' })" />
+            <BrainRow v-bind="rowProps" :narrow="true" @close="go({ memory: null })" @open="openMemory" @subject="go({ subject: $event, memory: null })" @layer="go({ layer: $event, memory: null })" @changed="reread" @timeline="go({ view: 'timeline' })" @node="go({ view: 'nodes', node: $event, memory: null })" />
           </div>
           <UDrawer v-model:open="indexOpen" :title="t('brain.action.index')" :ui="FULL_SHEET">
             <template #body>
@@ -154,7 +154,7 @@
           </template>
           <template v-if="place.memory !== null" #row>
             <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-              <BrainRow v-bind="rowProps" :narrow="false" @close="go({ memory: null })" @open="openMemory" @subject="go({ subject: $event, memory: null })" @layer="go({ layer: $event, memory: null })" @changed="reread" @timeline="go({ view: 'timeline' })" />
+              <BrainRow v-bind="rowProps" :narrow="false" @close="go({ memory: null })" @open="openMemory" @subject="go({ subject: $event, memory: null })" @layer="go({ layer: $event, memory: null })" @changed="reread" @timeline="go({ view: 'timeline' })" @node="go({ view: 'nodes', node: $event, memory: null })" />
             </div>
           </template>
         </USplitter>
@@ -185,6 +185,7 @@ import BrainIndex from "../../components/BrainIndex.vue";
 import BrainLayerAdd from "../../components/BrainLayerAdd.vue";
 import BrainList from "../../components/BrainList.vue";
 import BrainMindmap from "../../components/BrainMindmap.vue";
+import BrainNodes from "../../components/BrainNodes.vue";
 import BrainRow from "../../components/BrainRow.vue";
 import BrainTeach from "../../components/BrainTeach.vue";
 import BrainTimeline from "../../components/BrainTimeline.vue";
@@ -340,7 +341,7 @@ function go(patch: Partial<Place>): void {
 }
 
 function chooseBrain(brainId: number): void {
-  void router.push({ path: pathOf({ ...place.value, brainId, layer: null, subject: null, memory: null }) });
+  void router.push({ path: pathOf({ ...place.value, brainId, layer: null, subject: null, memory: null, node: null }) });
 }
 
 function choose(patch: Partial<Place>): void {
@@ -387,7 +388,8 @@ const viewItems = computed(() =>
       ["map", "i-material-symbols-hub-outline"],
       ["bubbles", "i-material-symbols-bubble-chart-outline"],
       ["timeline", "i-material-symbols-timeline"],
-      ["book", "i-material-symbols-menu-book-outline"]
+      ["book", "i-material-symbols-menu-book-outline"],
+      ["nodes", "i-material-symbols-device-hub"]
     ] as const
   ).map(([value, icon]) => ({ value: value as View, label: t(`brain.view.${value}`), icon }))
 );
@@ -475,6 +477,8 @@ function subjectName(id: number): string {
 // Why a view does not honour a choice, in one line, or nothing where it does.
 function unhonoured(choice: Choice): string {
   if (honours(place.value.view, choice)) return "";
+
+  if (place.value.view === "nodes") return t("brain.unhonoured.nodes");
 
   return place.value.view === "timeline" ? t("brain.unhonoured.timeline") : t("brain.unhonoured.order");
 }
@@ -1096,6 +1100,8 @@ const viewPart = computed(() => {
       return BrainTimeline;
     case "book":
       return BrainBook;
+    case "nodes":
+      return BrainNodes;
     default:
       return BrainList;
   }
@@ -1141,6 +1147,16 @@ const viewProps = computed(() => {
         layer: place.value.layer,
         filter: filterOf(place.value),
         readOnly: orgChosen.value,
+        onOpen: openMemory,
+        onChanged: reread
+      };
+    case "nodes":
+      return {
+        ...common,
+        nodeId: place.value.node,
+        q: place.value.q,
+        readOnly: orgChosen.value,
+        onNode: (node: number | null) => go({ node, memory: null }),
         onOpen: openMemory,
         onChanged: reread
       };

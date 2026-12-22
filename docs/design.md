@@ -1129,6 +1129,11 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
 - **A mind map:** one subject at the centre, its memories under the filters around it coloured by layer, the most
   used first and the rest folded into one count, and the other subjects those memories reach outside them. A
   memory opens its row; an outer subject comes to the centre.
+- **The node view** lists the brain's nodes, narrowed by the words. A node opened shows the ways it is said and
+  the memories tied to it; its words are changed as a new version, a phrasing is added or removed, and it is
+  merged with another node of its type. A memory's row view lists its nodes by relation and ties or unties them,
+  and teaching offers the nodes near the words before a new one is named. The node of every turn and an org
+  brain's nodes are read alone.
 - **Live.** The screen reads the brain's event stream narrowed to the brain it shows, and reads again the
   rows and counts an event touches.
 

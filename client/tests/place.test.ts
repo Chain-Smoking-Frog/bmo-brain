@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { filterOf, orderOf, pathOf, placeOf, queryOf } from "../app/domain/brain-place";
+import { filterOf, honours, orderOf, pathOf, placeOf, queryOf } from "../app/domain/brain-place";
 
 test("a plain address is one brain's live memories but episodes, newest first", () => {
   const place = placeOf(["7"], {});
@@ -35,4 +35,13 @@ test("an address that names nothing known falls back to the defaults", () => {
   expect(place.view).toBe("list");
   expect(place.status).toBe("live");
   expect(place.order).toBe("-validFrom");
+});
+
+test("the node view keeps the node open in its address and honours the words alone", () => {
+  const place = placeOf(["3", "nodes"], { node: "12", q: "room" });
+
+  expect(place.view).toBe("nodes");
+  expect(placeOf(pathOf(place).split("/").slice(2), queryOf(place) as Record<string, string>)).toEqual(place);
+  expect(honours("nodes", "q")).toBe(true);
+  expect(honours("nodes", "status")).toBe(false);
 });

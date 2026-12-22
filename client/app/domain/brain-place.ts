@@ -5,7 +5,7 @@ import type { MemoryFilter } from "./brain-api";
 // Where the screen stands, read from its address and written back to it (docs/design.md, 「The screen」): the
 // brain, the view, the filters and the memory open. An address handed on opens the same place.
 
-export const VIEWS = ["list", "map", "bubbles", "timeline", "book"] as const;
+export const VIEWS = ["list", "map", "bubbles", "timeline", "book", "nodes"] as const;
 // The index's three lists.
 export type IndexTab = "layers" | "subjects" | "types";
 
@@ -35,6 +35,8 @@ export interface Place {
   order: Order;
   memory: number | null;
   by: "type" | "layer";
+  // The node the node view has open.
+  node: number | null;
 }
 
 function one(query: LocationQuery, name: string): string {
@@ -68,7 +70,8 @@ export function placeOf(segments: string[], query: LocationQuery): Place {
     q: one(query, "q"),
     order: among(ORDERS, one(query, "order"), "-validFrom"),
     memory: id(one(query, "memory")),
-    by: one(query, "by") === "layer" ? "layer" : "type"
+    by: one(query, "by") === "layer" ? "layer" : "type",
+    node: id(one(query, "node"))
   };
 }
 
@@ -93,6 +96,7 @@ export function queryOf(place: Place): LocationQueryRaw {
   if (place.order !== "-validFrom") query.order = place.order;
   if (place.memory !== null) query.memory = String(place.memory);
   if (place.by !== "type") query.by = place.by;
+  if (place.node !== null) query.node = String(place.node);
 
   return query;
 }
@@ -134,14 +138,16 @@ export const CHOICES = ["layer", "subject", "type", "status", "q", "key", "label
 export type Choice = (typeof CHOICES)[number];
 
 // What each view honours of the place's choices (docs/design.md, 「The screen」): the memory list every one; the
-// layer view, the map and the bubbles every one but the order, since each keeps an order of its own; the version
-// timeline none, since it shows one lineage. A choice a view does not honour is disabled there, never ignored.
+// layer view, the map and the bubbles every one but the order, since each keeps an order of its own; the node
+// view the words alone; the version timeline none, since it shows one lineage. A choice a view does not honour is disabled there, never ignored.
 export function honours(view: View, choice: Choice): boolean {
   switch (view) {
     case "list":
       return true;
     case "timeline":
       return false;
+    case "nodes":
+      return choice === "q";
     default:
       return choice !== "order";
   }

@@ -195,7 +195,8 @@
       "bubbles": "Bubble chart",
       "list": "Memories",
       "map": "Mind map",
-      "timeline": "Version timeline"
+      "timeline": "Version timeline",
+      "nodes": "Nodes"
     },
     "heading": {
       "brain_view": "{brain} · {view}",
@@ -212,7 +213,8 @@
     "unhonoured": {
       "timeline": "The version timeline shows the versions of one open memory, so layers, subjects, types and filters do not narrow it.",
       "order": "This view keeps its own order, so the sort order is not used.",
-      "prompt": "The prompt source belongs to the whole layer, so filters do not narrow it."
+      "prompt": "The prompt source belongs to the whole layer, so filters do not narrow it.",
+      "nodes": "The node view takes the search words alone."
     },
     "type_name": {
       "episode": "Episode",
@@ -234,6 +236,41 @@
       "person": "Person",
       "room": "Room",
       "episode": "Episode"
+    },
+    "node": {
+      "title": "Nodes",
+      "one": "Node",
+      "type": {
+        "situation": "Situation",
+        "matter": "Matter"
+      },
+      "tie": {
+        "none": "Not linked",
+        "calls": "Calls up",
+        "ends": "Ends"
+      },
+      "relation": "Relation",
+      "link": "Link node",
+      "unlink": "Unlink",
+      "unlink_title": "Unlink this node?",
+      "unlink_effect": "The memory and the node both stay.",
+      "all": "All nodes",
+      "none": "No nodes.",
+      "gone": "This node no longer stands.",
+      "phrasings": "Phrasings",
+      "add_phrasing": "Add a phrasing",
+      "add": "Add",
+      "remove": "Remove",
+      "remove_phrasing": "Remove phrasing",
+      "memories": "Linked memories",
+      "untied": "No linked memories.",
+      "more": "Show more",
+      "merge": "Merge",
+      "merge_into": "Merge with",
+      "merge_effect": "This node's memories and phrasings are merged under the chosen node's words.",
+      "near": "Similar nodes stand already. Link one, or press again to make a new one.",
+      "new_situation": "New situation node",
+      "new_matter": "New matter node"
     }
   }
 }

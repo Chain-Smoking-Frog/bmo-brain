@@ -20,6 +20,9 @@ export type Learning = Schemas["Learning"];
 export type Learned = Schemas["Learned"];
 export type MemoryVersion = Schemas["MemoryVersion"];
 export type NewMemory = Schemas["NewMemory"];
+export type NodeRef = Schemas["NodeRef"];
+export type NodeWant = Schemas["NodeWant"];
+export type Relation = Schemas["Relation"];
 
 interface Page<T> {
   items: T[];
@@ -118,6 +121,8 @@ export interface MemoryFilter {
   supersededBy?: string;
   label?: string;
   q?: string;
+  node?: boolean;
+  nodeId?: number;
 }
 
 // The screen's lists are a person's view of the brain, never the agent's reading, so they record no use.
@@ -209,9 +214,37 @@ export function writeMemory(brainId: number, memory: Omit<NewMemory, "actorName"
   });
 }
 
-export async function similar(brainId: number, text: string, subjects: SubjectKey[]): Promise<Memory[]> {
-  const likes = await $fetch<{ memories: Memory[] }>(under(brainId, "/similar"), { method: "POST", body: { text, subjects, limit: 10 } });
-  return likes.memories;
+export function similar(brainId: number, text: string, subjects: SubjectKey[]): Promise<{ memories: Memory[]; nodes: NodeRef[] }> {
+  return $fetch(under(brainId, "/similar"), { method: "POST", body: { text, subjects, limit: 10 } });
+}
+
+// Every live node of a brain.
+export function nodes(brainId: number): Promise<Memory[]> {
+  return memoriesNamed(brainId, { node: true, status: "active,pending" });
+}
+
+export function phrasings(brainId: number, nodeId: number): Promise<string[]> {
+  return $fetch<string[]>(under(brainId, `/nodes/${nodeId}/phrasings`));
+}
+
+export function addPhrasing(brainId: number, nodeId: number, text: string): Promise<string[]> {
+  return $fetch<string[]>(under(brainId, `/nodes/${nodeId}/phrasings`), { method: "POST", body: { text } });
+}
+
+export function removePhrasing(brainId: number, nodeId: number, text: string): Promise<string[]> {
+  return $fetch<string[]>(under(brainId, `/nodes/${nodeId}/phrasings`), { method: "DELETE", query: { text } });
+}
+
+export function mergeMemories(brainId: number, memoryIds: number[], type: string, text: string): Promise<Memory> {
+  return $fetch<Memory>(under(brainId, "/merges"), { method: "POST", body: { memoryIds, type, text, actorName: SCREEN_ACTOR } });
+}
+
+export function linkNode(brainId: number, memoryId: number, nodeId: number, relation: Relation): Promise<Memory> {
+  return $fetch<Memory>(under(brainId, `/memories/${memoryId}/nodes`), { method: "POST", body: { nodeId, relation } });
+}
+
+export function unlinkNode(brainId: number, memoryId: number, nodeId: number, relation: Relation): Promise<Memory> {
+  return $fetch<Memory>(under(brainId, `/memories/${memoryId}/nodes/${nodeId}`), { method: "DELETE", query: { relation } });
 }
 
 export function learn(brainId: number, learning: Omit<Learning, "actorName" | "source">): Promise<Learned> {

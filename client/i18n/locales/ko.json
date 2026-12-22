@@ -195,7 +195,8 @@
       "bubbles": "버블 차트",
       "list": "기억",
       "map": "마인드맵",
-      "timeline": "버전 타임라인"
+      "timeline": "버전 타임라인",
+      "nodes": "노드"
     },
     "heading": {
       "brain_view": "{brain}의 {view}",
@@ -212,7 +213,8 @@
     "unhonoured": {
       "timeline": "버전 타임라인은 열린 기억 하나의 버전들을 보여 주므로 레이어·대상·유형과 필터로 좁혀지지 않습니다.",
       "order": "이 보기는 자기 순서로 놓으므로 정렬은 쓰이지 않습니다.",
-      "prompt": "프롬프트 원문은 레이어 전체의 것이라 필터로 좁혀지지 않습니다."
+      "prompt": "프롬프트 원문은 레이어 전체의 것이라 필터로 좁혀지지 않습니다.",
+      "nodes": "노드 보기는 검색어만 적용합니다."
     },
     "type_name": {
       "episode": "에피소드",
@@ -234,6 +236,41 @@
       "person": "인물",
       "room": "방",
       "episode": "에피소드"
+    },
+    "node": {
+      "title": "노드",
+      "one": "노드",
+      "type": {
+        "situation": "상황",
+        "matter": "주제"
+      },
+      "tie": {
+        "none": "연결 안 함",
+        "calls": "떠올림",
+        "ends": "끝냄"
+      },
+      "relation": "관계",
+      "link": "노드 연결",
+      "unlink": "연결 해제",
+      "unlink_title": "노드 연결을 해제할까요?",
+      "unlink_effect": "기억과 노드는 그대로 남습니다.",
+      "all": "노드 목록",
+      "none": "노드가 없습니다.",
+      "gone": "이 노드는 이제 없습니다.",
+      "phrasings": "표현",
+      "add_phrasing": "표현 추가",
+      "add": "추가",
+      "remove": "삭제",
+      "remove_phrasing": "표현 삭제",
+      "memories": "연결된 기억",
+      "untied": "연결된 기억이 없습니다.",
+      "more": "더 보기",
+      "merge": "합치기",
+      "merge_into": "합칠 노드",
+      "merge_effect": "이 노드의 기억과 표현이 고른 노드의 이름으로 합쳐집니다.",
+      "near": "비슷한 노드가 있습니다. 골라서 연결하거나, 다시 누르면 새로 만듭니다.",
+      "new_situation": "새 상황 노드",
+      "new_matter": "새 주제 노드"
     }
   }
 }

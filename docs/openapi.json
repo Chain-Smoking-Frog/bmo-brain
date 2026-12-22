@@ -6567,7 +6567,7 @@
           "not-found",
           "conflict"
         ],
-        "x-console": "closed"
+        "x-console": "screen"
       }
     },
     "/brains/{brainId}/misses": {

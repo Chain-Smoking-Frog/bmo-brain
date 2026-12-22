@@ -129,6 +129,19 @@
               </UBadge>
             </dd>
           </template>
+          <template v-if="!memory.node && (nodeLinks.length > 0 || editable)">
+            <dt>{{ t("brain.node.title") }}</dt>
+            <dd class="flex min-w-0 flex-col items-start gap-1" data-memory-nodes>
+              <div v-for="link in nodeLinks" :key="`${link.id}-${link.relation}`" class="flex max-w-full items-center gap-1">
+                <UBadge color="neutral" variant="outline" class="min-w-0 cursor-pointer" @click="emit('node', link.id)">
+                  <span class="min-w-0 truncate">{{ link.text }}</span>
+                  <span class="shrink-0 text-muted">{{ t(`brain.node.type.${link.type}`) }}<template v-if="link.relation === 'ends'"> · {{ t("brain.node.tie.ends") }}</template></span>
+                </UBadge>
+                <UButton v-if="editable" size="xs" square color="neutral" variant="ghost" icon="i-material-symbols-link-off" :aria-label="t('brain.node.unlink')" :disabled="busy" @click="unlink(link)" />
+              </div>
+              <UButton v-if="editable" size="xs" color="neutral" variant="outline" icon="i-material-symbols-add-link" :label="t('brain.node.link')" data-link-node @click="askLink" />
+            </dd>
+          </template>
           <template v-if="grounds.length > 0 || source">
             <dt>{{ t("brain.field.grounds") }}</dt>
             <dd class="flex min-w-0 flex-wrap gap-1">
@@ -165,6 +178,25 @@
       </div>
     </div>
 
+    <UModal :open="linking" :title="t('brain.node.link')" @update:open="(value: boolean) => (value ? (linking = true) : linkGuard.leave())">
+      <template #body>
+        <div class="flex flex-col gap-3">
+          <UFormField :label="t('brain.node.relation')">
+            <ChoiceSelect v-model="relation" :items="relationItems" value-key="value" class="w-full" />
+          </UFormField>
+          <UFormField :label="t('brain.node.one')">
+            <ChoiceSelect v-model="chosenNode" :items="nodeItems" value-key="value" class="w-full" />
+          </UFormField>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" :label="t('common.action.cancel')" @click="linkGuard.leave()" />
+          <UButton :label="t('brain.node.link')" :loading="busy" :disabled="chosenNode === ''" @click="link" />
+        </div>
+      </template>
+    </UModal>
+
     <UModal v-model:open="moving" :title="moveLabel">
       <template #body>
         <div class="flex flex-col gap-3">
@@ -197,6 +229,7 @@
 <script setup lang="ts">
 import { layerChoices } from "../domain/brain-layers";
 import { stamp } from "../domain/brain-dates";
+import { useCloseGuard } from "bmo-ui/app/domain/form-save";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { askQuestion } from "bmo-ui/app/domain/question";
 import BrainStatus from "./BrainStatus.vue";
@@ -205,7 +238,7 @@ import * as api from "../domain/brain-api";
 import { subjectTypeName, typeName } from "../domain/brain-names";
 import { faultKey, useEnglishWords } from "../domain/brain-reading";
 
-import type { Layer, Memory, MemoryStatus } from "../domain/brain-api";
+import type { Layer, Memory, MemoryStatus, Relation } from "../domain/brain-api";
 
 const props = defineProps<{
   brainId: number;
@@ -225,6 +258,7 @@ const emit = defineEmits<{
   layer: [id: number];
   changed: [];
   timeline: [];
+  node: [id: number];
 }>();
 
 const { t, te } = useI18n();
@@ -298,6 +332,61 @@ const topics = computed(() => memory.value?.subjects.filter((subject) => subject
 const grounds = computed(() => memory.value?.subjects.filter((subject) => subject.type === "episode") ?? []);
 const source = computed(() => memory.value?.labels.source ?? null);
 const labelPairs = computed(() => Object.entries(memory.value?.labels ?? {}).filter(([name]) => name !== "source"));
+
+const nodeLinks = computed(() => memory.value?.nodes ?? []);
+const linking = ref(false);
+const relation = ref<Relation>("calls");
+const chosenNode = ref("");
+const standingNodes = ref<Memory[]>([]);
+const linkGuard = useCloseGuard(linking, () => chosenNode.value !== "", t);
+const relationItems = computed(() => (["calls", "ends"] as const).map((value) => ({ value, label: t(`brain.node.tie.${value}`) })));
+// Only a situation's coming about ends a memory; the node of every turn is no choice to end by.
+const nodeItems = computed(() =>
+  standingNodes.value
+    .filter((node) => relation.value === "calls" || (node.type === "situation" && node.key !== "node:always"))
+    .map((node) => ({ value: String(node.id), label: `${node.text} · ${t(`brain.node.type.${node.type}`)}` }))
+);
+
+watch(relation, () => {
+  chosenNode.value = "";
+});
+
+async function askLink(): Promise<void> {
+  relation.value = "calls";
+  chosenNode.value = "";
+
+  try {
+    standingNodes.value = await api.nodes(props.brainId);
+    linking.value = true;
+  } catch (error) {
+    island.fail(error, t("brain.error.read"));
+  }
+}
+
+async function tie(write: () => Promise<Memory>): Promise<void> {
+  busy.value = true;
+
+  try {
+    await write();
+    linking.value = false;
+    emit("changed");
+    await read();
+  } catch (error) {
+    if ((await refuse(error)) === null) island.fail(error, t("brain.error.save"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+function link(): void {
+  void tie(() => api.linkNode(props.brainId, props.memoryId, Number(chosenNode.value), relation.value));
+}
+
+async function unlink(node: { id: number; relation: Relation }): Promise<void> {
+  if (!(await askQuestion({ title: t("brain.node.unlink_title"), effect: t("brain.node.unlink_effect"), confirm: t("brain.node.unlink") }))) return;
+
+  void tie(() => api.unlinkNode(props.brainId, props.memoryId, node.id, node.relation));
+}
 
 // The memory's own layer stands in the picker even where it lies past the pages the index had read.
 const ownLayer = ref<Layer | null>(null);

@@ -195,7 +195,8 @@
       "bubbles": "气泡图",
       "list": "记忆",
       "map": "思维导图",
-      "timeline": "版本时间线"
+      "timeline": "版本时间线",
+      "nodes": "节点"
     },
     "heading": {
       "brain_view": "{brain}的{view}",
@@ -212,7 +213,8 @@
     "unhonoured": {
       "timeline": "版本时间线显示的是一条已打开记忆的各个版本，因此不受层、对象、类型和筛选条件的限制。",
       "order": "此视图按自身顺序排列，因此不使用排序。",
-      "prompt": "提示词原文属于整个层，因此不受筛选条件限制。"
+      "prompt": "提示词原文属于整个层，因此不受筛选条件限制。",
+      "nodes": "节点视图只使用搜索词。"
     },
     "type_name": {
       "episode": "事件",
@@ -234,6 +236,41 @@
       "person": "人物",
       "room": "房间",
       "episode": "事件"
+    },
+    "node": {
+      "title": "节点",
+      "one": "节点",
+      "type": {
+        "situation": "情境",
+        "matter": "主题"
+      },
+      "tie": {
+        "none": "不关联",
+        "calls": "唤起",
+        "ends": "结束"
+      },
+      "relation": "关系",
+      "link": "关联节点",
+      "unlink": "取消关联",
+      "unlink_title": "要取消与该节点的关联吗？",
+      "unlink_effect": "记忆和节点都会保留。",
+      "all": "节点列表",
+      "none": "没有节点。",
+      "gone": "该节点已不存在。",
+      "phrasings": "说法",
+      "add_phrasing": "添加说法",
+      "add": "添加",
+      "remove": "删除",
+      "remove_phrasing": "删除说法",
+      "memories": "关联的记忆",
+      "untied": "没有关联的记忆。",
+      "more": "查看更多",
+      "merge": "合并",
+      "merge_into": "合并到",
+      "merge_effect": "该节点的记忆和说法会合并到所选节点的名称下。",
+      "near": "已有相似的节点。选择关联，或再按一次新建。",
+      "new_situation": "新建情境节点",
+      "new_matter": "新建主题节点"
     }
   }
 }

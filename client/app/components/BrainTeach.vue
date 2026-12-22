@@ -3,7 +3,7 @@
        agent's do. The live memories most like them are shown, at most ten; the reader judges them a
        duplicate, a strengthening, a contradiction or new; one learning with the source `owner` applies it.
        A piece placed at a position in a layer is written into that layer instead. -->
-  <UModal v-model:open="open" :title="t('brain.action.teach')" :fullscreen="narrow" :ui="{ content: 'sm:max-w-2xl' }">
+  <UModal :open="open" :title="t('brain.action.teach')" :fullscreen="narrow" :ui="{ content: 'sm:max-w-2xl' }" @update:open="(value: boolean) => (value ? (open = true) : guard.leave())">
     <template #body>
       <div class="flex flex-col gap-3">
         <TabSwitch v-model="mode" :items="modes" :label="t('brain.action.teach')" />
@@ -45,12 +45,35 @@
               <ChoiceSelect v-model="judged[candidate.id]" :items="candidate.fixed ? keeping : judgements" value-key="value" size="xs" class="w-48" />
             </li>
           </ul>
+
+          <fieldset v-if="candidates !== null" class="flex flex-col gap-3" data-teach-nodes>
+            <legend class="text-sm text-muted">{{ t("brain.node.title") }}</legend>
+            <ul v-if="offered.length > 0" class="flex flex-col divide-y divide-default rounded-md border border-default">
+              <li v-for="node in offered" :key="node.id" class="flex flex-wrap items-center gap-2 p-2">
+                <span class="min-w-0 flex-1 text-sm">{{ reader.shown(node.text) }} <span class="text-muted">· {{ t(`brain.node.type.${node.type}`) }}</span></span>
+                <ChoiceSelect v-model="tied[node.id]" :items="tiesFor(node)" value-key="value" size="xs" class="w-40" />
+              </li>
+            </ul>
+            <p v-if="near" role="status" class="text-sm text-warning">{{ t("brain.node.near") }}</p>
+            <UFormField :label="t('brain.node.new_situation')">
+              <UInput v-model="situationText" class="w-full" />
+            </UFormField>
+            <UFormField :label="t('brain.node.new_matter')">
+              <UInput v-model="matterText" class="w-full" />
+            </UFormField>
+            <template v-for="made in newNodes" :key="made.kind">
+              <UFormField v-if="made.words.english.value !== null" :label="t('brain.label.translated_english')">
+                <UInput v-model="made.words.english.value" class="w-full" />
+              </UFormField>
+              <p v-if="made.words.fault.value !== null" class="text-sm text-warning">{{ t(faultKey(made.words.fault.value)) }}</p>
+            </template>
+          </fieldset>
         </template>
       </div>
     </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :label="t('common.action.cancel')" @click="open = false" />
+        <UButton color="neutral" variant="ghost" :label="t('common.action.cancel')" @click="guard.leave()" />
         <UButton :label="t('brain.action.teach')" :loading="busy || words.busy.value" :disabled="text.trim() === '' || (mode === 'learning' && candidates === null)" @click="teach" />
       </div>
     </template>
@@ -59,13 +82,14 @@
 
 <script setup lang="ts">
 import { layerChoices } from "../domain/brain-layers";
+import { useCloseGuard } from "bmo-ui/app/domain/form-save";
 import { useIsland } from "bmo-ui/app/domain/island";
 import * as api from "../domain/brain-api";
 import { faultKey, useEnglishWords, useReading } from "../domain/brain-reading";
 
 import { typeName } from "../domain/brain-names";
 
-import type { Layer, Memory, SubjectKey } from "../domain/brain-api";
+import type { Layer, Memory, NodeRef, NodeWant, SubjectKey } from "../domain/brain-api";
 
 const props = defineProps<{ brainId: number; layers: Layer[]; narrow: boolean }>();
 
@@ -87,6 +111,14 @@ const subjectText = ref("");
 const layer = ref("");
 const position = ref("");
 const candidates = ref<Memory[] | null>(null);
+type Tie = "none" | "calls" | "ends";
+
+const offered = ref<NodeRef[]>([]);
+const tied = reactive<Record<number, Tie>>({});
+const situationText = ref("");
+const matterText = ref("");
+// Whether the near nodes of the words typed were shown, after which another press makes them.
+const near = ref(false);
 const judged = reactive<Record<number, Judgement>>({});
 const looking = ref(false);
 const busy = ref(false);
@@ -94,8 +126,34 @@ const busy = ref(false);
 // Words typed in the console's language are read into English and confirmed before they are taught.
 const words = useEnglishWords(() => text.value);
 const reader = useReading();
+const guard = useCloseGuard(open, () => [text.value, situationText.value, matterText.value, subjectText.value].some((typed) => typed.trim() !== ""), t);
 
-watch(candidates, (found) => reader.want((found ?? []).map((candidate) => candidate.text)));
+watch([candidates, offered], ([found, nodes]) => reader.want([...(found ?? []), ...nodes].map((one) => one.text)));
+
+const newNodes = [
+  { kind: "situation" as const, typed: situationText, words: useEnglishWords(() => situationText.value) },
+  { kind: "matter" as const, typed: matterText, words: useEnglishWords(() => matterText.value) }
+];
+
+watch([situationText, matterText], () => {
+  near.value = false;
+});
+
+// A matter ends nothing: only a situation's coming about does.
+function tiesFor(node: NodeRef): { value: Tie; label: string }[] {
+  const ties: Tie[] = node.type === "situation" ? ["none", "calls", "ends"] : ["none", "calls"];
+
+  return ties.map((value) => ({ value, label: t(`brain.node.tie.${value}`) }));
+}
+
+function offer(nodes: NodeRef[]): void {
+  for (const node of nodes) {
+    if (offered.value.some((one) => one.id === node.id)) continue;
+
+    offered.value = [...offered.value, node];
+    tied[node.id] = "none";
+  }
+}
 
 const modes = computed(() => [
   { value: "learning" as const, label: t("brain.teach.learning") },
@@ -118,6 +176,10 @@ watch(open, (opened) => {
 
   text.value = "";
   candidates.value = null;
+  offered.value = [];
+  situationText.value = "";
+  matterText.value = "";
+  near.value = false;
   subjectText.value = "";
   position.value = "";
   layer.value = props.layers[0] === undefined ? "" : String(props.layers[0].id);
@@ -125,6 +187,7 @@ watch(open, (opened) => {
 
 watch(text, () => {
   candidates.value = null;
+  offered.value = [];
 });
 
 // The subjects written as `type:key`, one to a comma.
@@ -148,7 +211,11 @@ async function lookSimilar(): Promise<void> {
   looking.value = true;
 
   try {
-    candidates.value = await api.similar(props.brainId, english, subjectsOf(subjectText.value));
+    const likes = await api.similar(props.brainId, english, subjectsOf(subjectText.value));
+
+    candidates.value = likes.memories;
+    offered.value = [];
+    offer(likes.nodes ?? []);
 
     for (const candidate of candidates.value) judged[candidate.id] = "unrelated";
   } catch (error) {
@@ -182,6 +249,23 @@ async function teach(): Promise<void> {
     } else {
       const ids = (judgement: Judgement): number[] =>
         (candidates.value ?? []).filter((candidate) => judged[candidate.id] === judgement).map((candidate) => candidate.id);
+      const picked = (kind: string, tie: Tie): NodeWant[] =>
+        offered.value.filter((node) => node.type === kind && tied[node.id] === tie).map((node) => ({ id: node.id, new: false }));
+      const made: Record<"situation" | "matter", NodeWant[]> = { situation: [], matter: [] };
+
+      for (const one of newNodes) {
+        const typed = one.typed.value.trim();
+
+        if (typed === "") continue;
+
+        const name = await one.words.ready();
+
+        if (name === null) return;
+
+        // The words as typed stay a way the node is said, so a turn in that language finds it.
+        made[one.kind].push({ text: name, phrasings: name === typed ? [] : [typed], new: near.value });
+      }
+
       const learned = await api.learn(props.brainId, {
         type: type.value.trim(),
         text: english,
@@ -192,6 +276,9 @@ async function teach(): Promise<void> {
         replaces: ids("contradicts"),
         grounds: [],
         concepts: [],
+        situations: [...picked("situation", "calls"), ...made.situation],
+        matters: [...picked("matter", "calls"), ...made.matter],
+        ends: picked("situation", "ends"),
         labels: {}
       });
 
@@ -200,7 +287,12 @@ async function teach(): Promise<void> {
 
     open.value = false;
   } catch (error) {
-    island.fail(error, t("brain.error.save"));
+    if (api.refusalCode(error) === "similar-node") {
+      offer((error as { data: { nodes?: NodeRef[] } }).data.nodes ?? []);
+      near.value = true;
+    } else {
+      island.fail(error, t("brain.error.save"));
+    }
   } finally {
     busy.value = false;
   }
