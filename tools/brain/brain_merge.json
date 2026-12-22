@@ -13,11 +13,11 @@
         "type": "integer"
       },
       "minItems": 2,
-      "description": "The live memories that say one thing, two or more; each is superseded by the row written."
+      "description": "The live memories that say one thing, or nodes of one type that are one node, two or more; each is superseded by the row written."
     },
     "type": {
       "type": "string",
-      "description": "The merged row's type."
+      "description": "The merged row's type; situation or matter for nodes."
     },
     "text": {
       "type": "string",
@@ -36,14 +36,14 @@
         "string",
         "null"
       ],
-      "description": "The situation in which it is needed; the one every merged row shares where none is given."
+      "description": "The older way of saying when it is needed, matched by its words; the one every merged row shares where none is given."
     },
     "releaseCondition": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The situation that ends it; the one every merged row shares where none is given."
+      "description": "The older way of saying what ends it, which closes nothing; the one every merged row shares where none is given."
     }
   }
 }

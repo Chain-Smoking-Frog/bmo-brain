@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "memory_ids"
+  ],
+  "properties": {
+    "memory_ids": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "minItems": 1,
+      "description": "The memories you checked and found still to hold."
+    }
+  }
+}

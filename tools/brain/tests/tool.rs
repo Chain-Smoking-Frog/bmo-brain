@@ -1008,3 +1008,56 @@ async fn an_agency_answering_404_or_nothing_leaves_the_agents_own_memories_alone
 
   serving.abort();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_lesson_tied_to_a_node_is_found_by_its_situation_and_a_check_walks_the_unconfirmed_first() {
+  let served = Served::new().await;
+  served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+  let call = |entry: &str, arguments: Value| called(&served, entry, arguments, "agent-a", "7");
+  let learn = |text: &str, situation: Value| {
+    call(
+      "brain_learn",
+      json!({ "type": "tip", "text": text, "source": "own", "situations": [situation] }),
+    )
+  };
+
+  let first = learn("Ask which day first.", json!({ "text": "Someone asks me to book a room" }));
+  let node = first["structuredContent"]["written"]["nodes"][0]["id"].as_i64().unwrap();
+  let near = json!({ "text": "Someone asks me to book a room today" });
+  let refused = learn("Ask for how long.", near);
+  assert_eq!(refused["isError"], json!(true), "{refused}");
+  let why = refused["content"][0]["text"].as_str().unwrap();
+  assert!(why.contains(&format!("#{node} situation")), "{why}");
+  let unread = call(
+    "brain_learn",
+    json!({ "type": "tip", "text": "Ask who comes.", "source": "own", "situations": [{ "words": "x" }] }),
+  );
+  assert_eq!(unread["isError"], json!(true), "{unread}");
+  learn("Ask for how long.", json!({ "id": node }));
+  learn("Ask who comes.", json!({ "id": node }));
+
+  let ids = |listed: &Value| -> Vec<i64> {
+    let rows = listed["structuredContent"]["memories"].as_array().unwrap();
+    rows.iter().map(|row| row["id"].as_i64().unwrap()).collect()
+  };
+  let found = ids(&call("brain_list", json!({ "situation": "book a room", "order": "id" })));
+  assert_eq!(found.len(), 3);
+
+  let confirmed = call("brain_confirm", json!({ "memory_ids": [found[0]] }));
+  assert_eq!(confirmed["structuredContent"], json!({ "recordedCount": 1 }), "{confirmed}");
+  let walk = json!({ "type": "tip", "order": "lastConfirmedAt", "limit": 2 });
+  let page = ids(&call("brain_list", walk.clone()));
+  assert_eq!(page, found[1..]);
+  let mut next = walk;
+  next["after"] = json!(page[1]);
+  assert_eq!(ids(&call("brain_list", next)), [found[0]]);
+}

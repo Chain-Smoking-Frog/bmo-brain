@@ -11,11 +11,11 @@
         "promise",
         "check",
         "followup",
-        "situation",
+        "rule",
         "state",
         null
       ],
-      "description": "The kind of row to list: promise, check, followup, situation or state."
+      "description": "The kind of row to list: promise, check, followup, rule or state."
     },
     "all": {
       "type": [

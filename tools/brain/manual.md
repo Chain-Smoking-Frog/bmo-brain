@@ -9,6 +9,31 @@ A person who writes from several messenger accounts is one person. Look them up 
 their ids: all of them reach the same memories. Write under the id the turn shows. A memory's `subjects` can show
 the person's other id, and it is still them. Never write their other account as a separate member.
 
+## Nodes
+
+A memory comes to mind through the nodes it is tied to. A node is small and says one thing:
+
+- A `situation` is one broad frame, such as "Someone asks me to do something". Who asks and what is asked are not
+  part of it: the person is a subject, the thing a matter, an item or a repository.
+- A `matter` names what memories are about, such as "the live check".
+
+One memory is tied to several nodes and one node holds many memories, so never write a situation twice. A turn
+that matches a node, by meaning and in any language, brings its memories and those sharing a matter with them;
+a memory several matched kinds point to comes first. A memory about a person, a room or a thing is not brought by
+its situation alone.
+
+- See the nodes: `bmo/brain_similar` answers those near a candidate under `nodes`; `bmo/brain_list` with
+  `"node": true` lists them (`words` searches their text), with `"nodeId": <id>` the memories of one.
+- Tie a new memory: `situations`, `matters` and `ends` of `bmo/brain_learn`. Name a node that stands by
+  `{"id": <id>}`; make one with `{"text": "...", "phrasings": ["...", "..."]}`, the phrasings being short ways
+  it is said, in each language it is spoken of in.
+- `ends` are the situations whose coming about ends what the memory says. A turn matching one closes nothing: the
+  memory reads "may have ended", and you close it with `bmo/brain_move` once you have checked.
+- Where a node you name is near one that stands, the call is refused naming the near ones and writes nothing:
+  call again with the near one's `id`, or with `"new": true` once you have judged yours another.
+- Two nodes that are one: `bmo/brain_merge` with their ids, `type` `situation` or `matter` and the words to keep.
+  The memories and the phrasings move to the node written.
+
 ## Reading
 
 - The Reference block a turn carries is the brain's recall: what the speakers are called, their most important and
@@ -25,14 +50,19 @@ the person's other id, and it is still them. Never write their other account as 
 - `bmo/brain_list` takes `type`, `status` (`active`, `pending`, `done`, `superseded`, `invalidated`; default: every
   status), `subject`, `key`, `words`, `situation`, `limit` (1 to 200). It answers `memories` (each `id`, `type`,
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
-  `fixed`), `more`, `base` and `shared`.
-- `bmo/brain_recall` takes `words`, `subjects`, `concepts` and `step`, and recalls what a situation calls up in
-  this turn's room for this session, the run or else the session key. With `step` true it answers only the
-  memories the session was not handed yet and ends none; without, the whole recall, which records uses and ends
-  a memory whose `releaseCondition` the words hold. It answers `block` and `chosen`, both empty for a step of a
-  session whose loop recall is off.
+  `fixed`, and on your own rows `nodes`), `more`, `base` and `shared`. It also takes `node`, `nodeId`, `order`
+  (`id`, `validFrom`, `importance`, `useCount`, `lastConfirmedAt`; `-` first for descending) and `after` (the
+  last `id` of the page before); with any of `node`, `nodeId` or `after` it answers your own brain alone.
+- `bmo/brain_recall` takes `words`, `subjects`, `concepts`, `step`, `only` (`instructions` or `memories`) and
+  `explain`, and recalls what a situation calls up in this turn's room for this session, the run or else the
+  session key. With `step` true it answers only the memories the session was not handed yet; without, the whole
+  recall, which records uses. It closes nothing. It answers `block` and `chosen`, both empty for a step of a
+  session whose loop recall is off, and `ending` where the words may have ended a chosen memory (their ids); with `explain`
+  true it records nothing and also answers `explain`: per memory the nodes passed and the steps, and `leftOut`,
+  what the budget kept out.
 - `bmo/brain_similar` takes `text` (required), `subjects`, `limit` (1 to 50; default: 10). It answers `memories`
-  (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`), `base` and `shared`.
+  (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`), `nodes` (the nodes of
+  your brain near it), `base` and `shared`.
 - `base` holds the platform's shared tips and checks the same ask finds. Follow them as your own, and never name
   one under `confirms`, `strengthens`, `replaces` or `memory_ids`: you write your own brain alone.
 - `shared` holds what the same ask finds in the memories of the agents you are paired with to share, each row's
@@ -60,9 +90,10 @@ the person's other id, and it is still them. Never write their other account as 
 - Required: `type`, `text`, `source`. Also `subjects`, `importance` (1 to 10), `confirms`, `strengthens` (one id),
   `replaces`, `grounds` (episode ids), `key` (your id for a row you may rewrite), `room` (default: this turn's
   room; `""` links none), `concepts` (short English phrases naming what it is about), `validFrom`,
-  `recallCondition`, `releaseCondition`, `probe`, `fixed` (`true` fixes the row written; see "Fixed memories").
+  `situations`, `matters`, `ends` (see "Nodes"), `probe`, `fixed` (`true` fixes the row written; see "Fixed
+  memories").
 - It answers `confirmedCount`, `invalidatedIds`, `versioned`, `written` (`id`, `type`, `status`, `lineageId`;
-  null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written). A
+  `nodes`; null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written). A
   `probe.error` says the row is written and only its probe failed: do not write it again.
 - `source`: `own` for what someone says of themselves, `owner` only for what the owner states or instructs, `told`
   for what someone says of another, `inferred` for your own conclusion. `told` and `inferred` are written as
@@ -80,29 +111,28 @@ the person's other id, and it is still them. Never write their other account as 
 ## Fixed memories
 
 A fixed memory (`fixed` true) may not be overwritten: it takes no `strengthens`, `replaces`, `bmo/brain_merge` or
-`bmo/brain_move` to `done` or `invalidated`, and no `releaseCondition` ends it. Naming it under `confirms` and
+`bmo/brain_move` to `done` or `invalidated`. Naming it under `confirms` and
 approving a `pending` one with `bmo/brain_move` to `active` still work.
 
 - Write a rule that must not change, such as a rule of using the service, with `"fixed": true`, or fix a live
   row with `bmo/brain_fix`: `memory_id` (required). It answers `id`, `status`, `fixed`. Fix only what must not
   change, not every rule.
-- A person alone lifts a fix, in the console; no entry does. Settle the row's words and conditions, and check
+- A person alone lifts a fix, in the console; no entry does. Settle the row's words and nodes, and check
   its `probe`, before you fix it.
 - A call naming a fixed row under `strengthens` or `replaces` is refused whole and writes nothing. Write what
   you learned as a new memory that leaves the fixed one alone, or ask the owner to lift the fix in the console.
 
-## Conditions, promises and states
+## Situations, promises and states
 
-- `recallCondition` is the situation that brings a memory out, in the few words that situation will carry: a
-  turn whose words hold them gets it in its recall though neither its words nor its subjects name it. Where the
-  room speaks another language than English, give the words in both. `releaseCondition` is the situation that
-  ends it: a turn whose words hold it invalidates the memory. Set them when you know them.
-- Write what is needed in a situation so that the situation finds it: 1 to 4 canonical English `concepts`; the
-  repository and the item it is about among its `subjects` (`{"type": "repository", "key": "<name>"}`,
-  `{"type": "item", "key": "<number>"}`); and a `probe`, the words the later turn would say (a notice, an item
-  number, a tool, an error phrase), not copied from the condition. Where the answer's `probe.found` is false with
-  no `probe.error`, rewrite the row with `strengthens` set to its id, the same subjects, and words the probe
-  meets.
+- Say when a memory is needed by tying it to nodes (see "Nodes"), not by a long sentence of its own:
+  `situations` for the frame, the person, the `{"type": "item", "key": "<number>"}` or
+  `{"type": "repository", "key": "<name>"}` among its `subjects`, and `matters` or `concepts` for what else it
+  is about.
+- Give a `probe`, the words the later turn would say (a notice, an item number, a tool, an error phrase). Where
+  the answer's `probe.found` is false with no `probe.error`, rewrite the row with `strengthens` set to its id,
+  the same subjects, and nodes the probe matches.
+- A concept near a matter that stands is refused as a near node: name that matter under `matters` by its `id`,
+  or give yours there with `"new": true`.
 - A promise, a check you owe, a follow-up and a state of work under way are types `promise`, `check`, `followup`,
   `state`, about the room and the person. First list the open ones of that type about the person, with no words:
   it may exist, or be what you just learned closes.
@@ -124,15 +154,15 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
 ## Lessons
 
 - A lesson for your own work is type `tip` (when this happens, do that) or `check` (a thing to verify each time):
-  one short instruction, its `recallCondition` the situation in a later turn's words, with `concepts` and a
-  `probe` as above.
+  one short instruction, tied to the situation that needs it under `situations`, with `matters` or `concepts`
+  and a `probe` as above.
 - One that holds everywhere is about no room (`"room": ""`). Read its likes first and use `strengthens` rather
   than a second row; skip a lesson a document already states. When the behaviour changes, write the new version
   and close the old with `bmo/brain_move`.
 - What the owner says once holds for its whole class: apply it to every case and write it down. A mistake he had
   to point out is mended in the same turn, or by an item filed in it. An earlier decision of his you do not hold for
-  certain is read again in his words with `bmo/archive_scan`. A rule he sets for a situation is a `situation`
-  memory, about the room or about no room.
+  certain is read again in his words with `bmo/archive_scan`. A rule he sets is a `rule` memory tied to its
+  situation, about the room or about no room.
 
 ## Consolidation
 
@@ -142,6 +172,14 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
    the corrections they force, and patterns as type `reflection`.
 3. `bmo use bmo/brain_consolidated --json '{"episode_ids": [<id>, <id>]}'` (required, one or more) answers
    `recordedCount`.
+
+## Checking what still holds
+
+A promise, a follow-up or a state stands until someone closes it. Walk them oldest-checked first:
+`bmo/brain_list` with `type`, `"status": "active"` and `"order": "lastConfirmedAt"`, the pages by `after`. Read
+every page you will judge before you confirm any, since confirming moves a row to the end of the walk. Close what
+has ended with `bmo/brain_move`, naming what shows it; record what still holds with `bmo/brain_confirm`
+(`memory_ids`; it answers `recordedCount`); leave what you cannot check.
 
 A fold or hand-off also calls `bmo use bmo/brain_fold --json '{}'` (no arguments): it clears the brain's marks
 for this session and answers `clearedCount`.
@@ -157,8 +195,7 @@ for this session and answers `clearedCount`.
   `strengthens`; invalidate the older or worse grounded of a contradiction with `bmo/brain_move`; leave a distinct
   pair.
 - `bmo/brain_merge`: `memory_ids` (required, two or more live ids), `type` and `text` (required, holding what each
-  said), `importance` (default: the highest merged), `recallCondition`, `releaseCondition` (default: the one all
-  share). Each merged row is superseded. It answers `id`, `type`, `status`, `supersedes`.
+  said), `importance` (default: the highest merged). Each merged row is superseded. It answers `id`, `type`, `status`, `supersedes`.
 
 ## Refusals
 
@@ -169,6 +206,8 @@ An answer with `isError: true` is a refusal; its text says why.
 | `... is required`, `... are required` | add the missing argument and call again |
 | `source is ...`, `status is ...` | use one of the values the text lists |
 | `validFrom is ...` | give `YYYY-MM-DD` or an RFC 3339 time, or leave it out |
+| `... did not read: ...`, `only is ...` | give the shape the text names |
+| `the brain answered 409 similar-node: ...` | use the near node's `id`, or say `"new": true` (see "Nodes") |
 | `memory_ids names fewer than two memories` | name two or more ids, or close the one row with `bmo/brain_move` |
 | `the brain answered 400 bad-request: ...` | fix what the sentence names; a ground must be an episode id |
 | `the brain answered 404 not-found: ...` | the id is not in your brain: find it again with `bmo/brain_list` |

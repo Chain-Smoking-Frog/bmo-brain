@@ -116,14 +116,14 @@
         "string",
         "null"
       ],
-      "description": "The situation in which this is needed, in a few English words: a turn that says it brings this memory out. Leave it out where the memory should come to mind by its words or its subjects alone."
+      "description": "The older way of saying when it is needed, matched by its words; name situations instead."
     },
     "releaseCondition": {
       "type": [
         "string",
         "null"
       ],
-      "description": "The situation that ends it, in a few English words: the turn whose words hold it closes this memory as invalidated, so it is never handed out again. Leave it out where nothing ends it."
+      "description": "The older way of saying what ends it, which closes nothing; name ends instead."
     },
     "fixed": {
       "type": [
@@ -138,6 +138,93 @@
         "null"
       ],
       "description": "The words a later turn needing this is likely to say, phrased as that turn would and not copied from the condition; the answer's probe says whether they bring the row up."
+    },
+    "situations": {
+      "type": "array",
+      "description": "The situations that call this memory to mind, such as \"Someone asks me to do something\"; who and what are linked apart, as subjects and matters.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The node that stands, from brain_similar's nodes or brain_list with node true; then give no words."
+          },
+          "text": {
+            "type": "string",
+            "description": "The node's words, in English: one broad frame, with no person or thing in it."
+          },
+          "phrasings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Short ways it is said, in each language it is spoken of in."
+          },
+          "new": {
+            "type": "boolean",
+            "description": "true where you have seen the near nodes and this is another."
+          }
+        }
+      }
+    },
+    "matters": {
+      "type": "array",
+      "description": "What the memory is about, where that is no person, room, item or repository.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The node that stands, from brain_similar's nodes or brain_list with node true; then give no words."
+          },
+          "text": {
+            "type": "string",
+            "description": "The node's words, in English: one broad frame, with no person or thing in it."
+          },
+          "phrasings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Short ways it is said, in each language it is spoken of in."
+          },
+          "new": {
+            "type": "boolean",
+            "description": "true where you have seen the near nodes and this is another."
+          }
+        }
+      }
+    },
+    "ends": {
+      "type": "array",
+      "description": "The situations whose coming about ends what this says.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The node that stands, from brain_similar's nodes or brain_list with node true; then give no words."
+          },
+          "text": {
+            "type": "string",
+            "description": "The node's words, in English: one broad frame, with no person or thing in it."
+          },
+          "phrasings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Short ways it is said, in each language it is spoken of in."
+          },
+          "new": {
+            "type": "boolean",
+            "description": "true where you have seen the near nodes and this is another."
+          }
+        }
+      }
     }
   }
 }

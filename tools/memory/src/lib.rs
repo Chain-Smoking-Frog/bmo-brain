@@ -3,8 +3,8 @@
 //! by the run's agent, and reads and writes an agent's room memories with the brain's own routes.
 
 use bmo_brain_client::{
-  BrainClient, ClientFailure, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
-  Restoration, SubjectsQuery,
+  BrainClient, ClientFailure, Learning, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
+  NodeWant, Restoration, Source, SubjectsQuery,
 };
 use brain_tool_session::{AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject};
 use serde::Deserialize;
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 pub const ACTOR: &str = "agent-session";
 
 /// The types a call may name.
-pub const TYPES: [&str; 5] = ["promise", "check", "followup", "situation", "state"];
+pub const TYPES: [&str; 5] = ["promise", "check", "followup", "rule", "state"];
 
 /// The entries the manifest declares, by their names.
 pub const ENTRIES: [&str; 7] = [
@@ -60,7 +60,9 @@ pub struct AddArgs {
   #[serde(default)]
   pub action: Option<String>,
   #[serde(default)]
-  pub condition: Option<String>,
+  pub situations: Option<Vec<NodeWant>>,
+  #[serde(default)]
+  pub matters: Option<Vec<NodeWant>>,
   #[serde(default)]
   pub slug: Option<String>,
   #[serde(default)]
@@ -117,7 +119,8 @@ pub enum Call {
   Add {
     kind: String,
     action: String,
-    condition: Option<String>,
+    situations: Vec<NodeWant>,
+    matters: Vec<NodeWant>,
     slug: Option<String>,
     global: bool,
     chat: Option<i64>,
@@ -156,7 +159,7 @@ fn named_type(kind: &str) -> Result<(), String> {
   if TYPES.contains(&kind) {
     Ok(())
   } else {
-    Err(format!("type is {kind:?}; it is promise, check, followup, situation or state"))
+    Err(format!("type is {kind:?}; it is promise, check, followup, rule or state"))
   }
 }
 
@@ -192,7 +195,8 @@ pub fn parse(entry: &str, arguments: &Value) -> Result<Call, String> {
       Ok(Call::Add {
         kind,
         action,
-        condition: kept(args.condition),
+        situations: args.situations.unwrap_or_default(),
+        matters: args.matters.unwrap_or_default(),
         slug: kept(args.slug),
         global: args.global.unwrap_or(false),
         chat: args.chat,
@@ -336,6 +340,8 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
         },
         None => None,
       };
+      // A rule an older writer left is of the type situation.
+      let kind = kind.map(|kind| if kind == "rule" { "rule,situation".to_owned() } else { kind });
       let page = client
         .memories(
           brain,
@@ -364,7 +370,8 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
     Call::Add {
       kind,
       action,
-      condition,
+      situations,
+      matters,
       slug,
       global,
       chat,
@@ -377,39 +384,69 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
       if let Some(person) = person {
         subjects.push(subject("person", &person.to_string()));
       }
-      let memory = client
-        .memory_add(
-          brain,
-          &NewMemory {
-            key: slug,
-            kind: kind.clone(),
-            text: action,
-            layer_id: None,
-            position: None,
-            subject_ids: Vec::new(),
-            subjects,
-            importance: None,
-            valid_from: None,
-            recall_condition: condition,
-            release_condition: None,
-            status: Some(MemoryStatus::Active),
-            actor_name: ACTOR.to_owned(),
-            labels: Default::default(),
-            internal_only: None,
-            shared: None,
-            locked: None,
-            standing: None,
-            fixed: None,
-          },
-        )
-        .await
-        .map_err(failed)?;
+      // A row tied to nodes is written by a learning, which writes it and its ties whole.
+      let memory = if situations.is_empty() && matters.is_empty() {
+        client
+          .memory_add(
+            brain,
+            &NewMemory {
+              key: slug,
+              kind: kind.clone(),
+              text: action,
+              subjects,
+              status: Some(MemoryStatus::Active),
+              actor_name: ACTOR.to_owned(),
+              ..Default::default()
+            },
+          )
+          .await
+          .map_err(failed)?
+      } else {
+        client
+          .learn(
+            brain,
+            &Learning {
+              key: slug,
+              kind: kind.clone(),
+              text: action,
+              subjects,
+              source: Source::Own,
+              situations,
+              matters,
+              actor_name: ACTOR.to_owned(),
+              importance: None,
+              confirms: vec![],
+              strengthens: None,
+              replaces: vec![],
+              grounds: vec![],
+              concepts: vec![],
+              ends: vec![],
+              valid_from: None,
+              recall_condition: None,
+              release_condition: None,
+              session_key: None,
+              probe: None,
+              layer_id: None,
+              labels: Default::default(),
+              internal_only: None,
+              shared: None,
+              locked: None,
+              standing: None,
+              fixed: None,
+            },
+          )
+          .await
+          .map_err(failed)?
+          .written
+          .ok_or_else(|| "the brain wrote no row".to_owned())?
+      };
       let status = memory.status.name();
       let line = format!("Memory #{} [{}] is {}.", memory.id, kind, status);
-      Ok(Answer::with_text(
-        line,
-        json!({ "memoryId": memory.id, "type": kind, "status": status }),
-      ))
+      let mut answered = json!({ "memoryId": memory.id, "type": kind, "status": status });
+      if !memory.nodes.is_empty() {
+        answered["nodes"] = json!(memory.nodes);
+      }
+      Ok(Answer::with_text(line, answered))
     }
     Call::Update { memory, action } => {
       let id = resolve_memory(client, brain, &memory).await?;

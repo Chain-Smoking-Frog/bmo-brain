@@ -366,7 +366,7 @@ moves a caller's word may make:
 
 | Route | Does | Answers |
 |---|---|---|
-| `GET /memories` | lists by `type` and `status` (each one value or several, comma-separated), `excludeTypes` (comma-separated), `layerId`, `unfiled` (true for the rows in no layer), `subjectId`, `key`, `lineageId`, `ids` (comma-separated), `supersededBy` (comma-separated: the rows superseded by these), `held` (true for the rows a holder left, false for the brain's own), `label` (`key` or `key=value`), `q` (words the text holds), `situation` (words the `recallCondition` holds; a first page by `q` with no `asOf` also takes the `vector_candidates` live rows that pass the other filters nearest the words in meaning, the two lists fused by Reciprocal Rank Fusion and the page cut at `limit`) and `asOf` (a moment: the rows that held then, `validFrom` at or before it and `validTo` after it or, with none, `supersededAt` after it or null, whatever their status now, never a `retracted` row), in the order `order` names; a list by `key`, `subjectId`, `type`, `q` or `situation` is an explicit read, which records a use of each live row of the page it answers unless `record` is false (true where none is given) | 200, a page |
+| `GET /memories` | lists by `type` and `status` (each one value or several, comma-separated), `excludeTypes` (comma-separated), `layerId`, `unfiled` (true for the rows in no layer), `subjectId`, `key`, `lineageId`, `ids` (comma-separated), `supersededBy` (comma-separated: the rows superseded by these), `held` (true for the rows a holder left, false for the brain's own), `label` (`key` or `key=value`), `q` (words the text holds), `situation` (words the `recallCondition` holds, or a phrasing of a situation node the row is tied to by `calls`; a first page by `q` with no `asOf` also takes the `vector_candidates` live rows that pass the other filters nearest the words in meaning, the two lists fused by Reciprocal Rank Fusion and the page cut at `limit`) and `asOf` (a moment: the rows that held then, `validFrom` at or before it and `validTo` after it or, with none, `supersededAt` after it or null, whatever their status now, never a `retracted` row), in the order `order` names; a list by `key`, `subjectId`, `type`, `q` or `situation` is an explicit read, which records a use of each live row of the page it answers unless `record` is false (true where none is given) | 200, a page |
 | `POST /memories` | writes a first version: `type`, `text`, `actorName` required; `key`, `layerId`, `position`, `subjectIds`, `subjects` (each `type` and `key`, made where none stands), `importance` (5 where none), `validFrom` (now where none), `status` (`active` where none, or `pending`), `recallCondition`, `releaseCondition`, `labels`, `locked`, `internalOnly`, `fixed`, `standing`; where a live row holds the key and the new `validFrom` is earlier than its own, the row is written already superseded by it in its lineage, `validTo` its `validFrom`, with the reason `earlier-than-live` | 201, the memory; 409 `conflict` where a live row holds the key and the new `validFrom` is not earlier than its own |
 | `GET /memories/{memoryId}` | reads one | 200; 404 |
 | `PATCH /memories/{memoryId}` | moves its status: `status`, `actorName`, `standing`, `at` (when it stopped holding, now where none), `reason` (kept on the row moved), `text` (for a move to `done`: the words it ended on, written as a new version that is then moved; for a move to `retracted`: what the speaker meant instead, written as a new active version, the row named retracted and pointing at it; each in one transaction); the row moved records the moment of the move as its `supersededAt` | 200, the row moved (for a retraction with `text`, the retracted row); 400 for `text` on another move; 404; 409 for a move the table does not allow |
@@ -382,7 +382,7 @@ moves a caller's word may make:
 | `GET /tallies` | the memories `GET /memories` would list under the same filters (paging and order aside), grouped `by` `status`, `type`, `layer` or `subject`: each group's `group` (the status, the type, or the layer's or subject's id in decimal; null for the rows in no layer or about no subject), `count`, `importance` and `useCount` (each the group's mean), `lastUsedAt` (the latest use among the group's rows, or null) and `latestValidFrom`, the largest groups first; a row about several subjects counts in each; `groups` (comma-separated) counts those groups alone, a status or a type by its word and a layer or a subject by its id, and counts the null group only where none is named | 200, a list |
 
 `order` is a field the list is ordered by, `id` (where none is given), `position` (by layer position, then
-`id`), `validFrom`, `importance` or `useCount`, each ascending, or descending with a leading `-`; ties go by
+`id`), `validFrom`, `importance`, `useCount` or `lastConfirmedAt` (a row never confirmed before every confirmed one), each ascending, or descending with a leading `-`; ties go by
 `id` in the same direction.
 
 A version keeps the use and the confirmation moment of the version it supersedes; a merge keeps the use of
@@ -656,8 +656,8 @@ entries in the `bmo` namespace, each for a session holding the `room.chat` capab
 host's call protocol states.
 
 - **A run that works for a chat agent reads its brain and writes its lessons** through the narrower form the
-  `brain.lessons` capability holds of four entries: `brain_list` whole, `brain_similar` whole,
-  `brain_recall` whole, and `brain_learn` without `room`, `grounds`, `validFrom` or `fixed`, since such a run stands in no room,
+  `brain.lessons` capability holds of four entries: `brain_list` without `order` or `after`, `brain_similar` whole,
+  `brain_recall` without `explain`, and `brain_learn` without `room`, `grounds`, `validFrom` or `fixed`, since such a run stands in no room,
   keeps no episode of its own and fixes no row.
 - **A chat agent's sleep is a turn of the chat agent's own** (`docs/design.md`, 「Sleep」), outside every room: it
   reads and writes through the same entries, `brain_duplicates` and `brain_merge` among them, and since it
@@ -703,8 +703,8 @@ host's call protocol states.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
   `brain_recall` (`POST …/recall`, the room the run's and the session key the call's), `brain_move`
-  (`PATCH …/memories/{memoryId}`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
-  (`GET …/memories`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
+  (`PATCH …/memories/{memoryId}`), `brain_confirm` (`POST …/confirmations`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
+  (`GET …/memories`, recording no use where `order` is `lastConfirmedAt`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
   (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
   has none), `brain_duplicates` (`GET …/duplicates`) and `brain_merge` (`POST …/merges`). It writes as
   `agent-session`.
@@ -712,7 +712,7 @@ host's call protocol states.
   `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
 - **Its manual, `tools/brain/manual.md`, is how the entries are used:** reading the recall and looking up what
   it does not hold, keeping episodes, judging a candidate against its likes and learning it, promises, checks,
-  follow-ups and states with their conditions, lessons, names, consolidation, duplicates and merges, the
+  follow-ups and states, nodes and checking what still holds, lessons, names, consolidation, duplicates and merges, the
   language of a memory, and each refusal with what to do next. Every entry names it, so the tool host's
   describe answers it and the session is handed it with its first call of one; the deployment places it beside
   the manifest.
@@ -744,7 +744,8 @@ host's call protocol states.
 - **It holds no grant.** The session's `room.tools` capability is the whole of what each entry asks.
 - **Its entries,** each one call of a route through the brain's client, the row it names by the id or the key
   the call gives and its writes made as `agent-session`: `memory_list` (`GET …/memories`), `memory_add`
-  (`POST …/memories`), `memory_update` (`POST …/memories/{memoryId}/versions`), `memory_done` and
+  (`POST …/memories`, or `POST …/learnings` with the source `own` where the call names `situations` or
+  `matters`), `memory_update` (`POST …/memories/{memoryId}/versions`), `memory_done` and
   `memory_candidate` (`PATCH …/memories/{memoryId}`), `memory_retire`
   (`PATCH …/memories/{memoryId}`), and `memory_revive` (`POST …/memories/{memoryId}/restorations`).
 - **Its manual, `tools/memory/manual.md`, is how the entries are used:** how a memory is named, each entry's
@@ -776,6 +777,10 @@ reads what a turn should know with `brain_recall`, writes what it learns with `b
 | `brain_memories_list` | `GET /brains/{brainId}/memories` |
 | `brain_memory_write` | `POST /brains/{brainId}/memories` |
 | `brain_memory_read` | `GET /brains/{brainId}/memories/{memoryId}` |
+| `brain_node_add` | `POST /brains/{brainId}/nodes` |
+| `brain_node_phrasing_add` | `POST /brains/{brainId}/nodes/{nodeId}/phrasings` |
+| `brain_node_link` | `POST /brains/{brainId}/memories/{memoryId}/nodes` |
+| `brain_node_unlink` | `DELETE /brains/{brainId}/memories/{memoryId}/nodes/{nodeId}` |
 | `brain_memory_merge` | `POST /brains/{brainId}/merges` |
 | `brain_memory_version` | `POST /brains/{brainId}/memories/{memoryId}/versions` |
 | `brain_memory_move` | `PATCH /brains/{brainId}/memories/{memoryId}` |

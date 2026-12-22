@@ -43,7 +43,26 @@
         "boolean",
         "null"
       ],
-      "description": "True for a step of a turn under way: only the memories this session was not handed yet, ending none."
+      "description": "True for a step of a turn under way: only the memories this session was not handed yet."
+    },
+    "only": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "instructions",
+        "memories",
+        null
+      ],
+      "description": "The instructions alone, or the other memories alone."
+    },
+    "explain": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True to see which nodes brought each memory, over how many steps, and what the budget left out; records nothing."
     }
   }
 }

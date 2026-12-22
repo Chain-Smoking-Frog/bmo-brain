@@ -65,7 +65,7 @@
         "string",
         "null"
       ],
-      "description": "Words the recall condition holds: the memories a situation calls for, as your turn's words would bring them out."
+      "description": "Words of a situation: the memories tied to a situation node said so, or whose recall condition holds them."
     },
     "limit": {
       "type": [
@@ -74,6 +74,34 @@
       ],
       "minimum": 1,
       "maximum": 200
+    },
+    "node": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True to list the nodes in place of the memories."
+    },
+    "nodeId": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The memories tied to this node."
+    },
+    "order": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "id, validFrom, importance, useCount or lastConfirmedAt (never confirmed first), descending with a leading -."
+    },
+    "after": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "The last id of the page before, for the next one."
     }
   }
 }

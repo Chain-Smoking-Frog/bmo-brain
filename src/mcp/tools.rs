@@ -7,8 +7,8 @@ use std::pin::Pin;
 
 use bmo_brain_client::{
   BrainClient, BrainsQuery, ClientFailure, Confirmations, Fold, Hits, LayersQuery, MemoriesQuery,
-  MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewSubject, PersonaQuery,
-  RecallAsk, SheetQuery, SubjectsQuery, TypesQuery,
+  MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking,
+  PersonaQuery, Phrasing, RecallAsk, SheetQuery, SubjectsQuery, TypesQuery, UnlinkQuery,
 };
 use bmo_brain_client::{
   Consolidated, DuplicatesQuery, Learning, MemoryFix, SimilarAsk, UnconsolidatedQuery,
@@ -36,7 +36,13 @@ impl ToolFailure {
       Self::Client(ClientFailure::Answered {
         status,
         answer: Some(answer),
-      }) => json!({ "status": status, "code": answer.code, "error": answer.error }),
+      }) => {
+        let mut content = json!({ "status": status, "code": answer.code, "error": answer.error });
+        if !answer.nodes.is_empty() {
+          content["nodes"] = json!(answer.nodes);
+        }
+        content
+      }
       Self::Client(failure @ ClientFailure::Answered { status, .. }) => {
         json!({ "status": status, "error": failure.to_string() })
       }
@@ -177,6 +183,37 @@ struct FixOf {
   fix: MemoryFix,
 }
 
+/// A node of a brain and a way it is said.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct PhrasingOf {
+  brain_id: i64,
+  node_id: i64,
+  #[serde(flatten)]
+  phrasing: Phrasing,
+}
+
+/// A memory of a brain and the node it is tied to.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct LinkOf {
+  brain_id: i64,
+  memory_id: i64,
+  #[serde(flatten)]
+  linking: NodeLinking,
+}
+
+/// A tie to undo.
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+struct UnlinkOf {
+  brain_id: i64,
+  memory_id: i64,
+  node_id: i64,
+  #[serde(flatten)]
+  query: UnlinkQuery,
+}
+
 /// A subject of a brain whose sheet is rendered, and the room it takes in.
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -266,6 +303,46 @@ pub fn tools() -> Vec<BrainTool> {
          brain_id,
          memory_id,
        }| async move { client.memory(brain_id, memory_id).await },
+    ),
+    tool(
+      "brain_node_add",
+      "Add a node, a situation or a matter, with the ways it is said.",
+      "POST /brains/{brainId}/nodes",
+      |client, Within { brain_id, body }: Within<NewNode>| async move { client.node_add(brain_id, &body).await },
+    ),
+    tool(
+      "brain_node_phrasing_add",
+      "Add a way a node is said, in any language it is spoken of in.",
+      "POST /brains/{brainId}/nodes/{nodeId}/phrasings",
+      |client,
+       PhrasingOf {
+         brain_id,
+         node_id,
+         phrasing,
+       }| async move { client.phrasing_add(brain_id, node_id, &phrasing).await },
+    ),
+    tool(
+      "brain_node_link",
+      "Tie a memory to a node that calls it to mind or ends it.",
+      "POST /brains/{brainId}/memories/{memoryId}/nodes",
+      |client,
+       LinkOf {
+         brain_id,
+         memory_id,
+         linking,
+       }| async move { client.node_link(brain_id, memory_id, &linking).await },
+    ),
+    tool(
+      "brain_node_unlink",
+      "Untie a memory from a node.",
+      "DELETE /brains/{brainId}/memories/{memoryId}/nodes/{nodeId}",
+      |client,
+       UnlinkOf {
+         brain_id,
+         memory_id,
+         node_id,
+         query,
+       }| async move { client.node_unlink(brain_id, memory_id, node_id, &query).await },
     ),
     tool(
       "brain_memory_merge",

@@ -16,7 +16,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// The tools the plugin offers.
-const TOOLS: [&str; 25] = [
+const TOOLS: [&str; 29] = [
   "brain_brains",
   "brain_brain_add",
   "brain_subjects",
@@ -26,6 +26,10 @@ const TOOLS: [&str; 25] = [
   "brain_memories_list",
   "brain_memory_write",
   "brain_memory_read",
+  "brain_node_add",
+  "brain_node_phrasing_add",
+  "brain_node_link",
+  "brain_node_unlink",
   "brain_memory_merge",
   "brain_memory_version",
   "brain_memory_move",

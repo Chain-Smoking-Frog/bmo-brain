@@ -6,9 +6,10 @@
 mod agency;
 
 use bmo_brain_client::{
-  BrainClient, BrainKind, BrainsQuery, ClientFailure, Consolidated, DuplicatesQuery, Fold, Learning,
-  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, Recall, RecallAsk,
-  SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
+  BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, Consolidated, DuplicatesQuery, Fold,
+  Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, NodeWant,
+  Only, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source,
+  SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
@@ -41,11 +42,12 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 12] = [
+pub const ENTRIES: [&str; 13] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
   "brain_move",
+  "brain_confirm",
   "brain_fix",
   "brain_list",
   "brain_recall",
@@ -381,6 +383,25 @@ fn subjects(arguments: &Value, name: &str) -> Vec<SubjectKey> {
     .unwrap_or_default()
 }
 
+/// The nodes an argument names; refused where one does not read, so no tie is dropped unsaid.
+fn nodes(arguments: &Value, name: &str) -> Result<Vec<NodeWant>, String> {
+  match arguments.get(name) {
+    None | Some(Value::Null) => Ok(vec![]),
+    Some(wants) => serde_json::from_value(wants.clone()).map_err(|why| {
+      format!("{name} did not read: {why}; each node is its `id`, or its `text` with `phrasings` and `new`")
+    }),
+  }
+}
+
+/// A row of the agent's own brain, with the nodes it is tied to: a node's id means nothing in another brain.
+fn own_memory(m: &Memory) -> Value {
+  let mut row = listed_memory(m);
+  if !m.nodes.is_empty() {
+    row["nodes"] = json!(m.nodes);
+  }
+  row
+}
+
 /// The room a write links: the argument where given (empty for none), else the run's room.
 fn room_subject(arguments: &Value, session: &Session) -> Option<SubjectKey> {
   match arguments.get("room") {
@@ -493,6 +514,11 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         Ok(at) => at,
         Err(why) => return Ok(Answer::refusal(why)),
       };
+      let (situations, matters, ends) =
+        match (nodes(arguments, "situations"), nodes(arguments, "matters"), nodes(arguments, "ends")) {
+          (Ok(situations), Ok(matters), Ok(ends)) => (situations, matters, ends),
+          (Err(why), ..) | (_, Err(why), _) | (.., Err(why)) => return Ok(Answer::refusal(why)),
+        };
       let mut about = subjects(arguments, "subjects");
       if let Some(room) = room_subject(arguments, session)
         && !about.contains(&room)
@@ -513,9 +539,9 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             replaces: integers(arguments, "replaces"),
             grounds: integers(arguments, "grounds"),
             concepts: strings(arguments, "concepts"),
-            situations: vec![],
-            matters: vec![],
-            ends: vec![],
+            situations,
+            matters,
+            ends,
             valid_from,
             recall_condition: string(arguments, "recallCondition"),
             release_condition: string(arguments, "releaseCondition"),
@@ -538,7 +564,9 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             "confirmedCount": learned.confirmed_count,
             "invalidatedIds": learned.invalidated_ids,
             "versioned": learned.versioned,
-            "written": learned.written.as_ref().map(|m| json!({ "id": m.id, "type": m.kind, "status": m.status, "lineageId": m.lineage_id })),
+            "written": learned.written.as_ref().map(|m| json!({
+              "id": m.id, "type": m.kind, "status": m.status, "lineageId": m.lineage_id, "nodes": m.nodes,
+            })),
             "probe": learned.probe,
           })
         })
@@ -566,6 +594,23 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         .await
         .map(|m| json!({ "id": m.id, "status": m.status, "validTo": m.valid_to }))
     }
+    "brain_confirm" => {
+      let memory_ids = integers(arguments, "memory_ids");
+      if memory_ids.is_empty() {
+        return Ok(Answer::refusal("memory_ids is required"));
+      }
+      client
+        .confirmations_record(
+          brain,
+          &Confirmations {
+            memory_ids,
+            actor_name: ACTOR.to_owned(),
+            at: None,
+          },
+        )
+        .await
+        .map(|recorded| json!({ "recordedCount": recorded.recorded_count }))
+    }
     "brain_fix" => {
       let Some(id) = integer(arguments, "memory_id") else {
         return Ok(Answer::refusal("memory_id is required"));
@@ -586,7 +631,15 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       let named = arguments
         .get("subject")
         .and_then(|s| serde_json::from_value::<SubjectKey>(s.clone()).ok());
+      let order = string(arguments, "order");
+      // A walk by confirmation is a check of the rows, not a use of them.
+      let checking = order.as_deref().is_some_and(|order| order.ends_with("lastConfirmedAt"));
       let query = MemoriesQuery {
+        node: arguments.get("node").and_then(Value::as_bool),
+        node_id: integer(arguments, "nodeId"),
+        order,
+        after: integer(arguments, "after"),
+        record: checking.then_some(false),
         kind: string(arguments, "type"),
         status: string(arguments, "status").filter(|s| MemoryStatus::named(s).is_some()),
         key: string(arguments, "key"),
@@ -595,12 +648,14 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         limit: integer(arguments, "limit"),
         ..Default::default()
       };
-      let base = if reads_base(session) {
+      // Nodes, their ids and a walk's cursor are this brain's alone.
+      let own_alone = query.node == Some(true) || query.node_id.is_some() || query.after.is_some();
+      let base = if reads_base(session) && !own_alone {
         base_listed(&client, brain, named.as_ref(), &query).await
       } else {
         vec![]
       };
-      let partners = shared_brains(&client, session, &agent).await;
+      let partners = if own_alone { vec![] } else { shared_brains(&client, session, &agent).await };
       let shared = shared_listed(&client, &partners, named.as_ref(), &query, room_of(session)).await;
       let subject_id = match &named {
         Some(named) => match subject_in(&client, brain, named).await {
@@ -625,7 +680,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         .await
         .map(|page| {
           json!({
-            "memories": page.items.iter().map(listed_memory).collect::<Vec<_>>(),
+            "memories": page.items.iter().map(own_memory).collect::<Vec<_>>(),
             "more": page.more,
             "base": base,
             "shared": shared,
@@ -633,7 +688,19 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         })
     }
     "brain_recall" => {
+      let only = match string(arguments, "only").as_deref() {
+        None => None,
+        Some("instructions") => Some(Only::Instructions),
+        Some("memories") => Some(Only::Memories),
+        Some(other) => {
+          return Ok(Answer::refusal(format!("only is {other:?}; it is instructions or memories")));
+        }
+      };
+      let explain = arguments.get("explain").and_then(Value::as_bool).unwrap_or(false);
       let ask = RecallAsk {
+        only,
+        explain: explain.then_some(true),
+        record: explain.then_some(false),
         room: room_of(session).map(|room| subject("room", &room)),
         words: string(arguments, "words").unwrap_or_default(),
         subjects: subjects(arguments, "subjects"),
@@ -642,12 +709,22 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         step,
         ..Default::default()
       };
-      let (own, partners) =
-        tokio::join!(client.recall(brain, &ask), shared_brains(&client, session, &agent));
+      // A partner's brain hands no instructions and explains nothing.
+      let alone = explain || only == Some(Only::Instructions);
+      let (own, partners) = tokio::join!(client.recall(brain, &ask), async {
+        if alone { vec![] } else { shared_brains(&client, session, &agent).await }
+      });
       match own {
         Ok(own) => {
           let block = with_shared(&client, brain, &partners, &ask, &own).await;
-          Ok(json!({ "block": block, "chosen": own.chosen }))
+          let mut answered = json!({ "block": block, "chosen": own.chosen });
+          if !own.ending.is_empty() {
+            answered["ending"] = json!(own.ending);
+          }
+          if let Some(explained) = own.explain {
+            answered["explain"] = json!(explained);
+          }
+          Ok(answered)
         }
         Err(why) => Err(why),
       }

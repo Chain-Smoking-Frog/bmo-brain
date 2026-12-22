@@ -28,7 +28,7 @@ unbounded = true
 namespace = "bmo"
 name = "memory_add"
 title = "Keep a room memory"
-description = "Keep a promise, check, followup, situation or state about a room, and about a person if one is given."
+description = "Keep a promise, check, followup, rule or state about a room, and about a person if one is given."
 input = "memory_add.json"
 manual = "manual.md"
 hints = { idempotent = false }

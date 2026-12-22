@@ -139,7 +139,6 @@ async fn the_executable_lists_the_rooms_memories_and_writes_by_the_turn_room() {
     json!({
       "type": "followup",
       "action": "Call the plumber.",
-      "condition": "the leak returns",
       "slug": "plumber-call",
       "for": 3,
     }),
@@ -161,7 +160,6 @@ async fn the_executable_lists_the_rooms_memories_and_writes_by_the_turn_room() {
   assert_eq!(body["type"], json!("followup"));
   assert_eq!(body["text"], json!("Call the plumber."));
   assert_eq!(body["key"], json!("plumber-call"));
-  assert_eq!(body["recallCondition"], json!("the leak returns"));
   assert_eq!(body["status"], json!("active"));
   assert_eq!(body["actorName"], json!("agent-session"));
   assert_eq!(
@@ -306,6 +304,34 @@ async fn an_add_takes_agent_and_room_from_the_run_the_records_place_names() {
   serving.abort();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_tied_to_a_situation_is_learned_as_the_agents_own_and_rules_list_the_older_rows_too() {
+  let (stand, base, serving) = served().await;
+
+  let added = called(
+    &base,
+    "memory_add",
+    json!({
+      "type": "rule",
+      "action": "Ask which day first.",
+      "situations": [{ "text": "Someone asks me to book something" }],
+    }),
+  );
+  assert_eq!(added["isError"], json!(false), "{added}");
+  assert_eq!(added["structuredContent"]["memoryId"], json!(21));
+  called(&base, "memory_list", json!({ "type": "rule" }));
+
+  let calls = stand.calls();
+  let learned = calls.iter().find(|call| call.route == "/learnings").unwrap().body.clone().unwrap();
+  assert_eq!(learned["source"], json!("own"));
+  assert_eq!(learned["type"], json!("rule"));
+  assert_eq!(learned["situations"][0]["text"], json!("Someone asks me to book something"));
+  let listed = calls.iter().find(|call| call.route == "/memories").unwrap();
+  assert_eq!(listed.params.get("type").map(String::as_str), Some("rule,situation"));
+
+  serving.abort();
+}
+
 /// The executable handed one call, as the host hands it, with the brain's address in its environment.
 fn called(base: &str, entry: &str, arguments: Value) -> Value {
   let session = json!({
@@ -388,6 +414,7 @@ fn router(stand: Stand) -> Router {
     .route("/brains", get(brains))
     .route("/brains/{brain}/subjects", get(subjects))
     .route("/brains/{brain}/memories", get(memories).post(add_memory))
+    .route("/brains/{brain}/learnings", post(add_learning))
     .route("/brains/{brain}/memories/{memory}", get(read_memory).patch(move_memory))
     .route("/brains/{brain}/memories/{memory}/versions", post(version_memory))
     .route("/brains/{brain}/memories/{memory}/restorations", post(restore_memory))
@@ -452,6 +479,19 @@ async fn add_memory(
   let text = body["text"].as_str().unwrap_or("").to_owned();
   stand.note("/memories", Params::new(), Some(body));
   (StatusCode::CREATED, Json(row(20, 20, &kind, &text, "active", brain)))
+}
+
+async fn add_learning(
+  State(stand): State<Stand>,
+  Path(brain): Path<i64>,
+  Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+  let written = row(21, 21, "rule", "Ask which day first.", "active", brain);
+  stand.note("/learnings", Params::new(), Some(body));
+  (
+    StatusCode::OK,
+    Json(json!({ "confirmedCount": 0, "invalidatedIds": [], "versioned": false, "written": written })),
+  )
 }
 
 async fn read_memory(

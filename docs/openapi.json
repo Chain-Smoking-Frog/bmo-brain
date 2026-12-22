@@ -9926,6 +9926,194 @@
       "route": "GET /brains/{brainId}/memories/{memoryId}"
     },
     {
+      "description": "Add a node, a situation or a matter, with the ways it is said.",
+      "input": {
+        "description": "A brain and what a route of it takes.",
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "phrasings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given."
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "description": "`situation` or `matter`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "brainId",
+          "type",
+          "text",
+          "phrasings",
+          "actorName"
+        ],
+        "type": "object"
+      },
+      "name": "brain_node_add",
+      "output": {
+        "$ref": "#/components/schemas/Memory"
+      },
+      "route": "POST /brains/{brainId}/nodes"
+    },
+    {
+      "description": "Add a way a node is said, in any language it is spoken of in.",
+      "input": {
+        "description": "A node of a brain and a way it is said.",
+        "properties": {
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nodeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given."
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "brainId",
+          "nodeId",
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "brain_node_phrasing_add",
+      "output": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "route": "POST /brains/{brainId}/nodes/{nodeId}/phrasings"
+    },
+    {
+      "description": "Tie a memory to a node that calls it to mind or ends it.",
+      "input": {
+        "description": "A memory of a brain and the node it is tied to.",
+        "properties": {
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nodeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who writes into an org brain; `member` where none is given."
+          }
+        },
+        "required": [
+          "brainId",
+          "memoryId",
+          "nodeId",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "name": "brain_node_link",
+      "output": {
+        "$ref": "#/components/schemas/Memory"
+      },
+      "route": "POST /brains/{brainId}/memories/{memoryId}/nodes"
+    },
+    {
+      "description": "Untie a memory from a node.",
+      "input": {
+        "description": "A tie to undo.",
+        "properties": {
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nodeId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          },
+          "standing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Standing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "brainId",
+          "memoryId",
+          "nodeId",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "name": "brain_node_unlink",
+      "output": {
+        "$ref": "#/components/schemas/Memory"
+      },
+      "route": "DELETE /brains/{brainId}/memories/{memoryId}/nodes/{nodeId}"
+    },
+    {
       "description": "Write one memory over several live ones about the same thing, superseding each of them.",
       "input": {
         "description": "A brain and the merge written in it.",

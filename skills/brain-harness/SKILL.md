@@ -7,13 +7,15 @@ description: How the bmo-brain MCP server's tools keep and read an agent's long-
 
 The brain is an agent's long-term memory. A **brain** belongs to an account and an agent; it holds **subjects**
 (what a memory is about: a person, a room, a document, found by `type` and `key`, a person also by every key
-joined to theirs), **layers** (its table of contents) and **memories**, one row a version: a correction is a new
+joined to theirs), **nodes** (a `situation`, one broad frame, or a `matter`, each with the short phrasings it is
+found by; memories are tied to them), **layers** (its table of contents) and **memories**, one row a version: a correction is a new
 version, a fact that stopped holding is invalidated, nothing is deleted.
 
 ## Which tools
 
 - A chat session served by the tool host calls the hosted entries `bmo/brain_list`, `bmo/brain_similar`,
-  `bmo/brain_recall`, `bmo/brain_learn`, `bmo/brain_episode`, `bmo/brain_move`, `bmo/brain_fix`,
+  `bmo/brain_recall`, `bmo/brain_learn`, `bmo/brain_episode`, `bmo/brain_move`, `bmo/brain_confirm`,
+  `bmo/brain_fix`,
   `bmo/brain_unconsolidated`, `bmo/brain_consolidated`, `bmo/brain_fold`, `bmo/brain_duplicates`,
   `bmo/brain_merge` and the `bmo/memory_*` entries. Their manuals, handed with the first call, say how: they find the brain for you and
   take no `brainId`.
@@ -41,10 +43,15 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   `name`, `promise`, `check` (a thing to verify each time), `followup`, `state`, `tip` (a lesson: when this
   happens, do that), `reflection`, or your own word; `brain_types` lists the ones in use, so one meaning keeps
   one spelling.
-- **`recallCondition`** is the situation in which a memory is needed, in a few English words: a recall whose
-  turn words hold them hands the memory though neither its words nor its subjects name it.
-  **`releaseCondition`** is the situation that ends it: a turn whose words hold it invalidates the memory.
-  Leave either out when you do not know it.
+- **Say when a memory is needed by its nodes:** `situations`, `matters` and `ends` of `brain_learn`, each a
+  node's `id` or its `text` with `phrasings` (in each language it is spoken of in). A situation is one broad
+  frame, such as "Someone asks me to do something": who and what are not part of it, but subjects and matters.
+  `brain_similar` answers the nodes near a candidate; a `similar-node` refusal names near ones, to be named by
+  `id` or passed over with `new`. `brain_node_add`, `brain_node_link`, `brain_node_unlink` and
+  `brain_node_phrasing_add` change nodes and ties, and `brain_memory_merge` joins two nodes of one type.
+- **A recall closes nothing.** A memory the turn may have ended is named under `ending`: check, then close it.
+  `only` asks for `instructions` or `memories` alone, and `explain` with `record` false says which nodes brought
+  each memory and what the budget left out.
 - **Judge a fact before writing it:** `brain_similar` with the candidate's words and subjects answers the live
   memories like it; `brain_learn` with your judgement (`confirms`, `strengthens`, `replaces`, or none for a new
   one) and the `source` (`own`, `owner`, `told`, `inferred`) applies it whole. A `told` or `inferred` learning
