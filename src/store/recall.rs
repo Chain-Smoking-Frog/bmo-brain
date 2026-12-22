@@ -289,7 +289,13 @@ impl Store {
 
   /// The rows handed now used, and the turn's ask by words counted, kept as a miss where even the widened
   /// search found nothing.
-  async fn record(&self, conn: &mut PgConnection, turn: &TurnRead<'_>, block: &Block, any: bool) -> Held<()> {
+  async fn record(
+    &self,
+    conn: &mut PgConnection,
+    turn: &TurnRead<'_>,
+    block: &Block,
+    any: bool,
+  ) -> Held<()> {
     let handed: Vec<i64> = block.chosen.iter().filter(|c| !c.marked).map(|c| c.memory_id).collect();
     if !handed.is_empty() {
       self.hit(conn, turn.brain_id, &handed, turn.ask.session_key.as_deref(), turn.at).await?;
