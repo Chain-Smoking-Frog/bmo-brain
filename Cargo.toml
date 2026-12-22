@@ -10,7 +10,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 bmo-brain-client = { path = "crates/client" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
