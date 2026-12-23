@@ -1815,6 +1815,11 @@ export interface components {
         };
         /** @description A node a memory is tied to, as the memory lists it. */
         NodeLink: {
+            /**
+             * @description Whether a holder declared the tie, the only kind that is a way to an instruction beside those the brain's own
+             *     writers made after.
+             */
+            declared?: boolean;
             /** Format: int64 */
             id: number;
             relation: components["schemas"]["Relation"];
