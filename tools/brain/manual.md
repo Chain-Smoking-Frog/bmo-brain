@@ -111,10 +111,12 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
   item closes and its change goes live, until it is moved `done`.
 - `bmo/brain_move` closes or approves one: `memory_id` and `status` (required; `done`, `invalidated`, or `active`
   for a `pending` one), `at` (epoch milliseconds; default: now). It answers `id`, `status`, `validTo`.
-- A promise about how you will act from now on is made only by a run that writes it down in that run: a way of
-  working for an item is a note on it (and a rewrite of its brief when every launch must read it), work for
-  later is an item, the rest a memory. Never promise something for this session only. Name the item (item
-  #number) when you wrote it there; say nothing of a memory; never say you remembered what you wrote nowhere.
+- A fault is never answered with a promise to act otherwise, and a memory alone is no prevention of it: mend it in
+  this turn, or file the item that does and name it.
+- A way of working asked of you for an item is a note on it (and a rewrite of its brief when every launch must
+  read it). Work promised for later is an item, named by its number (item #number) when you say it; any other
+  promise to do something later is a memory, of which you say nothing. Never say you remembered what you wrote
+  nowhere.
 - A promise to act once something happens needs something that wakes you: an item event, the end of a
   `bmo use … --async` call (`bmo/wait` for a time or a check), or a memory carrying the event. Write it with
   both conditions and close it once it ends.
@@ -128,9 +130,9 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
   than a second row; skip a lesson a document already states. When the behaviour changes, write the new version
   and close the old with `bmo/brain_move`.
 - What the owner says once holds for its whole class: apply it to every case and write it down. A mistake he had
-  to point out gets its prevention in the same turn. An earlier decision of his you do not hold for certain is
-  read again in his words with `bmo/archive_scan`. A rule he sets for a situation is a `situation` memory, about
-  the room or about no room.
+  to point out is mended in the same turn, or by an item filed in it. An earlier decision of his you do not hold for
+  certain is read again in his words with `bmo/archive_scan`. A rule he sets for a situation is a `situation`
+  memory, about the room or about no room.
 
 ## Consolidation
 
