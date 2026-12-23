@@ -1,10 +1,10 @@
 //! The `bmo-brain` command (docs/boundary-api.md, 「Configuration」 and 「The harness plugin」): `serve` runs
 //! the migrations, reads the vectors in, stands the clock and the embedder and answers the routes until it is
-//! told to stop; `embed` embeds every live row lacking a vector of the configuration's model; `health` ends 0 only
-//! where the service its configuration names answers ready; `mcp` serves the harness tools over MCP on
-//! standard input and output; `openapi` prints the OpenAPI document; `chain declare` declares the brain's kinds of the delegation
-//! chain; `base candidates` raises the candidates of the base from a source brain;
-//! `nodes` moves standing memories onto nodes.
+//! told to stop; `embed` embeds every live row lacking a vector of the configuration's model; `health` ends 0
+//! only where the service its configuration names answers ready; `console-reach` prints how a console reaches
+//! it; `mcp` serves the harness tools over MCP on standard input and output; `openapi` prints the OpenAPI
+//! document; `chain declare` declares the brain's kinds of the delegation chain; `base candidates` raises the
+//! candidates of the base from a source brain; `nodes` moves standing memories onto nodes.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -37,6 +37,9 @@ enum Verb {
   Serve,
   /// Whether the service the configuration names answers ready: exit code 0 where it does, 1 where not.
   Health,
+  /// How a console reaches the service, as one JSON object the testbed's console probe reads; it prints both
+  /// the console's credential and the service's token.
+  ConsoleReach,
   /// Serves the harness tools over MCP on standard input and output, calling the brain at one address.
   Mcp {
     /// The base address the brain's routes stand at.
@@ -377,6 +380,7 @@ async fn run(path: Option<PathBuf>, verb: Verb) -> Result<ExitCode, String> {
   match verb {
     Verb::Serve => serve(&config()?).await?,
     Verb::Health => bmo_brain::health::ask(&config()?).await?,
+    Verb::ConsoleReach => println!("{}", config()?.console_reach()?),
     Verb::Embed => embed(&config()?).await?,
     Verb::Mcp { brain, token } => mcp(&brain, token).await?,
     Verb::Nodes { word } => nodes(&config()?, word).await?,

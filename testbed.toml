@@ -104,6 +104,10 @@ health = "~/.local/share/bmo-brain/deploy/bin/bmo-brain --config ~/.local/share/
 # own `quiet` command, by its deployed path, waited on before the flip (the testbed's docs/deploy.md).
 quiet = "~/.local/share/bmo-receiver/deploy/bin/bmo-receiver --config ~/.local/share/bmo-receiver/deploy/settings.toml quiet"
 
+# The screen the service brings to a console, whose face the deployment probes once the service is up.
+[deploy.console]
+reach = "bin/bmo-brain --config brain.toml console-reach"
+
 # Where the brain's tool finds it: the data root's env/brain.env, written from the configuration.
 [[deploy.step]]
 id = "tool-env"

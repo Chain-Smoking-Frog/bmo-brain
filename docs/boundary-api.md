@@ -25,7 +25,9 @@ changes; a brain moves in and out as a brain file. The brain never executes and 
 
 The binary, `bmo-brain`, reads the TOML file `--config` names at start and holds it for its life. `bmo-brain
 --config <file> serve` runs the migrations and answers on the listen address; `bmo-brain --config <file> health`
-asks the service the file names whether it is ready and ends; `bmo-brain --config <file>
+asks the service the file names whether it is ready and ends; `bmo-brain --config <file> console-reach`
+prints, as one JSON object for the testbed's console probe, the service's `address`, the `consoleToken` and the
+service's `token`, both credentials, and fails where the file names no `[console]`; `bmo-brain --config <file>
 embed` embeds every live row lacking a vector of the configuration's model, deletes the other models' vectors once
 none lacks one, prints how many it embedded, and ends (`docs/design.md`, 「Vectors」); `bmo-brain --config <file>
 chain declare` declares the brain's kinds on the delegation chain (「Declaring the chain's kinds」); `bmo-brain

@@ -104,6 +104,16 @@ impl Config {
     Ok(config)
   }
 
+  /// How a console reaches the service, as the testbed's console probe asks it; it holds both credentials.
+  pub fn console_reach(&self) -> Result<serde_json::Value, String> {
+    let console = self.console.as_ref().ok_or("the configuration names no [console]")?;
+    Ok(serde_json::json!({
+      "address": self.base_address(),
+      "consoleToken": console.token,
+      "token": self.token,
+    }))
+  }
+
   /// The address the service answers at, as a caller on this machine reaches it: an unspecified host is asked
   /// at the loopback one.
   pub fn base_address(&self) -> String {

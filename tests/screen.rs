@@ -886,6 +886,38 @@ async fn the_manifest_names_the_services_the_settings_say_the_screen_calls() {
   assert_eq!(read_by_contract(&body)["calls"], serde_json::json!(["words-out"]));
 }
 
+#[test]
+fn console_reach_answers_the_address_and_both_credentials_and_fails_with_no_console() {
+  let folder = std::env::temp_dir().join(format!("brain-console-reach-{}", std::process::id()));
+  std::fs::create_dir_all(&folder).unwrap();
+  let file = folder.join("brain.toml");
+  let reach = |console: &str| {
+    let written = format!("listen = \"0.0.0.0:4321\"\ntoken = \"the-token\"\ndatabase = \"d\"\n{console}");
+    std::fs::write(&file, written).unwrap();
+    std::process::Command::new(env!("CARGO_BIN_EXE_bmo-brain"))
+      .arg("--config")
+      .arg(&file)
+      .arg("console-reach")
+      .output()
+      .unwrap()
+  };
+
+  let answered = reach("[console]\ntoken = \"the-console-token\"\n");
+  let unnamed = reach("");
+  std::fs::remove_dir_all(&folder).unwrap();
+
+  assert!(answered.status.success());
+  assert_eq!(
+    serde_json::from_slice::<serde_json::Value>(&answered.stdout).unwrap(),
+    serde_json::json!({
+      "address": "http://127.0.0.1:4321",
+      "consoleToken": "the-console-token",
+      "token": "the-token",
+    })
+  );
+  assert!(!unnamed.status.success() && unnamed.stdout.is_empty());
+}
+
 /// The manifest read through bmo-ui's own reading of the contract, by the client's script under `bun`.
 fn read_by_contract(manifest: &str) -> serde_json::Value {
   use std::io::Write as _;
