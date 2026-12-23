@@ -195,7 +195,7 @@ fn body<Body: JsonSchema>(generator: &mut SchemaGenerator) -> Option<Schema> {
   Some(generator.subschema_for::<Body>())
 }
 
-use ErrorCode::{BadRequest, Conflict, Gone, NotFound};
+use ErrorCode::{BadRequest, Conflict, Gone, NotFound, SimilarNode};
 
 fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
   let brain = |g: &mut SchemaGenerator| vec![id(g, "brainId")];
@@ -703,7 +703,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: brain(g),
       body: body::<Learning>(g),
       answers: vec![(201, json_answer::<Learned>(g))],
-      codes: vec![BadRequest, NotFound, Conflict],
+      codes: vec![BadRequest, NotFound, Conflict, SimilarNode],
       ..Default::default()
     },
     Route {

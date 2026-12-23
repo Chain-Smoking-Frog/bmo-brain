@@ -5461,7 +5461,14 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "$ref": "#/components/responses/Conflict"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `conflict`: the member's state does not allow the change, which includes a row a holder keeps\n- `similar-node`: a node near the one a learning would make stands already"
           }
         },
         "summary": "Apply a learning whole: confirm, version, close and write by its judgement and source.",
@@ -5473,7 +5480,8 @@
           "unauthorized",
           "forbidden",
           "not-found",
-          "conflict"
+          "conflict",
+          "similar-node"
         ],
         "x-console": "screen"
       }
