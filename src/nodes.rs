@@ -516,6 +516,9 @@ impl Proposer<'_> {
         settled = next;
         break;
       }
+      if next.len() >= frames.len() {
+        return Err(format!("brain {brain}: {} candidate frames were not brought down", frames.len()));
+      }
       frames = next.into_iter().map(|frame| frame.text).collect();
     }
     let mut lines: Vec<Line> = standing.iter().map(|node| Line::Node((*node).clone())).collect();
