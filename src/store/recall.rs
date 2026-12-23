@@ -625,7 +625,8 @@ impl Store {
         }
       }
       for memory in self.members_of(&mut tx, &new).await? {
-        let weighed = self.weigh(memory, reading, &cues, asked);
+        let mut weighed = self.weigh(memory, reading, &cues, asked);
+        weighed.led = true;
         if matched.kinds(&weighed, weighed.said) > 0 {
           from.push(weighed.memory.id);
           standing.push(weighed);
@@ -635,7 +636,9 @@ impl Store {
       let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
       crossed.retain(|id| !held.contains(id) && !core_ids.contains(id));
       for memory in self.members_of(&mut tx, &crossed).await? {
-        standing.push(self.weigh(memory, reading, &cues, asked));
+        let mut weighed = self.weigh(memory, reading, &cues, asked);
+        weighed.led = true;
+        standing.push(weighed);
       }
     }
     for memory in owed {
@@ -689,6 +692,8 @@ impl Store {
     {
       return false;
     }
+    let old_road = instruction(memory) && given.matched.unmigrated(memory);
+    weighed.old_road = old_road;
     if given.matched.grouped() {
       weighed.kinds = given.matched.kinds(weighed, weighed.said);
       weighed.hops = match given.matched.hops(weighed.memory.id) {

@@ -10,7 +10,7 @@ use bmo_brain_client::{
 };
 use sqlx::PgPool;
 
-use crate::support::{Served, brain_of, refused, subject};
+use crate::support::{Reranking, Served, brain_of, refused, subject};
 use crate::vectors::{Gateway, asked_in_korean};
 
 fn rules() -> Rules {
@@ -418,4 +418,36 @@ async fn where_meaning_answers_a_row_the_common_words_alone_reach_is_left_out() 
   }
   let recall = recalled(&served, brain, &turn("orchard ladder")).await;
   assert_eq!(chosen(&recall), [ids[0]], "{:?}", recall.chosen);
+}
+
+#[tokio::test]
+async fn a_rule_found_the_old_way_keeps_its_place_among_the_rerank_candidates_node_rows_fill() {
+  let gateway = Reranking::new().await;
+  let rules = Rules {
+    rerank_candidates: 2,
+    recall_ms: 60_000,
+    actr_threshold: -1_000.0,
+    ..Rules::default()
+  };
+  let served = Served::reranking(gateway.config(), rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let mut led = Vec::new();
+  for text in ["The gate sticks.", "The well is dry.", "The path floods."] {
+    led.push(taught(client, brain, text, [&[], &["orchard"], &[]], &[]).await);
+  }
+  let rule = NewMemory {
+    kind: "rule".to_owned(),
+    text: "Name the zyzzyva first.".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let rule = client.memory_add(brain, &rule).await.unwrap().id;
+
+  let recall = client.recall(brain, &turn("orchard zyzzyva")).await.unwrap();
+
+  assert_eq!(gateway.asked()[0]["documents"].as_array().unwrap().len(), 2);
+  let chosen = chosen(&recall);
+  assert!(chosen.contains(&rule), "{chosen:?}");
+  assert_eq!(chosen.iter().filter(|id| led.contains(id)).count(), 1, "{chosen:?}");
 }

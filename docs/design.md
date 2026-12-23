@@ -519,7 +519,9 @@ The brain answers a block and a list of what it chose.
 - **A reranker refines the searched part,** where the configuration names one: the first `rerank_candidates`
   rows of the order below are scored against the turn's words, each by its text with its recall condition, put
   in the order of their scores, and cut before the largest drop between two neighbouring scores, where that
-  drop is at least `rerank_cliff`; the rows past the candidates are left out. An owed row and the core are never
+  drop is at least `rerank_cliff`; the rows past the candidates are left out. An instruction on its old road
+  that stands among the `rerank_candidates` most active rows matched nodes did not bring keeps a place among the
+  candidates, and the rows of the order fill the places beside it. An owed row and the core are never
   ranked or cut by it. With no reranker named, no words, or an ask it refuses or does not answer within its
   wait, the threshold alone stands over every row, and the health answer counts the recalls ranked and those
   not.

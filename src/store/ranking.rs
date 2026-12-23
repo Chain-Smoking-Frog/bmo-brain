@@ -39,6 +39,10 @@ pub(super) struct Weighed {
   /// where no node matched.
   pub(super) kinds: u8,
   pub(super) hops: u8,
+  /// Whether matched nodes alone brought it, no cue, nearness or debt.
+  pub(super) led: bool,
+  /// Whether it is an instruction on its road from before nodes.
+  pub(super) old_road: bool,
 }
 
 impl Weighed {
@@ -49,16 +53,37 @@ impl Weighed {
 }
 
 /// The order of the searched part: the most kinds matched first, then the fewest steps from a matched node;
-/// within those, activation, highest first, a row the walk does not reach last; then
-/// importance, then the latest use, a row never used after the used ones; then the id.
+/// within those, the more active.
 pub(super) fn active_before(a: &Weighed, b: &Weighed) -> std::cmp::Ordering {
+  a.group().cmp(&b.group()).then_with(|| more_active(a, b))
+}
+
+/// Activation, highest first, a row the walk does not reach last; then importance, then the latest use, a row
+/// never used after the used ones; then the id.
+fn more_active(a: &Weighed, b: &Weighed) -> std::cmp::Ordering {
   let by = |weighed: &Weighed| weighed.activation.unwrap_or(f64::NEG_INFINITY);
-  a.group()
-    .cmp(&b.group())
-    .then(by(b).total_cmp(&by(a)))
+  by(b)
+    .total_cmp(&by(a))
     .then(b.memory.importance.cmp(&a.memory.importance))
     .then(b.memory.last_used_at.cmp(&a.memory.last_used_at))
     .then(a.memory.id.cmp(&b.memory.id))
+}
+
+/// The places of the rows the reranker is given, at most `most`, in the rows' order: each instruction on its
+/// old road that stands among the `most` most active rows nodes did not lead to keeps its place, and the rest
+/// are filled from the front.
+fn candidates(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
+  let mut before: Vec<usize> = (0..standing.len()).filter(|at| !standing[*at].led).collect();
+  before.sort_by(|a, b| more_active(&standing[*a], &standing[*b]));
+  let mut places: BTreeSet<usize> =
+    before.into_iter().take(most).filter(|at| standing[*at].old_road).collect();
+  for at in 0..standing.len() {
+    if places.len() >= most {
+      break;
+    }
+    places.insert(at);
+  }
+  places
 }
 
 /// A row's uses, as its activation reads them.
@@ -181,6 +206,8 @@ impl Store {
       said,
       kinds: 0,
       hops: UNTIED,
+      led: false,
+      old_road: false,
     }
   }
 
@@ -232,19 +259,24 @@ impl Store {
     Ok(())
   }
 
-  /// The first `rerank_candidates` of these rows, in their order, each group of them ordered again by the
-  /// reranker's scores against the turn's words and cut before the largest drop between two neighbours of at
+  /// `rerank_candidates` of these rows (`candidates`), each group of them ordered again by the reranker's scores against the turn's words and cut before the largest drop between two neighbours of at
   /// least `rerank_cliff`; every row as it stood where the reranker gave no scores.
   pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) {
     let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
-    let documents: Vec<String> = standing
+    let places = candidates(standing, most);
+    let documents: Vec<String> = places
       .iter()
-      .take(most)
-      .map(|weighed| row_text(&weighed.memory.text, weighed.memory.recall_condition.as_deref()))
+      .map(|at| &standing[*at].memory)
+      .map(|memory| row_text(&memory.text, memory.recall_condition.as_deref()))
       .collect();
     let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
       return;
     };
+    let mut at = 0;
+    standing.retain(|_| {
+      at += 1;
+      places.contains(&(at - 1))
+    });
     standing.truncate(scores.len());
     for (weighed, score) in standing.iter_mut().zip(scores) {
       weighed.rerank = Some(score);
