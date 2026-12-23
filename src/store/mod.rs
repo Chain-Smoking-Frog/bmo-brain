@@ -17,6 +17,7 @@ mod layers;
 pub mod learning;
 mod matching;
 pub mod misses;
+pub mod moves;
 pub(crate) mod nodes;
 pub mod orgs;
 pub mod people;

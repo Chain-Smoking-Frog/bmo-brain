@@ -109,6 +109,21 @@ rooms and items are subjects, never nodes.
 - **Nodes stay out of the reads** of memories: lists, tallies, types, likes, duplicates, recall lines and shared
   reading leave them out unless asked, and a shared reading carries no memory's ties.
 
+### Moving memories onto nodes
+
+The administrator's `nodes` command ties the memories that stand to nodes, never changing their words.
+
+- **A proposal is a file, not a write:** the classifier names each brain's situations from the conditions its
+  memories carry, then each untied memory's situations, matters, ending situations and people, the type of an
+  older situation row, and which close pairs say the same. A line naming what was not offered is dropped, and a
+  run cut off goes on from the file. A proposal holds memories' own words' fingerprints and new nodes' words.
+- **An instruction or a row with a condition is tied only with a situation,** a matter alone taking the frame "a
+  topic comes up"; with neither it stays as it stands.
+- **An apply keeps what each memory was** in `node_moves`, skips a memory whose words or condition changed, and
+  merges through the ordinary merge, keeping one row's words.
+- **A run is undone whole:** merged rows stand again, the ties, subjects and types it wrote are removed, and its
+  nodes are closed where nothing else is tied to them. No row is deleted.
+
 ### Layers
 
 A layer is a heading in the brain's table of contents: a topic, a category, a body of lore, a room's

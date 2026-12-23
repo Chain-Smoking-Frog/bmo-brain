@@ -3,7 +3,8 @@
 //! told to stop; `embed` embeds every live row lacking a vector of the configuration's model; `health` ends 0 only
 //! where the service its configuration names answers ready; `mcp` serves the harness tools over MCP on
 //! standard input and output; `openapi` prints the OpenAPI document; `chain declare` declares the brain's kinds of the delegation
-//! chain; `base candidates` raises the candidates of the base from a source brain.
+//! chain; `base candidates` raises the candidates of the base from a source brain;
+//! `nodes` moves standing memories onto nodes.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -66,11 +67,37 @@ enum Verb {
     #[command(subcommand)]
     word: BaseWord,
   },
+  /// Standing memories moved onto nodes: proposed, applied, undone.
+  Nodes {
+    #[command(subcommand)]
+    word: NodesWord,
+  },
   /// A holder's standing set, declared from a file or withdrawn.
   Holder {
     #[command(subcommand)]
     word: HolderWord,
   },
+}
+
+#[derive(Subcommand)]
+enum NodesWord {
+  /// Asks the classifier what each untied memory is about and writes its answers into a file, going on from
+  /// where the file stops; writes nothing into the store.
+  Propose {
+    #[arg(long, value_name = "id", required_unless_present = "every_brain", conflicts_with = "every_brain")]
+    brain: Option<i64>,
+    #[arg(long)]
+    every_brain: bool,
+    /// Reads at most this many memories of each brain.
+    #[arg(long)]
+    limit: Option<usize>,
+    #[arg(long, value_name = "file")]
+    out: PathBuf,
+  },
+  /// Ties and merges what a proposal file says, keeping what each memory was.
+  Apply { file: PathBuf },
+  /// Takes back one applied run.
+  Undo { run: String },
 }
 
 #[derive(Subcommand)]
@@ -269,6 +296,73 @@ async fn base_candidates(config: &Config, run: bmo_brain::base::Run) -> Result<(
   Ok(())
 }
 
+/// A move's command, the store reading by meaning so near nodes and near rows are seen.
+async fn nodes(config: &Config, word: NodesWord) -> Result<(), String> {
+  let store = Store::lazy(&config.database)?
+    .by(config.rules.clone())
+    .embedding(config.embedding.clone());
+  store.load_vectors().await.map_err(|why| format!("the vectors: {why}"))?;
+  match word {
+    NodesWord::Propose {
+      brain,
+      every_brain: _,
+      limit,
+      out,
+    } => {
+      let classifier = config.classifier.as_ref().ok_or("the configuration names no [classifier]")?;
+      let brains = match brain {
+        Some(brain) => vec![brain],
+        None => store.movable_brains().await.map_err(|why| why.to_string())?,
+      };
+      let run = bmo_brain::nodes::Run { brains, limit };
+      let came = bmo_brain::nodes::propose(&store, classifier, &run, &out).await?;
+      for failure in &came.failures {
+        eprintln!("bmo-brain: {failure}");
+      }
+      println!(
+        "situations {} matters {} rows {} unanswered {} instructions-left {} pairs {} merged {}",
+        came.situations,
+        came.matters,
+        came.rows,
+        came.unanswered,
+        came.unframed,
+        came.pairs,
+        came.merges
+      );
+    }
+    NodesWord::Apply { file } => {
+      let (run, proposal) = bmo_brain::nodes::read_proposal(&file)?;
+      let came = store.apply_moves(&run, &proposal).await.map_err(|why| why.to_string())?;
+      for failure in &came.failures {
+        eprintln!("bmo-brain: {failure}");
+      }
+      println!(
+        "run {run} nodes {} tied {} merged {} left {} changed {} done {} failed {}",
+        came.nodes,
+        came.tied,
+        came.merged,
+        came.left,
+        came.changed,
+        came.done,
+        came.failures.len()
+      );
+      // What a model too slow for one write left without a vector.
+      if config.embedding.is_some() {
+        let embedded = store.embed_backlog().await.map_err(|why| why.to_string())?;
+        println!("embedded {embedded}");
+      }
+    }
+    NodesWord::Undo { run } => {
+      let came = store.undo_moves(&run).await.map_err(|why| why.to_string())?;
+      println!(
+        "run {run} unmerged {} untied {} closed {} left {}",
+        came.unmerged, came.untied, came.closed, came.left
+      );
+    }
+  }
+  Ok(())
+}
+
 /// The verb carried out, the configuration read for those that take one; why not where it failed.
 async fn run(path: Option<PathBuf>, verb: Verb) -> Result<ExitCode, String> {
   let config = || configured(path.as_ref());
@@ -277,6 +371,7 @@ async fn run(path: Option<PathBuf>, verb: Verb) -> Result<ExitCode, String> {
     Verb::Health => bmo_brain::health::ask(&config()?).await?,
     Verb::Embed => embed(&config()?).await?,
     Verb::Mcp { brain, token } => mcp(&brain, token).await?,
+    Verb::Nodes { word } => nodes(&config()?, word).await?,
     Verb::Holder { word } => {
       let outcome = match word {
         HolderWord::Declare { file } => bmo_brain::holder::declare(&file).await,

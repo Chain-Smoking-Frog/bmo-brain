@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bmo_brain_client::DuplicateCandidate;
+use sqlx::PgConnection;
 
 use super::brains::brain_of;
 use super::vectors::dot;
@@ -34,11 +35,54 @@ impl Store {
   /// The duplicate candidates of a brain, closest first, at most the limit.
   pub async fn duplicates(&self, brain_id: i64, limit: Option<i64>) -> Held<Vec<DuplicateCandidate>> {
     let limit = limit_within(limit, CANDIDATES, CANDIDATES_MOST)?;
-    let rules = &self.rules;
-    let per_subject = rules.duplicate_rows_per_subject.max(2);
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
-    index_words(&mut tx, brain_id).await?;
+    let mut found = self.pairs(&mut tx, brain_id).await?;
+    found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+
+    let wanted: Vec<i64> = found
+      .iter()
+      .flat_map(|pair| [pair.first, pair.second])
+      .collect::<BTreeSet<_>>()
+      .into_iter()
+      .collect();
+    let rows = rows_of(&mut tx, &wanted).await?;
+    let members: BTreeMap<i64, bmo_brain_client::Memory> = self
+      .members(&mut tx, rows)
+      .await?
+      .into_iter()
+      .map(|memory| (memory.id, memory))
+      .collect();
+    self.commit(tx).await?;
+    Ok(
+      found
+        .into_iter()
+        .filter_map(|pair| {
+          Some(DuplicateCandidate {
+            first: members.get(&pair.first)?.clone(),
+            second: members.get(&pair.second)?.clone(),
+            subject_ids: pair.subjects,
+            vector_similarity: pair.vector,
+            word_share: pair.words,
+          })
+        })
+        .collect(),
+    )
+  }
+
+  /// Every pair's two ids, closest first.
+  pub(super) async fn duplicate_pairs(&self, brain_id: i64) -> Held<Vec<(i64, i64)>> {
+    let mut tx = self.begin().await?;
+    brain_of(&mut tx, brain_id).await?;
+    let found = self.pairs(&mut tx, brain_id).await?;
+    self.commit(tx).await?;
+    Ok(found.into_iter().map(|pair| (pair.first, pair.second)).collect())
+  }
+
+  async fn pairs(&self, conn: &mut PgConnection, brain_id: i64) -> Held<Vec<Found>> {
+    let rules = &self.rules;
+    let per_subject = rules.duplicate_rows_per_subject.max(2);
+    index_words(&mut *conn, brain_id).await?;
 
     // Each subject's live rows, the newest first and at most the bound, with their stems.
     let linked: Vec<(i64, i64, Option<Vec<String>>)> = sqlx::query_as(
@@ -52,7 +96,7 @@ impl Store {
     .bind(brain_id)
     .bind(UNCOMPARED.map(str::to_owned).to_vec())
     .bind(per_subject)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *conn)
     .await?;
     let mut by_subject: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
     let mut stems_of: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
@@ -106,35 +150,6 @@ impl Store {
         .then(a.first.cmp(&b.first))
         .then(a.second.cmp(&b.second))
     });
-    found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-
-    let wanted: Vec<i64> = found
-      .iter()
-      .flat_map(|pair| [pair.first, pair.second])
-      .collect::<BTreeSet<_>>()
-      .into_iter()
-      .collect();
-    let rows = rows_of(&mut tx, &wanted).await?;
-    let members: BTreeMap<i64, bmo_brain_client::Memory> = self
-      .members(&mut tx, rows)
-      .await?
-      .into_iter()
-      .map(|memory| (memory.id, memory))
-      .collect();
-    self.commit(tx).await?;
-    Ok(
-      found
-        .into_iter()
-        .filter_map(|pair| {
-          Some(DuplicateCandidate {
-            first: members.get(&pair.first)?.clone(),
-            second: members.get(&pair.second)?.clone(),
-            subject_ids: pair.subjects,
-            vector_similarity: pair.vector,
-            word_share: pair.words,
-          })
-        })
-        .collect(),
-    )
+    Ok(found)
   }
 }

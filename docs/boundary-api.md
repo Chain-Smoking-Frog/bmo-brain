@@ -648,6 +648,13 @@ candidates of the base from the source brain named (`docs/design.md`, 「Raising
   over, `passed-over <type> <n>`. `--dry-run` asks the classifier and prints the same, and writes nothing; with
   `--limit` it judges that many alone.
 
+## Moving memories onto nodes
+
+`bmo-brain --config <file> nodes propose --brain <id>|--every-brain [--limit <n>] --out <file>` writes a proposal
+with the `[classifier]` model, whose `key_file` holds a key the gateway answers that model to (a model filed to
+an account answers that account's call key alone). `nodes apply <file>` applies it and `nodes undo <run>` takes a
+run back (docs/design.md, 「Moving memories onto nodes」). Each prints counts.
+
 ## Its tool
 
 The tool host serves the brain's tool, `tools/brain/`, to a chat agent's session: `tool.toml` declares its

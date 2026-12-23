@@ -1,0 +1,172 @@
+//! Standing memories moved onto nodes (docs/design.md, 「Moving memories onto nodes」): a proposal keeps no line
+//! naming what was not offered and writes nothing, and an applied run can be undone.
+
+use std::path::{Path, PathBuf};
+
+use axum::Json;
+use axum::routing::post;
+use bmo_brain::base::ClassifierConfig;
+use bmo_brain::nodes::{Run, propose, read_proposal};
+use bmo_brain_client::{BrainClient, MemoriesQuery, NewMemory, SubjectKey};
+use serde_json::{Value, json};
+
+use crate::support;
+use support::{Served, brain_of, subject};
+
+/// What the stand-in says of the memories of one ask: the fence's rows are tied, the first of them a rule; a row
+/// saying "nowhere" names a matter never offered, and one memory that was not asked about is answered too.
+fn tied(words: &str) -> Value {
+  let rows: Vec<Value> = words
+    .lines()
+    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    .map(|row| {
+      let said = row["memory"].as_str().unwrap_or_default();
+      let matter = if said.contains("nowhere") { "m99" } else { "n1" };
+      let kind = if row["give_type"] == json!(true) { json!("rule") } else { Value::Null };
+      json!({ "id": row["id"], "situations": ["s1"], "matters": [matter], "type": kind })
+    })
+    .chain([json!({ "id": 987_654, "situations": ["s1"] })])
+    .collect();
+  json!({
+    "new_matters": [{ "id": "n1", "text": "Fence painting", "phrasings": ["painting the fence"] }],
+    "rows": rows,
+  })
+}
+
+async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle<()>) {
+  let app = axum::Router::new().route(
+    "/v1/chat/completions",
+    post(|Json(ask): Json<Value>| async move {
+      let system = ask["messages"][0]["content"].as_str().unwrap_or_default();
+      let words = ask["messages"][1]["content"].as_str().unwrap_or_default();
+      let said = if system.contains("situations those notes happen in") {
+        json!({ "frames": ["Someone asks me to paint."] })
+      } else if system.contains("candidate situation frames") {
+        json!({ "frames": [{ "text": "Someone asks me to paint.", "phrasings": ["please paint"] }] })
+      } else if system.contains("same thing") {
+        json!({ "same": [0] })
+      } else {
+        tied(words)
+      };
+      Json(json!({ "choices": [{ "message": { "content": said.to_string() } }] }))
+    }),
+  );
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let address = format!("http://{}", listener.local_addr().unwrap());
+  let serving = tokio::spawn(async move {
+    axum::serve(listener, app).await.unwrap();
+  });
+  let key_file = folder.join("gateway.key");
+  std::fs::write(&key_file, "the-gateway-key\n").unwrap();
+  let config = ClassifierConfig {
+    address,
+    key_file,
+    keyed: None,
+    unit_key: None,
+    model: "model-a".to_owned(),
+    max_tokens: 400,
+    concurrency: 2,
+  };
+  (config, serving)
+}
+
+fn folder(name: &str) -> PathBuf {
+  let folder = std::env::temp_dir().join(format!("bmo-brain-moves-{name}-{}", std::process::id()));
+  std::fs::create_dir_all(&folder).unwrap();
+  let _ = std::fs::remove_file(folder.join("proposal.jsonl"));
+  folder
+}
+
+async fn added(client: &BrainClient, brain: i64, kind: &str, text: &str, about: Vec<SubjectKey>) -> i64 {
+  let memory = NewMemory {
+    kind: kind.to_owned(),
+    text: text.to_owned(),
+    subjects: about,
+    recall_condition: (kind == "situation").then(|| "someone wants the fence painted".to_owned()),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  client.memory_add(brain, &memory).await.unwrap().id
+}
+
+/// Every live memory's id, type, words, ties and subjects.
+async fn standing(client: &BrainClient, brain: i64) -> Vec<(i64, String, String, Vec<i64>, Vec<i64>)> {
+  let query = MemoriesQuery {
+    status: Some("active".to_owned()),
+    ..Default::default()
+  };
+  let mut rows: Vec<_> = client
+    .memories(brain, &query)
+    .await
+    .unwrap()
+    .items
+    .into_iter()
+    .map(|memory| {
+      (
+        memory.id,
+        memory.kind,
+        memory.text,
+        memory.nodes.iter().map(|node| node.id).collect(),
+        memory.subjects.iter().map(|subject| subject.id).collect(),
+      )
+    })
+    .collect();
+  rows.sort();
+  rows
+}
+
+#[tokio::test]
+async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whole() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let repo = || vec![subject("repository", "repo-a")];
+  let rule = added(client, brain, "situation", "Ask the colour before painting, see Job#42.", vec![]).await;
+  let one = added(client, brain, "fact", "The fence paint is in the shed by the gate.", repo()).await;
+  let same = added(client, brain, "fact", "The fence paint is in the shed by the gate today.", repo()).await;
+  let lost = added(client, brain, "fact", "This one is filed nowhere.", vec![]).await;
+  let before = standing(client, brain).await;
+
+  let folder = folder("undo");
+  let (config, gateway) = classifier(&folder).await;
+  let out = folder.join("proposal.jsonl");
+  let run = Run {
+    brains: vec![brain],
+    limit: None,
+  };
+  let came = propose(&served.store, &config, &run, &out).await.unwrap();
+  assert!(came.failures.is_empty(), "{:?}", came.failures);
+  assert_eq!((came.rows, came.unanswered, came.merges), (3, 1, 2));
+  assert_eq!(standing(client, brain).await, before);
+  let (name, proposal) = read_proposal(&out).unwrap();
+  let mut rows: Vec<i64> = proposal.rows.iter().map(|row| row.memory).collect();
+  rows.sort_unstable();
+  assert_eq!(rows, [rule, one, same]);
+  // A run gone on with asks nothing of a row it holds a line for.
+  let again = propose(&served.store, &config, &run, &out).await.unwrap();
+  assert_eq!((again.rows, again.merges), (0, 0));
+
+  let applied = served.store.apply_moves(&name, &proposal).await.unwrap();
+  assert!(applied.failures.is_empty(), "{:?}", applied.failures);
+  assert_eq!((applied.tied, applied.merged), (3, 2));
+  let moved = standing(client, brain).await;
+  let ruled = moved.iter().find(|row| row.0 == rule).unwrap();
+  assert_eq!((ruled.1.as_str(), ruled.3.len(), ruled.4.len()), ("rule", 2, 1));
+  assert!(moved.iter().all(|row| row.0 != one && row.0 != same));
+  assert!(moved.iter().any(|row| row.0 == lost && row.3.is_empty()));
+  let twice = served.store.apply_moves(&name, &proposal).await.unwrap();
+  assert_eq!((twice.nodes, twice.tied, twice.merged), (0, 0, 0));
+  assert_eq!(standing(client, brain).await, moved);
+
+  let undone = served.store.undo_moves(&name).await.unwrap();
+  assert_eq!((undone.unmerged, undone.untied, undone.left), (2, 3, 0));
+  assert_eq!(standing(client, brain).await, before);
+  let nodes = MemoriesQuery {
+    node: Some(true),
+    status: Some("active".to_owned()),
+    ..Default::default()
+  };
+  assert!(client.memories(brain, &nodes).await.unwrap().items.is_empty());
+  assert!(served.store.apply_moves(&name, &proposal).await.is_err());
+  gateway.abort();
+}
