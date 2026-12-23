@@ -28,6 +28,9 @@ const MOVER: &str = "nodes-move";
 /// The types no move reads: a persona and a sheet are rendered whole, a name heads a person's sheet.
 const UNMOVED: [&str; 3] = ["persona", "sheet", "name"];
 
+/// The types a move ties but never merges: a merge keeps one row's type and condition alone.
+const UNMERGED: [&str; 2] = ["rule", "situation"];
+
 /// A node a proposal makes, named in its rows by `ref`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProposedNode {
@@ -272,7 +275,7 @@ impl Store {
       .filter(|row| {
         row.status == "active" && !row.node && row.key.is_none() && row.held_by.is_none() && !row.fixed
       })
-      .filter(|row| !UNMOVED.contains(&row.kind.as_str()))
+      .filter(|row| !UNMOVED.contains(&row.kind.as_str()) && !UNMERGED.contains(&row.kind.as_str()))
       .map(|row| {
         (
           row.id,
@@ -554,6 +557,10 @@ impl Store {
       if row.status != "active" || row.key.is_some() || row_fingerprint(&row) != *was {
         came.changed += 1;
         return Ok(());
+      }
+      // The fingerprint holds no type, and a proposal is a file that may name any row.
+      if UNMERGED.contains(&row.kind.as_str()) {
+        return Err(Fault::BadRequest(format!("memory {id} is a {}, which is never merged", row.kind)));
       }
       rows.push(row);
     }

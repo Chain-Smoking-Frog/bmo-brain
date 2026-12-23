@@ -122,7 +122,7 @@ The administrator's `nodes` command ties the memories that stand to nodes, never
 - **An instruction or a row with a condition is tied only with a situation,** a matter alone taking the frame "a
   topic comes up"; with neither it stays as it stands.
 - **An apply keeps what each memory was** in `node_moves`, skips a memory whose words or condition changed, and
-  merges through the ordinary merge, keeping one row's words.
+  merges through the ordinary merge, keeping one row's words. A rule or a situation row is never merged.
 - **A run is undone whole:** merged rows stand again, the ties, subjects and types it wrote are removed, and its
   nodes are closed where nothing else is tied to them. No row is deleted.
 

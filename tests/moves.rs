@@ -7,6 +7,7 @@ use axum::Json;
 use axum::routing::post;
 use bmo_brain::base::ClassifierConfig;
 use bmo_brain::nodes::{Run, propose, read_proposal};
+use bmo_brain::store::moves::ProposedSame;
 use bmo_brain_client::{BrainClient, MemoriesQuery, NewMemory, SubjectKey};
 use serde_json::{Value, json};
 
@@ -54,7 +55,8 @@ async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle
           .collect();
         json!({ "standing": wishing })
       } else if system.contains("same thing") {
-        json!({ "same": [0] })
+        // Every pair offered, each under its number.
+        json!({ "same": words.lines().filter_map(|line| line.parse::<usize>().ok()).collect::<Vec<_>>() })
       } else {
         tied(words)
       };
@@ -94,7 +96,9 @@ async fn added(client: &BrainClient, brain: i64, kind: &str, text: &str, about: 
     kind: kind.to_owned(),
     text: text.to_owned(),
     subjects: about,
-    recall_condition: (kind == "situation").then(|| "someone wants the fence painted".to_owned()),
+    recall_condition: ["rule", "situation"]
+      .contains(&kind)
+      .then(|| "someone wants the fence painted".to_owned()),
     actor_name: "writer-a".to_owned(),
     ..Default::default()
   };
@@ -187,5 +191,54 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   };
   assert!(client.memories(brain, &nodes).await.unwrap().items.is_empty());
   assert!(served.store.apply_moves(&name, &proposal).await.is_err());
+  gateway.abort();
+}
+
+#[tokio::test]
+async fn a_rule_or_situation_row_is_never_merged_though_judged_the_same() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let gate = || vec![subject("repository", "repo-a")];
+  let shed = || vec![subject("repository", "repo-b")];
+  let rule = added(client, brain, "rule", "Close the gate after painting.", gate()).await;
+  let longer = added(client, brain, "fact", "Close the gate after painting the fence.", gate()).await;
+  let situation = added(client, brain, "situation", "Lock the shed after painting.", shed()).await;
+  let other = added(client, brain, "fact", "Lock the shed after painting the fence.", shed()).await;
+  let kept = [rule, situation];
+  let mut before = Vec::new();
+  for id in kept {
+    before.push(client.memory(brain, id).await.unwrap());
+  }
+
+  let folder = folder("kept");
+  let (config, gateway) = classifier(&folder).await;
+  let out = folder.join("proposal.jsonl");
+  let run = Run {
+    brains: vec![brain],
+    limit: None,
+  };
+  let came = propose(&served.store, &config, &run, &out).await.unwrap();
+  assert_eq!(came.merges, 0);
+  let (name, mut proposal) = read_proposal(&out).unwrap();
+  // A proposal that names them the same all the same merges none of them.
+  let was: Vec<(i64, String)> = proposal.rows.iter().map(|row| (row.memory, row.was.clone())).collect();
+  for (keep, merged) in [(longer, rule), (other, situation)] {
+    let memories = was.iter().filter(|(id, _)| [keep, merged].contains(id)).cloned().collect();
+    proposal.same.push(ProposedSame {
+      brain,
+      keep,
+      memories,
+    });
+  }
+  let applied = served.store.apply_moves(&name, &proposal).await.unwrap();
+  assert_eq!((applied.merged, applied.failures.len()), (0, 2), "{:?}", applied.failures);
+  for (id, stood) in kept.into_iter().zip(before) {
+    let after = client.memory(brain, id).await.unwrap();
+    assert_eq!(
+      (after.status, after.kind, after.recall_condition),
+      (stood.status, stood.kind, stood.recall_condition)
+    );
+  }
   gateway.abort();
 }
