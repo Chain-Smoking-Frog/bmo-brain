@@ -425,17 +425,7 @@ impl Store {
       return Ok(id);
     }
     let id = self
-      .create_node(
-        &mut tx,
-        brain,
-        &node.kind,
-        &node.text,
-        &node.phrasings,
-        &embedded,
-        MOVER,
-        None,
-        now(),
-      )
+      .create_node(&mut tx, brain, &node.kind, &node.text, &node.phrasings, &embedded, MOVER, None, now())
       .await?;
     record(&mut tx, run, id, json!({ "step": "node" })).await?;
     self.commit(tx).await?;
@@ -488,7 +478,9 @@ impl Store {
         .bind(row.memory)
         .fetch_all(&mut *tx)
         .await?;
-    links.retain(|one| !had.iter().any(|(node, relation)| *node == one.node && relation == one.relation.name()));
+    links.retain(|one| {
+      !had.iter().any(|(node, relation)| *node == one.node && relation == one.relation.name())
+    });
 
     let subjects = subject_ids_of(&mut tx, &[row.memory]).await?;
     let mut added = Vec::new();
@@ -516,8 +508,7 @@ impl Store {
       came.left += 1;
       return Ok(());
     }
-    let ties: Vec<Value> =
-      links.iter().map(|one| json!([one.node, one.relation.name()])).collect();
+    let ties: Vec<Value> = links.iter().map(|one| json!([one.node, one.relation.name()])).collect();
     record(
       &mut tx,
       run,
@@ -632,11 +623,13 @@ impl Store {
         continue;
       }
       let brain = new.brain_id;
-      sqlx::query("UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2 WHERE id = $1")
-        .bind(merged)
-        .bind(now())
-        .execute(&mut *tx)
-        .await?;
+      sqlx::query(
+        "UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2 WHERE id = $1",
+      )
+      .bind(merged)
+      .bind(now())
+      .execute(&mut *tx)
+      .await?;
       for (old, before) in &olds {
         sqlx::query(
           "UPDATE memories SET status = $2, valid_to = $3, superseded_by = NULL, superseded_at = NULL \
@@ -708,11 +701,13 @@ impl Store {
         came.left += 1;
         continue;
       }
-      sqlx::query("UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2 WHERE id = $1")
-        .bind(node)
-        .bind(now())
-        .execute(&mut *tx)
-        .await?;
+      sqlx::query(
+        "UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2 WHERE id = $1",
+      )
+      .bind(node)
+      .bind(now())
+      .execute(&mut *tx)
+      .await?;
       let member = self.member_of(&mut tx, row.brain_id, *node).await?;
       publish(&mut tx, "memory.moved", Some(&event_scope(row.brain_id)), &member).await?;
       self.commit(tx).await?;

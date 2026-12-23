@@ -224,15 +224,20 @@ impl Model<'_> {
       let said = answer.text().await.unwrap_or_default();
       return Err(gateway::refusal(&address, status, gateway::sentence(&said).as_deref()));
     }
-    let body: Value =
-      answer.json().await.map_err(|why| format!("{address}: the answer does not read: {why}"))?;
+    let body: Value = answer
+      .json()
+      .await
+      .map_err(|why| format!("{address}: the answer does not read: {why}"))?;
     if body["choices"][0]["finish_reason"] == "length" {
       return Err("the answer was cut at its ceiling".to_owned());
     }
     let content = body["choices"][0]["message"]["content"]
       .as_str()
       .ok_or_else(|| format!("{address}: the answer holds no message"))?;
-    serde_json::from_str(unfenced(content)).map_err(|why| format!("the answer is not the JSON asked: {why}"))
+    // Read as a value first, where a field a model wrote twice keeps its last instead of failing the answer.
+    serde_json::from_str::<Value>(unfenced(content))
+      .and_then(serde_json::from_value)
+      .map_err(|why| format!("the answer is not the JSON asked: {why}"))
   }
 }
 
@@ -347,9 +352,7 @@ impl Matters {
     self
       .nodes
       .iter()
-      .map(|(node, mine)| {
-        (node, mine.iter().map(|v| cosine(v, first)).fold(0.0, f64::max))
-      })
+      .map(|(node, mine)| (node, mine.iter().map(|v| cosine(v, first)).fold(0.0, f64::max)))
       .filter(|(_, near)| *near >= store.rules.node_similarity)
       .max_by(|a, b| a.1.total_cmp(&b.1))
       .map(|(node, _)| node.name.clone())
@@ -410,9 +413,19 @@ impl Proposer<'_> {
     self.model.config.concurrency.max(1)
   }
 
+  async fn brain(&mut self, brain: i64, rows: &[Movable]) -> Result<(), String> {
+    self.frame(brain, rows).await?;
+    self.judge(brain, rows).await?;
+    self.pair(brain, rows).await
+  }
+
   /// The situations a brain's conditions happen in, settled once.
   async fn frame(&mut self, brain: i64, rows: &[Movable]) -> Result<(), String> {
-    let settled = self.journal.lines.iter().any(|line| matches!(line, Line::Framed { brain: b } if *b == brain));
+    let settled = self
+      .journal
+      .lines
+      .iter()
+      .any(|line| matches!(line, Line::Framed { brain: b } if *b == brain));
     if settled {
       return Ok(());
     }
@@ -534,12 +547,8 @@ impl Proposer<'_> {
     );
     let mut matters = Matters::default();
     let standing = self.store.standing_nodes(brain).await.map_err(|why| why.to_string())?;
-    let kept: Vec<ProposedNode> = self
-      .journal
-      .nodes(brain)
-      .filter(|node| node.kind == MATTER)
-      .cloned()
-      .collect();
+    let kept: Vec<ProposedNode> =
+      self.journal.nodes(brain).filter(|node| node.kind == MATTER).cloned().collect();
     for node in standing.into_iter().filter(|node| node.kind == MATTER) {
       if !kept.iter().any(|one| one.name == node.name) {
         self.journal.write(vec![Line::Node(node.clone())])?;
@@ -568,10 +577,8 @@ impl Proposer<'_> {
       let batches: Vec<&[&Movable]> = left.chunks(if pass == 0 { BATCH } else { BATCH / 4 }).collect();
       let mut judged = 0;
       for window in batches.chunks(self.concurrency()) {
-        let asks: Vec<(String, HashMap<String, String>)> = window
-          .iter()
-          .map(|batch| self.asked(batch, &names, &matters))
-          .collect();
+        let asks: Vec<(String, HashMap<String, String>)> =
+          window.iter().map(|batch| self.asked(batch, &names, &matters)).collect();
         let answers: Vec<_> = futures_util::stream::iter(asks.iter().map(|(words, _)| {
           let model = &self.model;
           let system = &system;
@@ -725,7 +732,12 @@ impl Proposer<'_> {
 
   /// The close pairs asked about, and those judged the same gathered around one row each.
   async fn pair(&mut self, brain: i64, rows: &[Movable]) -> Result<(), String> {
-    if self.journal.lines.iter().any(|line| matches!(line, Line::Paired { brain: b } if *b == brain)) {
+    if self
+      .journal
+      .lines
+      .iter()
+      .any(|line| matches!(line, Line::Paired { brain: b } if *b == brain))
+    {
       return Ok(());
     }
     let judged: HashSet<i64> = rows.iter().map(|row| row.id).collect();
@@ -744,11 +756,12 @@ impl Proposer<'_> {
       }
     }
     let all = self.store.mergeable_pairs(brain).await.map_err(|why| why.to_string())?;
-    let held: HashMap<i64, &Movable> =
-      all.iter().flat_map(|(a, b)| [(a.id, a), (b.id, b)]).collect();
+    let held: HashMap<i64, &Movable> = all.iter().flat_map(|(a, b)| [(a.id, a), (b.id, b)]).collect();
     let pairs: Vec<&(Movable, Movable)> = all
       .iter()
-      .filter(|(a, b)| judged.contains(&a.id) && judged.contains(&b.id) && !compared.contains(&(a.id, b.id)))
+      .filter(|(a, b)| {
+        judged.contains(&a.id) && judged.contains(&b.id) && !compared.contains(&(a.id, b.id))
+      })
       .collect();
     let batches: Vec<_> = pairs.chunks(BATCH).collect();
     for window in batches.chunks(self.concurrency()) {
@@ -833,13 +846,13 @@ fn row_line(
 ) -> Option<ProposedRow> {
   let framed = |names: Vec<String>| -> Option<Vec<String>> {
     let names: BTreeSet<String> = names.into_iter().collect();
-    names.iter().all(|name| situations.contains(name.as_str())).then(|| names.into_iter().collect())
+    names
+      .iter()
+      .all(|name| situations.contains(name.as_str()))
+      .then(|| names.into_iter().collect())
   };
-  let about: BTreeSet<String> = judged
-    .matters
-    .iter()
-    .map(|name| renamed.get(name).unwrap_or(name).clone())
-    .collect();
+  let about: BTreeSet<String> =
+    judged.matters.iter().map(|name| renamed.get(name).unwrap_or(name).clone()).collect();
   if !about.iter().all(|name| matters.contains(name.as_str())) {
     return None;
   }
@@ -926,9 +939,9 @@ pub async fn propose(
     if rows.is_empty() {
       continue;
     }
-    proposer.frame(*brain, &rows).await?;
-    proposer.judge(*brain, &rows).await?;
-    proposer.pair(*brain, &rows).await?;
+    if let Err(why) = proposer.brain(*brain, &rows).await {
+      proposer.came.failures.push(format!("brain {brain}: left unfinished: {why}"));
+    }
   }
   let mut came = proposer.came;
   for line in &proposer.journal.lines {

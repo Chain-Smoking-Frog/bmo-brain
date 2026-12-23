@@ -48,7 +48,9 @@ async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle
       } else {
         tied(words)
       };
-      Json(json!({ "choices": [{ "message": { "content": said.to_string() } }] }))
+      // One answer writes a field twice, as a model now and then does.
+      let content = said.to_string().replace(r#""phrasings":["#, r#""phrasings":[],"phrasings":["#);
+      Json(json!({ "choices": [{ "message": { "content": content } }] }))
     }),
   );
   let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -123,7 +125,8 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   let repo = || vec![subject("repository", "repo-a")];
   let rule = added(client, brain, "situation", "Ask the colour before painting, see Job#42.", vec![]).await;
   let one = added(client, brain, "fact", "The fence paint is in the shed by the gate.", repo()).await;
-  let same = added(client, brain, "fact", "The fence paint is in the shed by the gate today.", repo()).await;
+  let same =
+    added(client, brain, "fact", "The fence paint is in the shed by the gate today.", repo()).await;
   let lost = added(client, brain, "fact", "This one is filed nowhere.", vec![]).await;
   let before = standing(client, brain).await;
 

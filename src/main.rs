@@ -84,7 +84,12 @@ enum NodesWord {
   /// Asks the classifier what each untied memory is about and writes its answers into a file, going on from
   /// where the file stops; writes nothing into the store.
   Propose {
-    #[arg(long, value_name = "id", required_unless_present = "every_brain", conflicts_with = "every_brain")]
+    #[arg(
+      long,
+      value_name = "id",
+      required_unless_present = "every_brain",
+      conflicts_with = "every_brain"
+    )]
     brain: Option<i64>,
     #[arg(long)]
     every_brain: bool,
@@ -321,13 +326,7 @@ async fn nodes(config: &Config, word: NodesWord) -> Result<(), String> {
       }
       println!(
         "situations {} matters {} rows {} unanswered {} instructions-left {} pairs {} merged {}",
-        came.situations,
-        came.matters,
-        came.rows,
-        came.unanswered,
-        came.unframed,
-        came.pairs,
-        came.merges
+        came.situations, came.matters, came.rows, came.unanswered, came.unframed, came.pairs, came.merges
       );
     }
     NodesWord::Apply { file } => {
