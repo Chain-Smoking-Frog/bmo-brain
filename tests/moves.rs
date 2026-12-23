@@ -43,6 +43,13 @@ async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle
         json!({ "frames": ["Someone asks me to paint."] })
       } else if system.contains("candidate situation frames") {
         json!({ "frames": [{ "text": "Someone asks me to paint.", "phrasings": ["please paint"] }] })
+      } else if system.contains("every turn of the chat") {
+        let ids: Vec<Value> = words
+          .lines()
+          .filter(|line| line.contains("Ask the colour"))
+          .map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].clone())
+          .collect();
+        json!({ "every": ids })
       } else if system.contains("same thing") {
         json!({ "same": [0] })
       } else {
@@ -154,7 +161,7 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   assert_eq!((applied.tied, applied.merged), (3, 2));
   let moved = standing(client, brain).await;
   let ruled = moved.iter().find(|row| row.0 == rule).unwrap();
-  assert_eq!((ruled.1.as_str(), ruled.3.len(), ruled.4.len()), ("rule", 2, 1));
+  assert_eq!((ruled.1.as_str(), ruled.3.len(), ruled.4.len()), ("rule", 3, 1));
   assert!(moved.iter().all(|row| row.0 != one && row.0 != same));
   assert!(moved.iter().any(|row| row.0 == lost && row.3.is_empty()));
   let twice = served.store.apply_moves(&name, &proposal).await.unwrap();
