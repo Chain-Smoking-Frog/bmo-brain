@@ -87,20 +87,26 @@ impl Served {
     .await
   }
 
-  /// The service searching by meaning with the embedding model named, its vectors read in and no embedder
-  /// standing; a test stands one or fills the backlog itself.
-  pub async fn embedding(config: EmbeddingConfig) -> Served {
+  /// The service searching by meaning with the embedding model named, reading by these rules, its vectors read
+  /// in and no embedder standing; a test stands one or fills the backlog itself.
+  pub async fn embedding_by(config: EmbeddingConfig, rules: Rules) -> Served {
     Self::serving(Setup {
       embedding: Some(config),
+      rules: Some(rules),
       ..Setup::default()
     })
     .await
   }
 
-  /// The service searching by meaning with the embedding model named, reading by these rules.
-  pub async fn embedding_by(config: EmbeddingConfig, rules: Rules) -> Served {
+  /// The service searching by meaning and reranking recall, reading by these rules.
+  pub async fn ranking_by_meaning(
+    embedding: EmbeddingConfig,
+    reranker: RerankerConfig,
+    rules: Rules,
+  ) -> Served {
     Self::serving(Setup {
-      embedding: Some(config),
+      embedding: Some(embedding),
+      reranker: Some(reranker),
       rules: Some(rules),
       ..Setup::default()
     })

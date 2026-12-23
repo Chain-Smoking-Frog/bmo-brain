@@ -19,7 +19,7 @@ use super::shared;
 use super::sheets::written_type;
 use super::subjects::subject_id;
 use super::uses::mark;
-use super::vectors::fuse;
+use super::vectors::{Asking, fuse};
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, row_stems, stems, widened};
 use super::{Fault, Held, Store, UNCOMPARED, limit_within, now};
@@ -75,7 +75,11 @@ impl Store {
     let asked = stems(&ask.text);
     // The candidate's text embedded before anything of the brain is held; a reading as of a past moment is by
     // words alone, the vectors being the live rows'.
-    let query = if ask.as_of.is_none() { self.query_vector(&ask.text).await } else { None };
+    let query = if ask.as_of.is_none() {
+      self.query_vector(&ask.text, Asking::Search).await
+    } else {
+      None
+    };
     let mut conn = self.begin().await?;
     brain_of(&mut conn, brain_id).await?;
     let mut subject_ids = standing_subjects(&mut conn, brain_id, &ask.subjects).await?;

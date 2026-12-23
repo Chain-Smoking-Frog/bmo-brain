@@ -413,7 +413,7 @@ The brain answers a block and a list of what it chose.
 
 - **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
   already: of the core only the instructions its words match are printed, and a row handed before is left out
-  rather than marked, after the reranker's cut.
+  rather than marked, after the searched part's cut.
 - **Recall closes nothing.** No words end a memory. A row tied as ending to a node the turn matches, and handed
   out for another reason, carries a line saying it may have ended and is named in `ending`; whoever confirms it
   closes it.
@@ -426,7 +426,8 @@ The brain answers a block and a list of what it chose.
   situation, the person or room, and the matter, item or repository, then by the steps from a match. A row
   sharing a matter with a matched row is a step from it, up to `node_hops`. The reranker and the selection
   reorder within a group only. A row about a person, a room or a matter none of which matched is not brought by
-  its situation alone. With no node matched, the order is that below.
+  its situation alone. With no node matched, the order is that below. Where the words have a vector, the
+  groups order nothing and the score below does.
 - **Instructions keep their road from before nodes:** what a holder left, `rule` rows and situation rows. Held
   rows stand, and the rest are searched and owed, by their words, condition and subjects; a node they are tied
   to only adds a way to them, and a tie a move gave is no way to an instruction. A held row its holder declared on nodes attaches instead by those: always where
@@ -435,12 +436,23 @@ The brain answers a block and a list of what it chose.
 - **A recall explains itself** where `explain` is asked, with `record` false alone: each row's matched nodes,
   named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
+- **Words with a vector are answered by score.** The rows scored are at most `score_candidates`: the nearest
+  to the words in meaning, then `score_active` places for the most active of the rest, an instruction on its old
+  road keeping the place it has among the most active. The reranker, where named, scores all of them. A row's
+  score is a constant and the sum of each signal under its weight: its cosine with the words, the reranker's
+  score, whether it is about a speaker, bound to another room, of a named repository or of another one, its
+  importance and its age, and what past asks like this one needed or had no need of; one set of weights holds
+  where the reranker answered and another where it did not. Rows go in the order of the score, those at
+  `recall_floor` or above and at most `recall_rows`, with no groups, cliff or selection for difference.
+- **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
   spoke, and what a holder left), and the searched part, chosen by activation. No line of the core runs past
   the budget, a marked one no more than another. The searched part keeps a share of the budget for itself,
   `searched_share`, a third where none is named: what it chooses runs within what the core and the owed rows
-  left of the budget or within that share, whichever is more, so a block may run past the budget.
+  left of the budget or within that share, whichever is more, so a block may run past the budget. Where the
+  words have a vector, the searched part has the whole budget to itself, whatever the core and the owed rows
+  spent.
 - **No rule of the room stands in the core.** A room's rules reach a turn that names the room as what is owed
   to it (below), in the searched part.
 - **The core carries the head of each speaker's sheet:** the first of their facts in the sheet's order
@@ -461,7 +473,7 @@ The brain answers a block and a list of what it chose.
 - **The searched part's candidates** are the live rows a cue reaches, about a subject the turn names or
   holding one of its stems, the rows whose recall condition the turn says, and the rows tied to a matched node.
   Where the words were found by meaning, a row only common stems reach is none: a stem held by more than three
-  rows and more than `common_stem_share` of them, on a row no nearer than `meaning_floor`. Nothing drops a candidate for
+  rows and more than `common_stem_share` of them, on a row not among the nearest. Nothing drops a candidate for
   its age or its disuse: where more rows match than the cap reads, the rows whose condition the turn may say
   come first, then the rows holding the heaviest cues, each cue weighing ln(N / fan_j), then importance.
 - **Relevance** is how strongly the turn's cues point at a row, after ACT-R's spreading activation:
@@ -492,8 +504,8 @@ The brain answers a block and a list of what it chose.
   though every cue were linked to that row alone. Below that share, a word of the condition reaches the row as
   any of its words does.
 - **Rows near in meaning join the candidates** (「Vectors」): the turn's words are embedded once, and the
-  `vector_candidates` live rows of the searched types nearest to them by cosine are candidates beside the rows
-  the cues reach.
+  `recall_nearest` live rows of the searched types nearest to them by cosine are candidates beside the rows
+  the cues reach, under no activation threshold.
 - **A search that finds nothing is widened once.** Where neither the cues nor the vectors found a candidate,
   each of the turn's stems is widened to the brain's stems sharing its beginning: at least two characters for a
   stem holding a letter beyond ASCII and four for an ASCII one, and all of the shorter stem but at most its last
@@ -520,14 +532,15 @@ The brain answers a block and a list of what it chose.
   `actr_decay`, and π_i the row's PageRank, so N · π_i is its share of the walk against an average row's; an old
   rumor nobody uses takes its fade besides (「Use」). The searched part holds the rows at `actr_threshold` or
   above, and no count of rows cuts it.
-- **A reranker refines the searched part,** where the configuration names one: the first `rerank_candidates`
+- **A reranker refines the searched part,** where the configuration names one. Of words with a vector it scores
+  every row that is scored and cuts none. Of words with none, the first `rerank_candidates`
   rows of the order below are scored against the turn's words, each by its text with its recall condition, put
   in the order of their scores, and cut before the largest drop between two neighbouring scores, where that
   drop is at least `rerank_cliff`; the rows past the candidates are left out. An instruction on its old road
   that stands among the `rerank_candidates` most active rows matched nodes did not bring keeps a place among the
   candidates, and the rows of the order fill the places beside it. An owed row and the core are never
   ranked or cut by it. With no reranker named, no words, or an ask it refuses or does not answer within its
-  wait, the threshold alone stands over every row, and the health answer counts the recalls ranked and those
+  wait, no row carries a score of its own, and the health answer counts the recalls ranked and those
   not.
 - **The reranker is waited for within the recall's time:** its `timeout_ms`, or what is left of `recall_ms`
   less 100 ms where that is shorter, and it is not asked where less than 100 ms is so left. The ask names its
@@ -549,10 +562,11 @@ The brain answers a block and a list of what it chose.
   searched part, whatever its activation, the budget and the selection say. A rule or a name about a room is
   owed only to a turn that names one of its rooms, so what a person was granted or is called in one room is not
   owed in another.
-- **The order** of the searched part is activation, highest first; between equal ones importance, highest
-  first; then the latest use, a row never used after the used ones.
-- **Selection is Maximal Marginal Relevance** (Carbonell and Goldstein 1998) over that order, the activation
-  standing where the relevance stands in it. The next row is the candidate that maximises
+- **The order** of the searched part, of words with no vector, is activation, highest first; between equal
+  ones importance, highest first; then the latest use, a row never used after the used ones.
+- **Selection of words with no vector is Maximal Marginal Relevance** (Carbonell and Goldstein 1998) over
+  that order, the activation standing where the relevance stands in it. The next row is the candidate that
+  maximises
   λ · R_i − (1 − λ) · max_j Sim(i, j) over the rows already in the block, the core's and the owed among them,
   where Sim is the Jaccard overlap of the two rows' stem sets and λ is `mmr_lambda`; equal values go by the
   order. Where the rows were reranked, the order is the scores' and the reranker's score stands where the
@@ -585,8 +599,8 @@ A memory is also searched by its meaning, as a vector its text is embedded into,
   model name it names (`[embedding]`). Where the configuration names none, nothing is embedded and every search
   is by words alone.
 - **What is embedded:** a row's text as it stands, with its recall condition after it where it carries one;
-  a query's words after the model's instruction for a search, `Instruct: <query_instruction>` and `Query:`, the
-  instruction its training was given, which the configuration may leave empty.
+  a query's words after an instruction, `Instruct:` and `Query:`: `query_instruction` for a search and
+  `recall_instruction` for a recall, either of which the configuration may leave empty.
 - **Cut short of the engine's context:** a text is cut where a conservative count reaches `max_tokens`, held
   under the engine's context: a CJK or Hangul character counts as a token, any other three characters as one.
   The count is the brain's own and never asks the engine, so it holds whatever context the engine is started

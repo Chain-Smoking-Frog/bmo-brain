@@ -33,8 +33,8 @@ pub use nodes::{
 pub use recall::{
   Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, Explained,
   Fold, Folded, Injected, Learned, Learning, MissesQuery, Only, PersonaQuery, Probed, Recall, RecallAsk,
-  RecallChoice, RecallPart, Rules, SearchCount, SearchMiss, SharedRecallAsk, SharedSimilarAsk, SheetQuery,
-  SimilarAsk, Source, Trail, UnconsolidatedEpisode, UnconsolidatedQuery,
+  RecallChoice, RecallPart, Rules, ScoreWeights, SearchCount, SearchMiss, SharedRecallAsk,
+  SharedSimilarAsk, SheetQuery, SimilarAsk, Source, Trail, UnconsolidatedEpisode, UnconsolidatedQuery,
 };
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;

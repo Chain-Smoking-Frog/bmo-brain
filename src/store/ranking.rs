@@ -18,7 +18,7 @@ use super::vectors::row_text;
 use super::words::{overlap, row_stems};
 use super::{Held, Store};
 
-const DAY_MS: f64 = 86_400_000.0;
+pub(super) const DAY_MS: f64 = 86_400_000.0;
 
 /// A row as recall weighs it: its stems, its relevance to the turn, and whether the turn says its recall
 /// condition or a cue reaches it.
@@ -33,6 +33,8 @@ pub(super) struct Weighed {
   pub(super) activation: Option<f64>,
   /// The reranker's score of it against the turn's words, where it was ranked again.
   pub(super) rerank: Option<f64>,
+  /// Its score, where the turn's words have a vector.
+  pub(super) score: Option<f64>,
   /// Whether the turn says its recall condition.
   pub(super) said: bool,
   /// How many kinds of the turn's nodes and subjects it matches, and the steps from one; none and `UNTIED`
@@ -69,14 +71,52 @@ fn more_active(a: &Weighed, b: &Weighed) -> std::cmp::Ordering {
     .then(a.memory.id.cmp(&b.memory.id))
 }
 
+/// The places of the instructions on their old road that stand among the `most` most active rows nodes did not
+/// lead to.
+fn old_road_places(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
+  let mut before: Vec<usize> = (0..standing.len()).filter(|at| !standing[*at].led).collect();
+  before.sort_by(|a, b| more_active(&standing[*a], &standing[*b]));
+  before.into_iter().take(most).filter(|at| standing[*at].old_road).collect()
+}
+
+/// The places of the rows an ask with a vector scores, at most `most`: the old road's, then the nearest in
+/// meaning up to all but `active` places, then the most active of the rest.
+fn scored_places(standing: &[Weighed], most: usize, active: usize) -> BTreeSet<usize> {
+  let mut places = old_road_places(standing, most);
+  let cosine = |at: &usize| standing[*at].vector.unwrap_or(f64::NEG_INFINITY);
+  let mut nearest: Vec<usize> = (0..standing.len()).filter(|at| standing[*at].vector.is_some()).collect();
+  nearest.sort_by(|a, b| cosine(b).total_cmp(&cosine(a)));
+  for at in nearest.into_iter().take(most.saturating_sub(active)) {
+    if places.len() >= most {
+      break;
+    }
+    places.insert(at);
+  }
+  let mut rest: Vec<usize> = (0..standing.len()).filter(|at| !places.contains(at)).collect();
+  rest.sort_by(|a, b| more_active(&standing[*a], &standing[*b]));
+  for at in rest {
+    if places.len() >= most {
+      break;
+    }
+    places.insert(at);
+  }
+  places
+}
+
+/// Only the rows at these places kept, in their order.
+fn keep(standing: &mut Vec<Weighed>, places: &BTreeSet<usize>) {
+  let mut at = 0;
+  standing.retain(|_| {
+    at += 1;
+    places.contains(&(at - 1))
+  });
+}
+
 /// The places of the rows the reranker is given, at most `most`, in the rows' order: each instruction on its
 /// old road that stands among the `most` most active rows nodes did not lead to keeps its place, and the rest
 /// are filled from the front.
 fn candidates(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
-  let mut before: Vec<usize> = (0..standing.len()).filter(|at| !standing[*at].led).collect();
-  before.sort_by(|a, b| more_active(&standing[*a], &standing[*b]));
-  let mut places: BTreeSet<usize> =
-    before.into_iter().take(most).filter(|at| standing[*at].old_road).collect();
+  let mut places = old_road_places(standing, most);
   for at in 0..standing.len() {
     if places.len() >= most {
       break;
@@ -84,6 +124,11 @@ fn candidates(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
     places.insert(at);
   }
   places
+}
+
+/// A row as the reranker reads it.
+fn document(weighed: &Weighed) -> String {
+  row_text(&weighed.memory.text, weighed.memory.recall_condition.as_deref())
 }
 
 /// A row's uses, as its activation reads them.
@@ -203,6 +248,7 @@ impl Store {
       vector: None,
       activation: None,
       rerank: None,
+      score: None,
       said,
       kinds: 0,
       hops: UNTIED,
@@ -259,24 +305,34 @@ impl Store {
     Ok(())
   }
 
+  /// These rows cut to the ones an ask with a vector scores (`scored_places`).
+  pub(super) fn shortlist(&self, standing: &mut Vec<Weighed>) {
+    let most = usize::try_from(self.rules.score_candidates.max(0)).unwrap_or(0);
+    let active = usize::try_from(self.rules.score_active.max(0)).unwrap_or(0);
+    let places = scored_places(standing, most, active);
+    keep(standing, &places);
+  }
+
+  /// Each of these rows given the reranker's score against the turn's words; none where it gave no scores.
+  pub(super) async fn rerank_each(&self, turn: Turn, words: &str, standing: &mut [Weighed]) {
+    let documents: Vec<String> = standing.iter().map(document).collect();
+    if let Some(scores) = self.reranker.scores(turn, words, &documents).await {
+      for (weighed, score) in standing.iter_mut().zip(scores) {
+        weighed.rerank = Some(score);
+      }
+    }
+  }
+
   /// `rerank_candidates` of these rows (`candidates`), each group of them ordered again by the reranker's scores against the turn's words and cut before the largest drop between two neighbours of at
   /// least `rerank_cliff`; every row as it stood where the reranker gave no scores.
   pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) {
     let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
     let places = candidates(standing, most);
-    let documents: Vec<String> = places
-      .iter()
-      .map(|at| &standing[*at].memory)
-      .map(|memory| row_text(&memory.text, memory.recall_condition.as_deref()))
-      .collect();
+    let documents: Vec<String> = places.iter().map(|at| document(&standing[*at])).collect();
     let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
       return;
     };
-    let mut at = 0;
-    standing.retain(|_| {
-      at += 1;
-      places.contains(&(at - 1))
-    });
+    keep(standing, &places);
     standing.truncate(scores.len());
     for (weighed, score) in standing.iter_mut().zip(scores) {
       weighed.rerank = Some(score);

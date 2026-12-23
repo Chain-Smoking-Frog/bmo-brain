@@ -17,6 +17,10 @@ fn rules() -> Rules {
   Rules {
     node_match: 0.7,
     node_instruction: 0.5,
+    // These tests are of the roads by words and nodes: every row of a small brain would be among the nearest.
+    recall_nearest: 0,
+    // The stand-in's cosines stand under the floor the default weights are made for.
+    recall_floor: -1_000.0,
     ..Rules::default()
   }
 }
@@ -119,7 +123,7 @@ async fn korean_and_english_match_one_node_and_the_pieces_match_it_where_the_lon
 }
 
 #[tokio::test]
-async fn the_most_kinds_matched_stand_first_and_a_situation_alone_brings_only_what_is_about_no_one() {
+async fn a_situation_alone_brings_only_what_is_about_no_one_and_a_matter_is_crossed() {
   let gateway = Gateway::new().await;
   let (served, brain) = served(&gateway).await;
   let client = &served.client;
@@ -160,11 +164,14 @@ async fn the_most_kinds_matched_stand_first_and_a_situation_alone_brings_only_wh
   };
   let recall = recalled(&served, brain, &ask).await;
 
-  assert_eq!(chosen(&recall), [all, anyone, next], "{:?}", recall.chosen);
-  assert!(!chosen(&recall).contains(&theirs) && !chosen(&recall).contains(&unrelated));
+  let mut handed = chosen(&recall);
+  handed.sort_unstable();
+  assert_eq!(handed, [all, anyone, next], "{:?}", recall.chosen);
+  assert!(!handed.contains(&theirs) && !handed.contains(&unrelated));
   let trails = recall.explain.unwrap().chosen;
-  assert_eq!(trails[2].hops, Some(1));
-  assert!(trails[2].through.iter().any(|node| node.text == "orchard"), "{:?}", trails[2]);
+  let crossed = trails.iter().find(|trail| trail.memory_id == next).unwrap();
+  assert_eq!(crossed.hops, Some(1));
+  assert!(crossed.through.iter().any(|node| node.text == "orchard"), "{crossed:?}");
 }
 
 #[tokio::test]
@@ -398,12 +405,7 @@ async fn an_explained_recall_names_what_the_budget_left_out_and_records_nothing(
 #[tokio::test]
 async fn where_meaning_answers_a_row_the_common_words_alone_reach_is_left_out() {
   let gateway = Gateway::new().await;
-  let strict = Rules {
-    // No cosine reaches this, so the words alone decide.
-    meaning_floor: 1.01,
-    ..rules()
-  };
-  let served = Served::embedding_by(gateway.config("stand-in"), strict).await;
+  let served = Served::embedding_by(gateway.config("stand-in"), rules()).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let mut ids = Vec::new();

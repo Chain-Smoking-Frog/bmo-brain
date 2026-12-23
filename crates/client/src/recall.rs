@@ -184,6 +184,34 @@ pub struct Injected {
   pub memories_superseded: i64,
 }
 
+/// The weight of each signal in the score of a row found by an ask that has a vector (docs/design.md,
+/// 「Recall」).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub struct ScoreWeights {
+  pub constant: f64,
+  /// Of the row's cosine with the words.
+  pub cosine: f64,
+  /// Of the reranker's score.
+  pub rerank: f64,
+  /// Of a row about a speaker.
+  pub speaker: f64,
+  /// Of a row bound to other rooms than the turn's.
+  pub other_room: f64,
+  /// Of a row of a repository the turn names.
+  pub repository: f64,
+  /// Of a row bound to other repositories.
+  pub other_repository: f64,
+  /// Of the importance over ten.
+  pub importance: f64,
+  /// Of the natural log of one more than the days since the row was written.
+  pub age: f64,
+  /// Of a past need of the row by a like ask.
+  pub needed: f64,
+  /// Of a past ask like this one having no need of it.
+  pub passed: f64,
+}
+
 /// The rules, key by key as the configuration writes them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields, rename_all = "snake_case")]
@@ -192,6 +220,20 @@ pub struct Rules {
   pub budget_tokens: i64,
   /// The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
   pub searched_share: f64,
+  /// Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.
+  pub recall_nearest: i64,
+  /// Of such an ask: the most rows scored, and given the reranker.
+  pub score_candidates: i64,
+  /// The places among `score_candidates` kept for the most active rows the nearest ones leave.
+  pub score_active: i64,
+  /// Of such an ask: the score a row of the searched part has at least.
+  pub recall_floor: f64,
+  /// Of such an ask: the most rows of the searched part.
+  pub recall_rows: i64,
+  /// The score's weights where the reranker scored the rows.
+  pub score_reranked: ScoreWeights,
+  /// The score's weights where it did not.
+  pub score_unranked: ScoreWeights,
   /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
   pub recall_ms: i64,
   /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
@@ -238,8 +280,6 @@ pub struct Rules {
   pub node_instruction: f64,
   /// How many steps recall crosses from a matched row to rows sharing a matter with it.
   pub node_hops: i64,
-  /// The cosine at least which a row counts as near the words in meaning where its stems alone are common ones.
-  pub meaning_floor: f64,
   /// The share of the brain's live rows above which a stem, held by more than three, is a common one.
   pub common_stem_share: f64,
   /// The importance at which an unconsolidated episode tags its room's episodes written around it.
@@ -263,6 +303,37 @@ impl Default for Rules {
     Self {
       budget_tokens: 1_800,
       searched_share: 1.0 / 3.0,
+      recall_nearest: 100,
+      score_candidates: 100,
+      score_active: 20,
+      recall_floor: -2.0,
+      recall_rows: 10,
+      score_reranked: ScoreWeights {
+        constant: -2.593,
+        cosine: 2.802,
+        rerank: 0.359,
+        speaker: 0.509,
+        other_room: -1.070,
+        repository: 0.422,
+        other_repository: -0.617,
+        importance: 2.113,
+        age: -0.483,
+        needed: 1.259,
+        passed: -0.631,
+      },
+      score_unranked: ScoreWeights {
+        constant: -7.633,
+        cosine: 9.409,
+        rerank: 0.0,
+        speaker: 0.510,
+        other_room: -0.979,
+        repository: 1.030,
+        other_repository: -0.436,
+        importance: 1.614,
+        age: -0.486,
+        needed: 1.346,
+        passed: -0.613,
+      },
       recall_ms: 1_000,
       bm25_k1: 1.2,
       bm25_b: 0.75,
@@ -285,7 +356,6 @@ impl Default for Rules {
       node_match: 0.66,
       node_instruction: 0.52,
       node_hops: 2,
-      meaning_floor: 0.5,
       common_stem_share: 0.05,
       tag_importance: 8,
       consolidation_threshold: 150,

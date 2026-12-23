@@ -3193,12 +3193,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "meaning_floor": {
-            "default": 0.5,
-            "description": "The cosine at least which a row counts as near the words in meaning where its stems alone are common ones.",
-            "format": "double",
-            "type": "number"
-          },
           "misses_kept": {
             "default": 5000,
             "description": "The most misses of its searches by words a brain keeps, the newest.",
@@ -3253,9 +3247,27 @@
             "format": "int64",
             "type": "integer"
           },
+          "recall_floor": {
+            "default": -2.0,
+            "description": "Of such an ask: the score a row of the searched part has at least.",
+            "format": "double",
+            "type": "number"
+          },
           "recall_ms": {
             "default": 1000,
             "description": "The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recall_nearest": {
+            "default": 100,
+            "description": "Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recall_rows": {
+            "default": 10,
+            "description": "Of such an ask: the most rows of the searched part.",
             "format": "int64",
             "type": "integer"
           },
@@ -3295,6 +3307,52 @@
             "format": "int64",
             "type": "integer"
           },
+          "score_active": {
+            "default": 20,
+            "description": "The places among `score_candidates` kept for the most active rows the nearest ones leave.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "score_candidates": {
+            "default": 100,
+            "description": "Of such an ask: the most rows scored, and given the reranker.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "score_reranked": {
+            "$ref": "#/components/schemas/ScoreWeights",
+            "default": {
+              "age": -0.483,
+              "constant": -2.593,
+              "cosine": 2.802,
+              "importance": 2.113,
+              "needed": 1.259,
+              "other_repository": -0.617,
+              "other_room": -1.07,
+              "passed": -0.631,
+              "repository": 0.422,
+              "rerank": 0.359,
+              "speaker": 0.509
+            },
+            "description": "The score's weights where the reranker scored the rows."
+          },
+          "score_unranked": {
+            "$ref": "#/components/schemas/ScoreWeights",
+            "default": {
+              "age": -0.486,
+              "constant": -7.633,
+              "cosine": 9.409,
+              "importance": 1.614,
+              "needed": 1.346,
+              "other_repository": -0.436,
+              "other_room": -0.979,
+              "passed": -0.613,
+              "repository": 1.03,
+              "rerank": 0.0,
+              "speaker": 0.51
+            },
+            "description": "The score's weights where it did not."
+          },
           "searched_share": {
             "default": 0.3333333333333333,
             "description": "The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.",
@@ -3317,6 +3375,13 @@
         "required": [
           "budget_tokens",
           "searched_share",
+          "recall_nearest",
+          "score_candidates",
+          "score_active",
+          "recall_floor",
+          "recall_rows",
+          "score_reranked",
+          "score_unranked",
           "recall_ms",
           "bm25_k1",
           "bm25_b",
@@ -3339,7 +3404,6 @@
           "node_match",
           "node_instruction",
           "node_hops",
-          "meaning_floor",
           "common_stem_share",
           "tag_importance",
           "consolidation_threshold",
@@ -3348,6 +3412,80 @@
           "duplicate_similarity",
           "duplicate_word_share",
           "duplicate_rows_per_subject"
+        ],
+        "type": "object"
+      },
+      "ScoreWeights": {
+        "additionalProperties": false,
+        "description": "The weight of each signal in the score of a row found by an ask that has a vector (docs/design.md,\n「Recall」).",
+        "properties": {
+          "age": {
+            "description": "Of the natural log of one more than the days since the row was written.",
+            "format": "double",
+            "type": "number"
+          },
+          "constant": {
+            "format": "double",
+            "type": "number"
+          },
+          "cosine": {
+            "description": "Of the row's cosine with the words.",
+            "format": "double",
+            "type": "number"
+          },
+          "importance": {
+            "description": "Of the importance over ten.",
+            "format": "double",
+            "type": "number"
+          },
+          "needed": {
+            "description": "Of a past need of the row by a like ask.",
+            "format": "double",
+            "type": "number"
+          },
+          "other_repository": {
+            "description": "Of a row bound to other repositories.",
+            "format": "double",
+            "type": "number"
+          },
+          "other_room": {
+            "description": "Of a row bound to other rooms than the turn's.",
+            "format": "double",
+            "type": "number"
+          },
+          "passed": {
+            "description": "Of a past ask like this one having no need of it.",
+            "format": "double",
+            "type": "number"
+          },
+          "repository": {
+            "description": "Of a row of a repository the turn names.",
+            "format": "double",
+            "type": "number"
+          },
+          "rerank": {
+            "description": "Of the reranker's score.",
+            "format": "double",
+            "type": "number"
+          },
+          "speaker": {
+            "description": "Of a row about a speaker.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "constant",
+          "cosine",
+          "rerank",
+          "speaker",
+          "other_room",
+          "repository",
+          "other_repository",
+          "importance",
+          "age",
+          "needed",
+          "passed"
         ],
         "type": "object"
       },

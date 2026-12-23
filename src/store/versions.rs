@@ -21,7 +21,7 @@ use super::orgs::{
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
 use super::sheets::{SHEET, written_type};
 use super::subjects::{subject_found_or_made, subjects_of};
-use super::vectors::{Query, fuse};
+use super::vectors::{Asking, Query, fuse};
 use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
@@ -239,7 +239,9 @@ impl Store {
     // A first page by words with no past moment is also searched by meaning: its words embedded before anything
     // of the brain is held.
     let by_meaning = match &query.q {
-      Some(words) if query.after.is_none() && query.as_of.is_none() => self.query_vector(words).await,
+      Some(words) if query.after.is_none() && query.as_of.is_none() => {
+        self.query_vector(words, Asking::Search).await
+      }
       _ => None,
     };
     let mut conn = self.begin().await?;

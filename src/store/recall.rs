@@ -12,13 +12,14 @@ use super::brains::{brain_of, given};
 use super::cues::{Cues, Situation};
 use super::matching::{Matched, Nodes, Turned, UNTIED, instruction};
 use super::misses::Asked;
-use super::ranking::{Weighed, active_before};
+use super::ranking::{DAY_MS, Weighed, active_before};
 use super::reading::{Offering, Reading};
 use super::recalls::{Stage, Watch};
+use super::score::{Signals, score};
 use super::shared;
 use super::sheets::sheet_rows;
 use super::uses::mark;
-use super::vectors::Query;
+use super::vectors::{Asking, Query, dot};
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::words::{index_words, widened};
 use super::{Fault, Held, Store, now};
@@ -95,6 +96,8 @@ struct Search {
   must: Vec<Weighed>,
   standing: Vec<Weighed>,
   any: bool,
+  /// The turn's words as a vector, where they were embedded.
+  query: Option<Query>,
 }
 
 /// What a recall is for: a turn's opening, a step of a turn under way, a learning's probe, or the turn of the
@@ -114,6 +117,33 @@ impl Purpose {
       Self::Shared(reader) => Some(reader),
       _ => None,
     }
+  }
+}
+
+/// What the score reads of a row against the turn.
+fn signals(weighed: &Weighed, situation: &Situation, at: i64) -> Signals {
+  let memory = &weighed.memory;
+  // Whether the row is about a subject of this kind, and whether the turn names one of them.
+  let bound = |kind: &str, named: &BTreeSet<i64>| {
+    let mut mine = memory.subjects.iter().filter(|subject| subject.kind == kind).peekable();
+    let any = mine.peek().is_some();
+    (any, mine.any(|subject| named.contains(&subject.id)))
+  };
+  let (_, speaker) = bound("person", &situation.people);
+  let (in_rooms, here) = bound("room", &situation.people);
+  let (of_repositories, repository) = bound("repository", &situation.others);
+  Signals {
+    cosine: weighed.vector.unwrap_or(0.0),
+    rerank: weighed.rerank,
+    speaker,
+    other_room: in_rooms && !here,
+    repository,
+    other_repository: of_repositories && !repository,
+    importance: memory.importance,
+    age_days: at.saturating_sub(memory.created_at) as f64 / DAY_MS,
+    // No past ask is kept yet.
+    needed: 0.0,
+    passed: 0.0,
   }
 }
 
@@ -311,7 +341,7 @@ impl Store {
     };
     if purpose != Purpose::Probe {
       let (store, words) = (self.clone(), ask.words.clone());
-      embedding.whole.spawn(async move { store.query_vector(&words).await });
+      embedding.whole.spawn(async move { store.query_vector(&words, Asking::Recall).await });
     }
     let at = now();
     let mut tx = self.begin().await?;
@@ -360,14 +390,22 @@ impl Store {
     // The reranker is waited for with nothing of the database held: what the recall has written so far, the rows
     // it released among it, is committed first.
     if !found.standing.is_empty() {
+      // With a vector the rows are chosen by score, and the reranker is given those the score is read of.
+      if found.query.is_some() {
+        self.shortlist(&mut found.standing);
+      }
       let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
       match self.reranker.admit(&ask.words, self.recall_time().saturating_sub(watch.elapsed())) {
         Some(admitted) => {
           self.commit(tx).await?;
           watch.enter(Stage::Ranking);
-          self.rerank(admitted, &ask.words, &mut found.standing).await;
+          if found.query.is_some() {
+            self.rerank_each(admitted, &ask.words, &mut found.standing).await;
+          } else {
+            self.rerank(admitted, &ask.words, &mut found.standing).await;
+          }
           if to_rank {
-            watch.ranked = Some(found.standing.first().is_some_and(|weighed| weighed.rerank.is_some()));
+            watch.ranked = Some(found.standing.iter().any(|weighed| weighed.rerank.is_some()));
           }
           watch.enter(Stage::Choosing);
           tx = self.begin().await?;
@@ -381,6 +419,9 @@ impl Store {
       }
     }
     watch.enter(Stage::Choosing);
+    if let Some(query) = &found.query {
+      self.by_score(query, &situation, at, &mut found.standing);
+    }
     let ending: BTreeSet<i64> = match reader {
       Some(_) => BTreeSet::new(),
       None => found
@@ -670,7 +711,9 @@ impl Store {
     let (mut must, mut standing): (Vec<Weighed>, Vec<Weighed>) =
       standing.into_iter().partition(|weighed| owed_ids.contains(&weighed.memory.id));
     standing.retain(|weighed| {
-      weighed.hops != UNTIED || weighed.activation.is_some_and(|a| a >= self.rules.actr_threshold)
+      weighed.vector.is_some()
+        || weighed.hops != UNTIED
+        || weighed.activation.is_some_and(|a| a >= self.rules.actr_threshold)
     });
     must.sort_by(active_before);
     standing.sort_by(active_before);
@@ -683,6 +726,7 @@ impl Store {
         must,
         standing,
         any,
+        query,
       },
     ))
   }
@@ -707,11 +751,12 @@ impl Store {
         None => UNTIED,
       };
     }
-    // An instruction on its old road is held to nothing its search did not hold it to before nodes.
+    // A row near in meaning is left to its score, and an instruction on its old road is held to nothing its
+    // search did not hold it to before nodes.
     !given.meant
       || instruction(&weighed.memory) && given.matched.unmigrated(&weighed.memory)
       || given.owed.contains(&weighed.memory.id)
-      || weighed.vector.is_some_and(|cosine| cosine >= self.rules.meaning_floor)
+      || weighed.vector.is_some()
       || weighed.memory.subjects.iter().any(|subject| turn.situation.named.contains(&subject.id))
       || weighed.said
       || weighed.hops != UNTIED
@@ -726,7 +771,7 @@ impl Store {
     query: &Query,
     core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<(Memory, Option<f64>)>> {
-    let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
+    let kept = usize::try_from(self.rules.recall_nearest.max(0)).unwrap_or(0);
     let near = self.nearest_live(conn, turn.brain_id, query, kept).await?;
     let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
     let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
@@ -756,6 +801,23 @@ impl Store {
         })
         .collect(),
     )
+  }
+
+  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut.
+  fn by_score(&self, query: &Query, situation: &Situation, at: i64, standing: &mut Vec<Weighed>) {
+    let ids: Vec<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
+    let vectors = self.units_of(&ids);
+    for weighed in standing.iter_mut() {
+      if weighed.vector.is_none() {
+        weighed.vector = vectors.get(&weighed.memory.id).map(|mine| f64::from(dot(mine, &query.unit)));
+      }
+      let signals = signals(weighed, situation, at);
+      weighed.score = Some(score(&self.rules, &signals));
+    }
+    let by = |weighed: &Weighed| weighed.score.unwrap_or(f64::NEG_INFINITY);
+    standing.retain(|weighed| by(weighed) >= self.rules.recall_floor);
+    standing.sort_by(|a, b| by(b).total_cmp(&by(a)).then(a.memory.id.cmp(&b.memory.id)));
+    standing.truncate(usize::try_from(self.rules.recall_rows.max(0)).unwrap_or(0));
   }
 
   /// The block chosen for the turn, a step's and a shared reading's cut to what the session was not handed

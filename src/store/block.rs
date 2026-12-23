@@ -33,7 +33,8 @@ pub(super) struct Block {
   pub(super) left_out: Vec<(usize, usize)>,
 }
 
-/// The block: the core first, then what is owed to a named subject, then the rest of the searched part by Maximal
+/// The block: the core first, then what is owed to a named subject, then the rest of the searched part. Rows
+/// that were scored go in their order under a budget of their own, the whole of it. The others go by Maximal
 /// Marginal Relevance over their order, under what is left of the budget or its `searched_share`, whichever is
 /// more, a row's relevance there being the reranker's score where it was ranked again and its activation where
 /// not.
@@ -80,9 +81,24 @@ pub(super) fn compose(
   let mut searched: Vec<(String, i64)> = standing.iter().map(printed).collect();
   let room = (budget - spent).max((budget as f64 * rules.searched_share) as i64);
   let mut used = 0;
+  // Rows that were scored stand in their order already, under a budget the rules' rows take nothing of.
+  let scored = standing.iter().any(|weighed| weighed.score.is_some());
+  if scored {
+    for (place, (weighed, (line, cost))) in standing.iter().zip(&mut searched).enumerate() {
+      if used + *cost > budget {
+        left_out.push((2, place));
+        continue;
+      }
+      used += *cost;
+      spent += *cost;
+      lines.push(std::mem::take(line));
+      chosen.push(choice(weighed, RecallPart::Searched, false, marked.contains(&weighed.memory.id), *cost));
+    }
+  }
   // Each group of the order is selected for difference apart, so none passes a group before it.
   let mut start = 0;
-  for group in standing.chunk_by(|a, b| a.group() == b.group()) {
+  let grouped = if scored { &[][..] } else { standing };
+  for group in grouped.chunk_by(|a, b| a.group() == b.group()) {
     let offered: Vec<Offered<'_>> = group
       .iter()
       .zip(&searched[start..])
@@ -141,7 +157,7 @@ fn choice(weighed: &Weighed, part: RecallPart, must: bool, marked: bool, token_c
     memory_id: weighed.memory.id,
     kind: weighed.memory.kind.clone(),
     part,
-    score: weighed.relevance,
+    score: weighed.score.unwrap_or(weighed.relevance),
     vector_similarity: weighed.vector,
     activation: weighed.activation,
     rerank_score: weighed.rerank,

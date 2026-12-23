@@ -31,6 +31,7 @@ mod removals;
 mod rerank;
 mod road;
 mod rooms;
+mod scoring;
 mod screen;
 mod shared;
 mod sheets;

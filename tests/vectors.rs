@@ -37,6 +37,16 @@ const CONCEPTS: [&[&str]; 8] = [
   &["deploy"],
 ];
 
+/// The service searching by meaning, no row cut by its score: the stand-in's cosines stand under the floor the
+/// default weights are made for.
+async fn unfloored(config: EmbeddingConfig) -> Served {
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    ..Rules::default()
+  };
+  Served::embedding_by(config, rules).await
+}
+
 /// A word the stand-in reads as `asked`, in the language a test of meaning across languages says it in.
 pub(crate) fn asked_in_korean() -> &'static str {
   static WORD: LazyLock<String> = LazyLock::new(|| {
@@ -196,6 +206,7 @@ impl Gateway {
       query_timeout_ms: 30_000,
       // The stand-in reads every word of a text, so the tests embed queries bare unless one asks otherwise.
       query_instruction: String::new(),
+      recall_instruction: String::new(),
       // The waits the service itself stands at: a test that means to wait holds the clock and names its own.
       retry_pause_ms: 30_000,
       unknown_model_pause_ms: 60_000,
@@ -316,7 +327,7 @@ async fn vectors_of(store: &Store, model: &str) -> Vec<i64> {
 #[tokio::test]
 async fn a_write_wakes_the_embedder_and_it_keeps_the_rows_vector() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let mut stored = served.store.vectors.embedded();
@@ -338,7 +349,7 @@ async fn a_write_wakes_the_embedder_and_it_keeps_the_rows_vector() {
 #[tokio::test]
 async fn the_backfill_embeds_every_live_row_lacking_a_vector() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   for text in ["The dog sleeps.", "The garden grows tomatoes.", "The car is red."] {
@@ -359,7 +370,7 @@ async fn the_backfill_embeds_every_live_row_lacking_a_vector() {
 #[tokio::test]
 async fn a_paraphrase_with_no_word_in_common_is_found_by_its_meaning() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let parked = client.memory_add(brain, &memory("The automobile is parked outside.")).await.unwrap();
@@ -368,7 +379,7 @@ async fn a_paraphrase_with_no_word_in_common_is_found_by_its_meaning() {
 
   let turn = recall(client, brain, "where is my car").await;
   let choice = turn.chosen.iter().find(|c| c.memory_id == parked.id).expect("found by meaning");
-  assert_eq!((choice.part, choice.score), (RecallPart::Searched, 0.0));
+  assert_eq!(choice.part, RecallPart::Searched);
   assert!(choice.vector_similarity.is_some_and(|cosine| cosine > 0.5), "{choice:?}");
   assert!(choice.activation.is_some_and(|activation| activation >= 0.0), "{choice:?}");
 
@@ -405,7 +416,7 @@ async fn a_paraphrase_with_no_word_in_common_is_found_by_its_meaning() {
 #[tokio::test]
 async fn meaning_reaches_no_unshared_row_of_a_shared_reading() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let reader = client
@@ -456,7 +467,7 @@ async fn meaning_reaches_no_unshared_row_of_a_shared_reading() {
 #[tokio::test]
 async fn a_row_high_in_both_lists_stands_above_one_high_in_one() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let both = client.memory_add(brain, &memory("The car keys hang by the door.")).await.unwrap();
@@ -483,7 +494,7 @@ async fn a_row_high_in_both_lists_stands_above_one_high_in_one() {
 #[tokio::test]
 async fn a_gateway_that_does_not_answer_leaves_the_words_alone_and_is_counted() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let parked = client.memory_add(brain, &memory("The automobile is parked outside.")).await.unwrap();
@@ -506,7 +517,7 @@ async fn a_gateway_that_does_not_answer_leaves_the_words_alone_and_is_counted() 
 #[tokio::test]
 async fn a_change_of_model_embeds_every_row_again_and_lets_the_old_vectors_go() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("model-a")).await;
+  let served = unfloored(gateway.config("model-a")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let one = client.memory_add(brain, &memory("The dog sleeps.")).await.unwrap();
@@ -552,7 +563,7 @@ async fn a_refused_batch_is_embedded_one_by_one_cut_shorter_and_a_text_refused_e
   let gateway = Gateway::new().await;
   // The stand-in takes texts of 200 characters at most: a text of 300 is taken once cut to 64 tokens.
   gateway.gate.limit.store(200, Ordering::SeqCst);
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let short = client.memory_add(brain, &memory("The dog sleeps.")).await.unwrap();
@@ -579,16 +590,22 @@ async fn a_refused_batch_is_embedded_one_by_one_cut_shorter_and_a_text_refused_e
 }
 
 #[tokio::test]
-async fn a_query_is_embedded_after_the_models_instruction() {
+async fn a_search_and_a_recall_embed_their_words_after_their_own_instructions() {
   let gateway = Gateway::new().await;
   let mut config = gateway.config("stand-in");
   config.query_instruction = "Given a question, retrieve memories that answer it".to_owned();
-  let served = Served::embedding(config).await;
+  config.recall_instruction = "Given a step, retrieve what it needs".to_owned();
+  let served = unfloored(config).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   client.memory_add(brain, &memory("The automobile is parked outside.")).await.unwrap();
   served.store.embed_backlog().await.unwrap();
   recall(client, brain, "where is my car").await;
+  let like = SimilarAsk {
+    text: "my car".to_owned(),
+    ..SimilarAsk::default()
+  };
+  client.similar(brain, &like).await.unwrap();
   let seen = gateway.gate.seen.lock().unwrap().clone();
   assert_eq!(
     seen.first().map(String::as_str),
@@ -596,15 +613,18 @@ async fn a_query_is_embedded_after_the_models_instruction() {
     "a row goes raw"
   );
   assert_eq!(
-    seen.last().map(String::as_str),
-    Some("Instruct: Given a question, retrieve memories that answer it\nQuery:where is my car")
+    seen[seen.len() - 2..],
+    [
+      "Instruct: Given a step, retrieve what it needs\nQuery:where is my car",
+      "Instruct: Given a question, retrieve memories that answer it\nQuery:my car"
+    ]
   );
 }
 
 #[tokio::test]
 async fn a_gateway_that_refuses_every_ask_records_no_row_as_refused() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   client.memory_add(brain, &memory("The dog sleeps.")).await.unwrap();
@@ -621,7 +641,7 @@ async fn a_gateway_that_refuses_every_ask_records_no_row_as_refused() {
 #[tokio::test]
 async fn two_rows_about_one_subject_close_in_meaning_are_a_duplicate_candidate_with_their_cosine() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let person = SubjectKey {
@@ -676,7 +696,7 @@ async fn while_the_gateway_does_not_know_the_model_a_search_asks_it_nothing_and_
   let mut config = gateway.config("stand-in");
   config.unknown_model_pause_ms = UNKNOWN_PAUSE;
   config.unknown_model_pause_most_ms = UNKNOWN_PAUSE_CEILING;
-  let served = Served::embedding(config).await;
+  let served = unfloored(config).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let car = client.memory_add(brain, &memory("The car is red.")).await.unwrap();
@@ -753,7 +773,7 @@ async fn a_model_the_gateway_does_not_know_waits_the_long_pause_and_no_write_sho
   let mut config = gateway.config("stand-in");
   config.unknown_model_pause_ms = UNKNOWN_PAUSE;
   config.unknown_model_pause_most_ms = UNKNOWN_PAUSE_CEILING;
-  let served = Served::embedding(config).await;
+  let served = unfloored(config).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let mut embedded = served.store.vectors.embedded();
@@ -802,7 +822,7 @@ async fn a_gateway_that_does_not_answer_is_waited_for_its_time_and_words_alone_a
   let gateway = Gateway::new().await;
   let mut config = gateway.config("stand-in");
   config.query_timeout_ms = 5_000;
-  let served = Served::embedding(config).await;
+  let served = unfloored(config).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let car = client.memory_add(brain, &memory("The car is red.")).await.unwrap();
@@ -825,7 +845,7 @@ async fn a_gateway_that_does_not_answer_is_waited_for_its_time_and_words_alone_a
 #[tokio::test]
 async fn recalls_their_callers_left_past_their_time_are_counted_as_cut_and_late() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   client.memory_add(brain, &memory("The car is red.")).await.unwrap();
@@ -876,7 +896,7 @@ async fn recalls_mostly_answered_by_words_alone_say_so() {
 #[tokio::test]
 async fn a_nodes_phrasings_are_embedded_and_a_learning_finds_it_near_in_meaning() {
   let gateway = Gateway::new().await;
-  let served = Served::embedding(gateway.config("stand-in")).await;
+  let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
   let brain = brain_of(client).await;
   let node = client

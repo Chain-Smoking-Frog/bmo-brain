@@ -65,9 +65,12 @@ pub struct EmbeddingConfig {
   /// How long an ask waits for its query's vector before it goes by words alone, in milliseconds.
   #[serde(default = "default_query_timeout_ms")]
   pub query_timeout_ms: u64,
-  /// The instruction a query is embedded after; none where it is empty.
+  /// The instruction a search's query is embedded after; none where it is empty.
   #[serde(default = "default_query_instruction")]
   pub query_instruction: String,
+  /// The instruction a recall's words are embedded after; none where it is empty.
+  #[serde(default = "default_recall_instruction")]
+  pub recall_instruction: String,
   /// How long the embedder waits before it asks the gateway again after an answer that gave no vectors, in
   /// milliseconds.
   #[serde(default = "default_retry_pause_ms")]
@@ -91,6 +94,12 @@ fn default_query_timeout_ms() -> u64 {
 
 fn default_query_instruction() -> String {
   "Given a question, retrieve memories that answer it".to_owned()
+}
+
+fn default_recall_instruction() -> String {
+  "Given what an assistant is asked or about to do, retrieve the rules, lessons, facts and current state it \
+   needs to do it right"
+    .to_owned()
 }
 
 fn default_model() -> String {
@@ -520,6 +529,13 @@ pub fn query_text(words: &str, instruction: &str, budget: f64) -> String {
   format!("{head}{}", cut(words, left))
 }
 
+/// What a query's words are embedded for, which decides the instruction they go after.
+#[derive(Clone, Copy)]
+pub(crate) enum Asking {
+  Search,
+  Recall,
+}
+
 /// A query embedded for one ask: its unit vector, where the model answered.
 pub(crate) struct Query {
   pub unit: Vec<f32>,
@@ -711,7 +727,7 @@ impl Store {
   /// A query's words embedded for one ask, counted as an ask with vectors, by words alone, or skipped where the
   /// gateway gave no vectors; none where it was not embedded. Where the state that the gateway does not know
   /// the model stands, the gateway is asked nothing at all and the ask is one by words alone.
-  pub(crate) async fn query_vector(&self, words: &str) -> Option<Query> {
+  pub(crate) async fn query_vector(&self, words: &str, asking: Asking) -> Option<Query> {
     if words.trim().is_empty() {
       return None;
     }
@@ -725,7 +741,11 @@ impl Store {
     let Some(config) = &vectors.config else {
       return None;
     };
-    let text = query_text(words, &config.query_instruction, config.max_tokens as f64);
+    let instruction = match asking {
+      Asking::Search => &config.query_instruction,
+      Asking::Recall => &config.recall_instruction,
+    };
+    let text = query_text(words, instruction, config.max_tokens as f64);
     let patience = Duration::from_millis(config.query_timeout_ms);
     match vectors.embed_within(&[text], patience).await {
       Ok(mut answered) => {

@@ -2227,12 +2227,6 @@ export interface components {
              */
             hit_times_kept: number;
             /**
-             * Format: double
-             * @description The cosine at least which a row counts as near the words in meaning where its stems alone are common ones.
-             * @default 0.5
-             */
-            meaning_floor: number;
-            /**
              * Format: int64
              * @description The most misses of its searches by words a brain keeps, the newest.
              * @default 5000
@@ -2288,11 +2282,29 @@ export interface components {
              */
             previous_value_days: number;
             /**
+             * Format: double
+             * @description Of such an ask: the score a row of the searched part has at least.
+             * @default -2
+             */
+            recall_floor: number;
+            /**
              * Format: int64
              * @description The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
              * @default 1000
              */
             recall_ms: number;
+            /**
+             * Format: int64
+             * @description Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.
+             * @default 100
+             */
+            recall_nearest: number;
+            /**
+             * Format: int64
+             * @description Of such an ask: the most rows of the searched part.
+             * @default 10
+             */
+            recall_rows: number;
             /**
              * Format: int64
              * @description The most rows past the threshold, the first of their order, the reranker is given.
@@ -2330,6 +2342,52 @@ export interface components {
              */
             same_session_ms: number;
             /**
+             * Format: int64
+             * @description The places among `score_candidates` kept for the most active rows the nearest ones leave.
+             * @default 20
+             */
+            score_active: number;
+            /**
+             * Format: int64
+             * @description Of such an ask: the most rows scored, and given the reranker.
+             * @default 100
+             */
+            score_candidates: number;
+            /**
+             * @description The score's weights where the reranker scored the rows.
+             * @default {
+             *       "age": -0.483,
+             *       "constant": -2.593,
+             *       "cosine": 2.802,
+             *       "importance": 2.113,
+             *       "needed": 1.259,
+             *       "other_repository": -0.617,
+             *       "other_room": -1.07,
+             *       "passed": -0.631,
+             *       "repository": 0.422,
+             *       "rerank": 0.359,
+             *       "speaker": 0.509
+             *     }
+             */
+            score_reranked: components["schemas"]["ScoreWeights"];
+            /**
+             * @description The score's weights where it did not.
+             * @default {
+             *       "age": -0.486,
+             *       "constant": -7.633,
+             *       "cosine": 9.409,
+             *       "importance": 1.614,
+             *       "needed": 1.346,
+             *       "other_repository": -0.436,
+             *       "other_room": -0.979,
+             *       "passed": -0.613,
+             *       "repository": 1.03,
+             *       "rerank": 0,
+             *       "speaker": 0.51
+             *     }
+             */
+            score_unranked: components["schemas"]["ScoreWeights"];
+            /**
              * Format: double
              * @description The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
              * @default 0.3333333333333333
@@ -2347,6 +2405,64 @@ export interface components {
              * @default 40
              */
             vector_candidates: number;
+        };
+        /**
+         * @description The weight of each signal in the score of a row found by an ask that has a vector (docs/design.md,
+         *     「Recall」).
+         */
+        ScoreWeights: {
+            /**
+             * Format: double
+             * @description Of the natural log of one more than the days since the row was written.
+             */
+            age: number;
+            /** Format: double */
+            constant: number;
+            /**
+             * Format: double
+             * @description Of the row's cosine with the words.
+             */
+            cosine: number;
+            /**
+             * Format: double
+             * @description Of the importance over ten.
+             */
+            importance: number;
+            /**
+             * Format: double
+             * @description Of a past need of the row by a like ask.
+             */
+            needed: number;
+            /**
+             * Format: double
+             * @description Of a row bound to other repositories.
+             */
+            other_repository: number;
+            /**
+             * Format: double
+             * @description Of a row bound to other rooms than the turn's.
+             */
+            other_room: number;
+            /**
+             * Format: double
+             * @description Of a past ask like this one having no need of it.
+             */
+            passed: number;
+            /**
+             * Format: double
+             * @description Of a row of a repository the turn names.
+             */
+            repository: number;
+            /**
+             * Format: double
+             * @description Of the reranker's score.
+             */
+            rerank: number;
+            /**
+             * Format: double
+             * @description Of a row about a speaker.
+             */
+            speaker: number;
         };
         /** @description A brain's count of its asks by words and of those that found nothing. */
         SearchCount: {
