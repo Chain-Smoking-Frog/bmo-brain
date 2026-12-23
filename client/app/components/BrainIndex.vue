@@ -22,7 +22,7 @@
     />
     <div class="border-b border-default px-3 py-2 text-sm text-muted">
       <p>{{ t(`brain.index.${tab}_about`) }} {{ t("brain.index.again_clears") }}</p>
-      <p v-if="!usable" class="mt-1 text-warning">{{ t("brain.unhonoured.timeline") }}</p>
+      <p v-if="!usable" class="mt-1 text-warning">{{ t(place.view === "nodes" ? "brain.unhonoured.nodes" : "brain.unhonoured.timeline") }}</p>
     </div>
     <div class="border-b border-default p-2">
       <UInput v-model="words" icon="i-material-symbols-search" :placeholder="t('brain.label.index_search')" size="sm" class="w-full" />
