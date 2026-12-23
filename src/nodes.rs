@@ -302,8 +302,9 @@ struct Judged {
 
 #[derive(Deserialize)]
 struct Wishing {
+  /// Each an id, which now and then comes back as a string.
   #[serde(default)]
-  standing: Vec<i64>,
+  standing: Vec<Value>,
 }
 
 #[derive(Deserialize)]
@@ -724,7 +725,7 @@ impl Proposer<'_> {
     let topic = situations.iter().find(|node| node.text == TOPIC_WORDS).map(|node| node.name.as_str());
     let answered: Vec<Judged> =
       answer.rows.into_iter().filter_map(|value| serde_json::from_value(value).ok()).collect();
-    let wishing = self.wishing(batch, &answered).await?;
+    let wishing = self.wishing(batch, &answered).await;
     let mut kept = HashSet::new();
     for mut judged in answered {
       if wishing.contains(&judged.id) {
@@ -750,27 +751,39 @@ impl Proposer<'_> {
 
   /// Of the situation rows judged a state or a fact, those holding a standing wish, which count as rules: asked
   /// apart, the one ask over all of a row's nodes passing such a wish over among other things.
-  async fn wishing(&mut self, batch: &[&Movable], answered: &[Judged]) -> Result<HashSet<i64>, String> {
-    let words: String = batch
+  async fn wishing(&mut self, batch: &[&Movable], answered: &[Judged]) -> HashSet<i64> {
+    let asked: Vec<&Movable> = batch
       .iter()
+      .copied()
       .filter(|row| row.kind == SITUATION && !row.held)
       .filter(|row| {
         answered
           .iter()
           .any(|one| one.id == row.id && matches!(one.kind.as_deref(), Some("state" | "fact")))
       })
+      .collect();
+    if asked.is_empty() {
+      return HashSet::new();
+    }
+    let words: String = asked
+      .iter()
       .map(|row| {
-        format!(
-          "{}\n",
-          json!({ "id": row.id, "note": row.text.chars().take(WISH_SHOWN).collect::<String>() })
-        )
+        let note: String = row.text.chars().take(WISH_SHOWN).collect();
+        format!("{}\n", json!({ "id": row.id, "note": note }))
       })
       .collect();
-    if words.is_empty() {
-      return Ok(HashSet::new());
+    match self.model.ask::<Wishing>(WISH, &words).await {
+      Ok(came) => came
+        .standing
+        .iter()
+        .filter_map(|one| one.as_i64().or_else(|| one.as_str()?.trim().parse().ok()))
+        .collect(),
+      // Unanswered, each counts as holding one: a row that keeps its type loses no turn.
+      Err(why) => {
+        self.came.failures.push(format!("standing wishes: {why}"));
+        asked.iter().map(|row| row.id).collect()
+      }
     }
-    let came: Wishing = self.model.ask(WISH, &words).await?;
-    Ok(came.standing.into_iter().collect())
   }
 
   /// The close pairs asked about, and those judged the same gathered around one row each.

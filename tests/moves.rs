@@ -45,11 +45,12 @@ async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle
       } else if system.contains("candidate situation frames") {
         json!({ "frames": [{ "text": "Someone asks me to paint.", "phrasings": ["please paint"] }] })
       } else if system.contains("how things stand. Some notes") {
-        let wishing: Vec<i64> = words
+        let wishing: Vec<String> = words
           .lines()
           .filter_map(|line| serde_json::from_str::<Value>(line).ok())
           .filter(|row| row["note"].as_str().is_some_and(|note| note.contains("always")))
-          .filter_map(|row| row["id"].as_i64())
+          // The model now and then writes an id as a string.
+          .filter_map(|row| Some(row["id"].as_i64()?.to_string()))
           .collect();
         json!({ "standing": wishing })
       } else if system.contains("same thing") {
