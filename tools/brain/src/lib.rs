@@ -655,7 +655,10 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         ..Default::default()
       };
       // Nodes, their ids and a walk's cursor are this brain's alone.
-      let own_alone = query.node == Some(true) || query.node_id.is_some() || query.after.is_some();
+      let own_alone = query.node == Some(true)
+        || query.node_id.is_some()
+        || query.ends == Some(true)
+        || query.after.is_some();
       let base = if reads_base(session) && !own_alone {
         base_listed(&client, brain, named.as_ref(), &query).await
       } else {

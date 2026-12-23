@@ -52,7 +52,7 @@ its situation alone.
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
   `fixed`, and on your own rows `nodes`), `more`, `base` and `shared`. It also takes `node`, `nodeId`, `ends` (true for the memories some situation ends), `order`
   (`id`, `validFrom`, `importance`, `useCount`, `lastConfirmedAt`; `-` first for descending) and `after` (the
-  last `id` of the page before); with any of `node`, `nodeId` or `after` it answers your own brain alone, and with `node` or `nodeId` and no
+  last `id` of the page before); with any of `node`, `nodeId`, `ends` or `after` it answers your own brain alone, and with `node` or `nodeId` and no
   `status` only the live rows.
 - `bmo/brain_recall` takes `words`, `subjects`, `concepts`, `step`, `only` (`instructions` or `memories`) and
   `explain`, and recalls what a situation calls up in this turn's room for this session, the run or else the
