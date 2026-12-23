@@ -282,7 +282,7 @@ impl Default for Rules {
       previous_value_days: 30,
       condition_share: 0.5,
       node_similarity: 0.8,
-      node_match: 0.62,
+      node_match: 0.66,
       node_instruction: 0.52,
       node_hops: 2,
       meaning_floor: 0.5,

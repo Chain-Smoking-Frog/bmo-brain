@@ -3220,7 +3220,7 @@
             "type": "number"
           },
           "node_match": {
-            "default": 0.62,
+            "default": 0.66,
             "description": "The cosine at which a turn's piece and a node's phrasing match, so the rows tied to the node are reached.",
             "format": "double",
             "type": "number"
