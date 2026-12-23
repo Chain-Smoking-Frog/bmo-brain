@@ -2254,7 +2254,7 @@ export interface components {
             /**
              * Format: double
              * @description The cosine at which a turn's piece and a node's phrasing match, so the rows tied to the node are reached.
-             * @default 0.62
+             * @default 0.66
              */
             node_match: number;
             /**
