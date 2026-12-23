@@ -81,13 +81,6 @@ short ways to say it, in English and Korean\"]}], \"rows\": [{\"id\": 123, \"sit
 \"matters\": [\"m2\"], \"ends\": [], \"always\": false, \"people\": [], \"type\": null}]}. One entry in rows for \
 every memory given.";
 
-/// Asked apart from the ties, where it is the only thing weighed.
-const EVERY: &str = "An AI agent keeps rules. Most are needed only when their topic or kind of work comes up. A \
-few are needed on every turn of the chat they belong to, because a reply about anything at all would break them \
-if they were not shown: how to address people, the language or tone of an answer, how every message is sent. For \
-each rule, answer whether a reply to a completely unrelated message could break it. Be strict: a rule about a \
-topic, a tool, a kind of task or a kind of request is not one. Answer JSON: {\"every\": [ids]}.";
-
 const SAME: &str = "Each pair below holds two memories an AI agent keeps. Answer which pairs say the same thing: \
 each says everything the other says, with the same people, numbers, dates and outcome. A pair where one adds a \
 detail, is newer about a changed thing, or is about another case is not the same. When in doubt, not the same. \
@@ -296,12 +289,6 @@ struct Judged {
   people: Vec<String>,
   #[serde(default, rename = "type")]
   kind: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Every {
-  #[serde(default)]
-  every: Vec<i64>,
 }
 
 #[derive(Deserialize)]
@@ -679,25 +666,6 @@ impl Proposer<'_> {
     (words, people)
   }
 
-  /// The instructions of a batch that hold on every turn.
-  async fn every_turn(&mut self, brain: i64, batch: &[&Movable]) -> HashSet<i64> {
-    let words: String = batch
-      .iter()
-      .filter(|row| instruction(row))
-      .map(|row| format!("{}\n", json!({ "id": row.id, "rule": short(&row.text) })))
-      .collect();
-    if words.is_empty() {
-      return HashSet::new();
-    }
-    match self.model.ask::<Every>(EVERY, &words).await {
-      Ok(answer) => answer.every.into_iter().collect(),
-      Err(why) => {
-        self.came.failures.push(format!("brain {brain}: every turn: {why}"));
-        HashSet::new()
-      }
-    }
-  }
-
   /// One answer kept: the new matters its kept rows name, and each row whose ids all stand.
   async fn keep(
     &mut self,
@@ -739,7 +707,6 @@ impl Proposer<'_> {
     let known: HashSet<&str> = matters.nodes.iter().map(|(node, _)| node.name.as_str()).collect();
     let framed: HashSet<&str> = situations.iter().map(|node| node.name.as_str()).collect();
     let topic = situations.iter().find(|node| node.text == TOPIC_WORDS).map(|node| node.name.as_str());
-    let every = self.every_turn(brain, batch).await;
     let mut kept = HashSet::new();
     for value in answer.rows {
       let Ok(judged) = serde_json::from_value::<Judged>(value) else {
@@ -751,7 +718,6 @@ impl Proposer<'_> {
       let Some(mut line) = row_line(brain, row, judged, &renamed, &known, &framed, people) else {
         continue;
       };
-      line.always |= every.contains(&row.id) && !matches!(line.kind.as_deref(), Some("fact" | "state"));
       settle_waiting(row, &mut line, topic);
       if kept.insert(row.id) {
         if instruction(row) && line.situations.is_empty() && !line.always {
