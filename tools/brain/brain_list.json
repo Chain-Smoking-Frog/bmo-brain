@@ -89,6 +89,13 @@
       ],
       "description": "The memories tied to this node."
     },
+    "ends": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True for the memories some situation ends."
+    },
     "order": {
       "type": [
         "string",

@@ -5581,6 +5581,19 @@
             }
           },
           {
+            "description": "True for the rows tied to a node that ends them.",
+            "in": "query",
+            "name": "ends",
+            "required": false,
+            "schema": {
+              "description": "True for the rows tied to a node that ends them.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
             "description": "Types left out, comma-separated.",
             "in": "query",
             "name": "excludeTypes",
@@ -7102,6 +7115,19 @@
               "format": "int64",
               "type": [
                 "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "True for the rows tied to a node that ends them.",
+            "in": "query",
+            "name": "ends",
+            "required": false,
+            "schema": {
+              "description": "True for the rows tied to a node that ends them.",
+              "type": [
+                "boolean",
                 "null"
               ]
             }
@@ -9597,6 +9623,13 @@
           "brainId": {
             "format": "int64",
             "type": "integer"
+          },
+          "ends": {
+            "description": "True for the rows tied to a node that ends them.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "excludeTypes": {
             "description": "Types left out, comma-separated.",

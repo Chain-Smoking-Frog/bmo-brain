@@ -384,6 +384,9 @@ pub struct MemoriesQuery {
   /// The rows tied to this node.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub node_id: Option<i64>,
+  /// True for the rows tied to a node that ends them.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub ends: Option<bool>,
   /// One type, or several, comma-separated.
   #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
   pub kind: Option<String>,

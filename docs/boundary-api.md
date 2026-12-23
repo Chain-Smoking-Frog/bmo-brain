@@ -393,8 +393,8 @@ answer carries a strength, and a memory ends only by an event (`docs/design.md`,
 
 A node is a memory with `node` true, of type `situation` or `matter` (`docs/design.md`, 「Nodes」). Every memory
 answers `node` and `nodes`, the nodes it is tied to (each `id`, `type`, `text`, `relation`: `calls` or `ends`).
-`GET /memories` and `GET /tallies` leave nodes out; `node=true` lists the nodes alone, and `nodeId` the rows tied
-to one.
+`GET /memories` and `GET /tallies` leave nodes out; `node=true` lists the nodes alone, `nodeId` the rows tied
+to one, and `ends=true` the rows some node ends.
 
 | Route | Does | Answers |
 |---|---|---|

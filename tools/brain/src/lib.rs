@@ -637,6 +637,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       let query = MemoriesQuery {
         node: arguments.get("node").and_then(Value::as_bool),
         node_id: integer(arguments, "nodeId"),
+        ends: arguments.get("ends").and_then(Value::as_bool),
         order,
         after: integer(arguments, "after"),
         record: checking.then_some(false),

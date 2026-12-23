@@ -3424,6 +3424,8 @@ export interface operations {
                  *     retracted row.
                  */
                 asOf?: number | null;
+                /** @description True for the rows tied to a node that ends them. */
+                ends?: boolean | null;
                 /** @description Types left out, comma-separated. */
                 excludeTypes?: string | null;
                 /** @description True for the rows a holder left standing, false for the brain's own; both where none is given. */
@@ -4015,6 +4017,8 @@ export interface operations {
                  *     retracted row.
                  */
                 asOf?: number | null;
+                /** @description True for the rows tied to a node that ends them. */
+                ends?: boolean | null;
                 /** @description Types left out, comma-separated. */
                 excludeTypes?: string | null;
                 /** @description True for the rows a holder left standing, false for the brain's own; both where none is given. */

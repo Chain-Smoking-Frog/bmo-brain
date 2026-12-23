@@ -192,6 +192,14 @@ async fn a_version_a_merge_and_a_restoration_carry_the_ties_over() {
   let both = [(asked.id, Relation::Calls), (paint.id, Relation::Ends)];
   assert_eq!(ties(&merged), both);
 
+  let ending = MemoriesQuery {
+    ends: Some(true),
+    status: Some("active".to_owned()),
+    ..Default::default()
+  };
+  let listed = client.memories(brain, &ending).await.unwrap().items;
+  assert_eq!(listed.iter().map(|m| m.id).collect::<Vec<_>>(), [merged.id]);
+
   // A node with memories tied to it is not closed; its new version takes them.
   assert_eq!(
     refused(client.memory_move(brain, asked.id, &moved(MemoryStatus::Done)).await),

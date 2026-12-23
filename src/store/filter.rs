@@ -31,6 +31,8 @@ pub(crate) struct Filter {
   /// The nodes alone where true; no node otherwise.
   node: bool,
   node_id: Option<i64>,
+  /// The rows some node ends alone, where true.
+  ends: bool,
   as_of: Option<i64>,
   /// The room's key of a shared reading, empty where it is in none; none for a brain's own reading.
   pub(super) sharing: Option<String>,
@@ -87,6 +89,7 @@ impl Filter {
       situation: query.situation.clone(),
       node: query.node.unwrap_or(false),
       node_id: query.node_id,
+      ends: query.ends.unwrap_or(false),
       as_of: query.as_of,
       sharing: None,
     })
@@ -100,6 +103,9 @@ impl Filter {
         .push(" AND id IN (SELECT memory_id FROM memory_links WHERE node_id = ")
         .push_bind(node)
         .push(")");
+    }
+    if self.ends {
+      sql.push(" AND id IN (SELECT memory_id FROM memory_links WHERE relation = 'ends')");
     }
     if !self.kinds.is_empty() {
       sql.push(" AND type = ANY(").push_bind(self.kinds.clone()).push(")");
