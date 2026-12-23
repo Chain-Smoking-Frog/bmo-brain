@@ -208,21 +208,22 @@ pub(crate) async fn links_by_row(
   conn: &mut PgConnection,
   ids: &[i64],
 ) -> Held<BTreeMap<i64, Vec<NodeLink>>> {
-  let rows: Vec<(i64, i64, String, String, String)> = sqlx::query_as(
-    "SELECT l.memory_id, n.id, n.type, n.text, l.relation FROM memory_links l JOIN memories n ON n.id = l.node_id \
+  let rows: Vec<(i64, i64, String, String, String, bool)> = sqlx::query_as(
+    "SELECT l.memory_id, n.id, n.type, n.text, l.relation, l.declared IS NOT NULL FROM memory_links l JOIN memories n ON n.id = l.node_id \
      WHERE l.memory_id = ANY($1) AND n.status IN ('active', 'pending') ORDER BY l.memory_id, n.id, l.relation",
   )
   .bind(ids)
   .fetch_all(&mut *conn)
   .await?;
   let mut by_row: BTreeMap<i64, Vec<NodeLink>> = BTreeMap::new();
-  for (memory, id, kind, text, relation) in rows {
+  for (memory, id, kind, text, relation, declared) in rows {
     let relation = if relation == Relation::Ends.name() { Relation::Ends } else { Relation::Calls };
     by_row.entry(memory).or_default().push(NodeLink {
       id,
       kind,
       text,
       relation,
+      declared,
     });
   }
   Ok(by_row)

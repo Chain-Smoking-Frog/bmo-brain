@@ -856,6 +856,8 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
       ("Every turn.".to_owned(), bmo_brain_client::Relation::Calls)
     ]
   );
+  // Its ties are marked as the holder's, which a reader tells a move's from.
+  assert!(row.nodes.iter().all(|node| node.declared));
   assert_eq!(declare(tied).await.written, 0);
 
   // Reworded in the older shape, the new row takes the ties over.

@@ -2288,6 +2288,10 @@
       "NodeLink": {
         "description": "A node a memory is tied to, as the memory lists it.",
         "properties": {
+          "declared": {
+            "description": "Whether a holder declared the tie, the only kind that is a way to an instruction beside those the brain's own\nwriters made after.",
+            "type": "boolean"
+          },
           "id": {
             "format": "int64",
             "type": "integer"

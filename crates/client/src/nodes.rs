@@ -35,6 +35,10 @@ pub struct NodeLink {
   pub kind: String,
   pub text: String,
   pub relation: Relation,
+  /// Whether a holder declared the tie, the only kind that is a way to an instruction beside those the brain's own
+  /// writers made after.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub declared: bool,
 }
 
 /// A node as it is offered to a writer.

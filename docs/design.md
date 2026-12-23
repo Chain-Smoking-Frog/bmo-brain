@@ -427,7 +427,7 @@ The brain answers a block and a list of what it chose.
   rows stand, and the rest are searched and owed, by their words, condition and subjects; a node they are tied
   to only adds a way to them, and a tie a move gave is no way to an instruction. A held row its holder declared on nodes attaches instead by those: always where
   tied to `node:always`, else where a node of its is matched at the lower score or could not be measured, and
-  never outside the rooms it is tied to. `only` asks for the instructions alone or for everything else.
+  never outside the rooms it is tied to. A memory's ties say which of them a holder declared. `only` asks for the instructions alone or for everything else.
 - **A recall explains itself** where `explain` is asked, with `record` false alone: each row's matched nodes,
   named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
