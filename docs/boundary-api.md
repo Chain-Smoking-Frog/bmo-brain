@@ -650,10 +650,11 @@ candidates of the base from the source brain named (`docs/design.md`, 「Raising
 
 ## Moving memories onto nodes
 
-`bmo-brain --config <file> nodes propose --brain <id>|--every-brain [--limit <n>] --out <file>` writes a proposal
-with the `[classifier]` model, whose `key_file` holds a key the gateway answers that model to (a model filed to
-an account answers that account's call key alone). `nodes apply <file>` applies it and `nodes undo <run>` takes a
-run back (docs/design.md, 「Moving memories onto nodes」). Each prints counts.
+`bmo-brain --config <file> nodes propose --brain <id>|--every-brain [--limit <n>] [--self <person key>]… --out <file>`
+writes a proposal with the `[classifier]` model, whose `key_file` holds a key the gateway answers that model to (a
+model filed to an account answers that account's call key alone). `--self` names a person who is the agent itself; it
+may be repeated and goes with `--brain` only. `nodes apply <file>` applies the proposal and `nodes undo <run>` takes
+a run back (docs/design.md, 「Moving memories onto nodes」). Each prints counts.
 
 ## Its tool
 

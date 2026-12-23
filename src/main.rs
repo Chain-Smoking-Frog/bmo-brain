@@ -98,6 +98,14 @@ enum NodesWord {
     limit: Option<usize>,
     #[arg(long, value_name = "file")]
     out: PathBuf,
+    /// A person who is the agent itself, never offered as whom a memory is about; repeatable.
+    #[arg(
+      long = "self",
+      value_name = "person key",
+      requires = "brain",
+      conflicts_with = "every_brain"
+    )]
+    own: Vec<String>,
   },
   /// Ties and merges what a proposal file says, keeping what each memory was.
   Apply { file: PathBuf },
@@ -313,13 +321,14 @@ async fn nodes(config: &Config, word: NodesWord) -> Result<(), String> {
       every_brain: _,
       limit,
       out,
+      own,
     } => {
       let classifier = config.classifier.as_ref().ok_or("the configuration names no [classifier]")?;
       let brains = match brain {
         Some(brain) => vec![brain],
         None => store.movable_brains().await.map_err(|why| why.to_string())?,
       };
-      let run = bmo_brain::nodes::Run { brains, limit };
+      let run = bmo_brain::nodes::Run { brains, limit, own };
       let came = bmo_brain::nodes::propose(&store, classifier, &run, &out).await?;
       for failure in &came.failures {
         eprintln!("bmo-brain: {failure}");

@@ -117,6 +117,10 @@ The administrator's `nodes` command ties the memories that stand to nodes, never
   memories carry, then each untied memory's situations, matters, ending situations and people, the type of an
   older situation row, and which close pairs say the same. A line naming what was not offered is dropped, and a
   run cut off goes on from the file. A proposal holds memories' own words' fingerprints and new nodes' words.
+- **A person is offered only where the words name them:** a name's letters inside another word, a path or an
+  address name nobody, while a Korean honorific or particle may follow a name.
+- **The agent itself is never offered:** in an agent's brain the person named as the brain or its agent key, and
+  any person `--self` names.
 - **A situation row judged a rule keeps its type,** and with it its place on every turn of its room; one judged
   a state or a fact takes that type, unless, asked apart, it holds a standing wish.
 - **An instruction or a row with a condition is tied only with a situation,** a matter alone taking the frame "a

@@ -1,6 +1,9 @@
 {
   "client/tests/reading.test.ts": 5,
   "client/tests/words.test.ts": 4,
+  "src/naming.rs": 6,
+  "tests/moves.rs": 2,
+  "tests/naming.rs": 9,
   "tests/spread.rs": 2,
   "tests/vectors.rs": 5
 }

@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::base::ClassifierConfig;
 use crate::gateway;
+use crate::naming;
 use crate::store::Store;
 use crate::store::moves::{Movable, Proposal, ProposedNode, ProposedRow, ProposedSame};
 
@@ -429,9 +430,16 @@ impl Proposer<'_> {
     self.model.config.concurrency.max(1)
   }
 
-  async fn brain(&mut self, brain: i64, rows: &[Movable]) -> Result<(), String> {
+  async fn brain(&mut self, brain: i64, rows: &[Movable], own: &[String]) -> Result<(), String> {
+    // Read first, so a mistyped key stops the brain before anything is asked.
+    let people = self.store.person_names(brain, own).await.map_err(|why| why.to_string())?;
+    if people.self_unfound {
+      eprintln!(
+        "brain {brain}: no person was taken for the agent itself; name one with --self <person key>"
+      );
+    }
     self.frame(brain, rows).await?;
-    self.judge(brain, rows).await?;
+    self.judge(brain, rows, &people.names).await?;
     self.pair(brain, rows).await
   }
 
@@ -551,8 +559,12 @@ impl Proposer<'_> {
   }
 
   /// Every row not yet judged, asked twenty at a time; what an ask left unanswered is asked once more.
-  async fn judge(&mut self, brain: i64, rows: &[Movable]) -> Result<(), String> {
-    let names = self.store.person_names(brain).await.map_err(|why| why.to_string())?;
+  async fn judge(
+    &mut self,
+    brain: i64,
+    rows: &[Movable],
+    names: &[(String, String)],
+  ) -> Result<(), String> {
     let situations: Vec<ProposedNode> =
       self.journal.nodes(brain).filter(|node| node.kind == SITUATION).cloned().collect();
     let system = format!(
@@ -597,7 +609,7 @@ impl Proposer<'_> {
       let mut judged = 0;
       for window in batches.chunks(self.concurrency()) {
         let asks: Vec<(String, HashMap<String, String>)> =
-          window.iter().map(|batch| self.asked(batch, &names, &matters)).collect();
+          window.iter().map(|batch| self.asked(batch, names, &matters)).collect();
         let answers: Vec<_> = futures_util::stream::iter(asks.iter().map(|(words, _)| {
           let model = &self.model;
           let system = &system;
@@ -644,11 +656,11 @@ impl Proposer<'_> {
     let mut people: HashMap<String, String> = HashMap::new();
     let mut rows = String::new();
     for row in batch {
-      let said = format!("{} {}", row.text, row.condition.as_deref().unwrap_or_default()).to_lowercase();
+      let said = format!("{} {}", row.text, row.condition.as_deref().unwrap_or_default());
       let mut offered = BTreeSet::new();
       for (key, name) in names {
         let has = row.subjects.iter().any(|(kind, k)| kind == "person" && k == key);
-        if !has && name.chars().count() > 1 && said.contains(&name.to_lowercase()) {
+        if !has && name.chars().count() > 1 && naming::says(&said, name) {
           let at = people
             .iter()
             .find(|(_, k)| *k == key)
@@ -963,6 +975,8 @@ fn settle_waiting(row: &Movable, line: &mut ProposedRow, topic: Option<&str>) {
 pub struct Run {
   pub brains: Vec<i64>,
   pub limit: Option<usize>,
+  /// The person keys that are the agent itself, never offered as whom a memory is about.
+  pub own: Vec<String>,
 }
 
 /// The proposal of the brains named written into the file, going on from where it stopped.
@@ -998,7 +1012,7 @@ pub async fn propose(
     if rows.is_empty() {
       continue;
     }
-    if let Err(why) = proposer.brain(*brain, &rows).await {
+    if let Err(why) = proposer.brain(*brain, &rows, &run.own).await {
       proposer.came.failures.push(format!("brain {brain}: left unfinished: {why}"));
     }
   }

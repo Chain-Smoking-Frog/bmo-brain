@@ -26,7 +26,8 @@ dir = "tools"
 
 [check]
 quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data", "language"]
-# The lines of another language a test gives as its input: the words the console reads and the memories the vectors sort.
+# The lines of another language the code reads or a test gives as its input: the endings a Korean name takes, the
+# words the console reads, the memories the vectors sort and the names a move reads.
 korean_ledger = "korean-ledger.json"
 base_libraries = ["bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui"]
 

@@ -2,10 +2,10 @@
 //! from, a proposal applied with what each row was kept in `node_moves`, and a run undone from it.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
-use bmo_brain_client::{Brain, MemoryMerge, Relation, SubjectKey};
+use bmo_brain_client::{Brain, BrainKind, MemoryMerge, Relation, SubjectKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -14,7 +14,7 @@ use sqlx::{FromRow, PgConnection};
 use super::brains::{brain_of, event_scope};
 use super::nodes::{ALWAYS_KEY, Link, NODE_ACTOR, hold_nodes, link, standing_node, unlinked};
 use super::rows::{link_subjects, subject_ids_of};
-use super::subjects::subject_found_or_made;
+use super::subjects::{subject_found_or_made, subject_id};
 use super::vectors::{dot, unit};
 use super::versions::MemoryRow;
 use super::{Fault, Held, Store, now, publish, rows_of};
@@ -85,6 +85,15 @@ pub struct Proposal {
   pub nodes: Vec<ProposedNode>,
   pub rows: Vec<ProposedRow>,
   pub same: Vec<ProposedSame>,
+}
+
+/// The people a proposal may offer, the agent itself left out.
+#[derive(Clone, Debug)]
+pub struct PersonNames {
+  /// Each person subject's key with a name it goes by.
+  pub names: Vec<(String, String)>,
+  /// An agent's brain in which nobody was taken for the agent.
+  pub self_unfound: bool,
 }
 
 /// A memory as a proposal reads it.
@@ -225,18 +234,44 @@ impl Store {
     )
   }
 
-  /// Each person subject's key with the names it goes by.
-  pub async fn person_names(&self, brain_id: i64) -> Held<Vec<(String, String)>> {
-    Ok(
-      sqlx::query_as(
-        "SELECT s.key, m.text FROM subjects s JOIN memory_subjects ms ON ms.subject_id = s.id \
-         JOIN memories m ON m.id = ms.memory_id WHERE s.brain_id = $1 AND s.type = 'person' \
-         AND m.type = 'name' AND m.status = 'active' ORDER BY s.key, m.id",
-      )
-      .bind(brain_id)
-      .fetch_all(&self.pool)
-      .await?,
+  /// The names the people of a brain go by. The agent itself is left out under all its names: the people the
+  /// `own` keys name, and in an agent's brain whoever is named as the brain or its agent key.
+  pub async fn person_names(&self, brain_id: i64, own: &[String]) -> Held<PersonNames> {
+    let mut conn = self.connection().await?;
+    let brain = brain_of(&mut conn, brain_id).await?;
+    let mut selves = HashSet::new();
+    for key in own {
+      let named = SubjectKey {
+        kind: "person".to_owned(),
+        key: key.clone(),
+      };
+      let id = subject_id(&mut conn, brain_id, &named)
+        .await?
+        .ok_or_else(|| Fault::NotFound(format!("There is no person {key} in brain {brain_id}.")))?;
+      selves.insert(id);
+    }
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+      "SELECT s.id, s.key, m.text FROM subjects s JOIN memory_subjects ms ON ms.subject_id = s.id \
+       JOIN memories m ON m.id = ms.memory_id WHERE s.brain_id = $1 AND s.type = 'person' \
+       AND m.type = 'name' AND m.status = 'active' ORDER BY s.key, m.id",
     )
+    .bind(brain_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let agent = brain.kind == BrainKind::Agent;
+    if agent {
+      let folded = |words: &str| words.trim().to_lowercase();
+      let called = [folded(&brain.name), folded(&brain.agent_key)];
+      selves.extend(rows.iter().filter(|(_, _, name)| called.contains(&folded(name))).map(|row| row.0));
+    }
+    Ok(PersonNames {
+      self_unfound: agent && selves.is_empty(),
+      names: rows
+        .into_iter()
+        .filter(|(id, _, _)| !selves.contains(id))
+        .map(|(_, key, name)| (key, name))
+        .collect(),
+    })
   }
 
   /// The live nodes of a brain as a proposal names them, the `always` node aside.

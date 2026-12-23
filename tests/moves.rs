@@ -8,14 +8,14 @@ use axum::routing::post;
 use bmo_brain::base::ClassifierConfig;
 use bmo_brain::nodes::{Run, propose, read_proposal};
 use bmo_brain::store::moves::ProposedSame;
-use bmo_brain_client::{BrainClient, MemoriesQuery, NewMemory, SubjectKey};
+use bmo_brain_client::{BrainClient, MemoriesQuery, NewBrain, NewMemory, SubjectKey};
 use serde_json::{Value, json};
 
 use crate::support;
 use support::{Served, brain_of, subject};
 
 /// What the stand-in says of the memories of one ask: the fence's rows are tied, a situation row judged a rule or,
-/// where it says "stands", a state; a row saying "nowhere" names a matter never offered, and one memory that was not asked about is answered too.
+/// where it says "stands", a state; every person offered to a row is taken; a row saying "nowhere" names a matter never offered, and one memory that was not asked about is answered too.
 fn tied(words: &str) -> Value {
   let rows: Vec<Value> = words
     .lines()
@@ -25,7 +25,8 @@ fn tied(words: &str) -> Value {
       let matter = if said.contains("nowhere") { "m99" } else { "n1" };
       let judged = if said.contains("stands") { "state" } else { "rule" };
       let kind = if row["give_type"] == json!(true) { json!(judged) } else { Value::Null };
-      json!({ "id": row["id"], "situations": ["s1"], "matters": [matter], "type": kind })
+      let people = row.get("offered_people").cloned().unwrap_or_else(|| json!([]));
+      json!({ "id": row["id"], "situations": ["s1"], "matters": [matter], "type": kind, "people": people })
     })
     .chain([json!({ "id": 987_654, "situations": ["s1"] })])
     .collect();
@@ -152,6 +153,7 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   let run = Run {
     brains: vec![brain],
     limit: None,
+    own: vec![],
   };
   let came = propose(&served.store, &config, &run, &out).await.unwrap();
   assert!(came.failures.is_empty(), "{:?}", came.failures);
@@ -217,6 +219,7 @@ async fn a_rule_or_situation_row_is_never_merged_though_judged_the_same() {
   let run = Run {
     brains: vec![brain],
     limit: None,
+    own: vec![],
   };
   let came = propose(&served.store, &config, &run, &out).await.unwrap();
   assert_eq!(came.merges, 0);
@@ -240,5 +243,63 @@ async fn a_rule_or_situation_row_is_never_merged_though_judged_the_same() {
       (stood.status, stood.kind, stood.recall_condition)
     );
   }
+  gateway.abort();
+}
+
+#[tokio::test]
+async fn a_proposal_ties_a_person_only_to_words_that_name_them_and_never_the_agent_itself() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let agent = NewBrain {
+    account_key: "account-a".to_owned(),
+    agent_key: "agent-a".to_owned(),
+    name: Some("agent-b".to_owned()),
+    kind: None,
+  };
+  let brain = client.brain_add(&agent).await.unwrap().id;
+  let names = [
+    ("person-qa", "QA"),
+    ("person-garam", "가람"),
+    ("person-own", "Agent-B"),
+    ("person-said", "Bori"),
+  ];
+  for (key, name) in names {
+    added(client, brain, "name", name, vec![subject("person", key)]).await;
+  }
+  let rows = [
+    ("Patch GHSA-qa58-7h65 before painting.", vec![]),
+    ("가람이형이 wants the gate painted.", vec!["person-garam"]),
+    ("Restart agent-b/app-web after painting.", vec![]),
+    ("Tell agent-b when the fence is done.", vec![]),
+    ("Bori checks the paint.", vec![]),
+  ];
+  let mut expected = Vec::new();
+  for (text, people) in rows {
+    expected.push((added(client, brain, "rule", text, vec![]).await, people));
+  }
+  expected.sort();
+
+  let folder = folder("people");
+  let (config, gateway) = classifier(&folder).await;
+  let out = folder.join("proposal.jsonl");
+  let mut run = Run {
+    brains: vec![brain],
+    limit: None,
+    own: vec!["person-nobody".to_owned()],
+  };
+  let came = propose(&served.store, &config, &run, &out).await.unwrap();
+  assert_eq!((came.failures.len(), came.rows), (1, 0), "{:?}", came.failures);
+
+  run.own = vec!["person-said".to_owned()];
+  let came = propose(&served.store, &config, &run, &out).await.unwrap();
+  assert!(came.failures.is_empty(), "{:?}", came.failures);
+  let (_, proposal) = read_proposal(&out).unwrap();
+  let mut tied: Vec<(i64, Vec<&str>)> = proposal
+    .rows
+    .iter()
+    .map(|row| (row.memory, row.people.iter().map(String::as_str).collect()))
+    .collect();
+  tied.sort();
+  assert_eq!(tied, expected);
   gateway.abort();
 }
