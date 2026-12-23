@@ -74,8 +74,9 @@ coming about ends it. Usually none.\n\
 - always: true only for an instruction that must be followed on every turn whatever it is about (how to speak, \
 what never to do). When the instruction is about a topic or a situation, false.\n\
 - people: ids of offered people the memory is about or whose asking it waits on. Only offered ids.\n\
-- type: only where the row asks for it: \"rule\" (something to do or not to do), \"state\" (how things stand now, \
-which will change) or \"fact\".\n\
+- type: only where the row asks for it: \"rule\" (something to do or not to do, and any row holding a standing \
+wish of a person or a room among other things: how someone is addressed, how or where to report, which room to \
+name), \"state\" (how things stand now, which will change, and no such wish) or \"fact\".\n\
 Answer JSON: {\"new_matters\": [{\"id\": \"n1\", \"text\": \"English noun phrase\", \"phrasings\": [\"2 to 4 \
 short ways to say it, in English and Korean\"]}], \"rows\": [{\"id\": 123, \"situations\": [\"s1\"], \
 \"matters\": [\"m2\"], \"ends\": [], \"always\": false, \"people\": [], \"type\": null}]}. One entry in rows for \

@@ -85,6 +85,8 @@ pub(super) struct Matched {
   people: BTreeSet<i64>,
   /// The other named subjects, an episode aside.
   others: BTreeSet<i64>,
+  /// The rows a holder declared tied to a node.
+  declared: BTreeSet<i64>,
   /// Each row a step or more away: the hops, the row it was crossed to from and the node crossed.
   reached: HashMap<i64, (u8, i64, i64)>,
 }
@@ -116,9 +118,12 @@ impl Matched {
     memory.nodes.iter().filter(|tie| tie.relation == Relation::Calls).map(|tie| tie.id)
   }
 
-  /// Whether a row is still reached as before nodes: tied to none, or carrying a condition no situation tie
-  /// stands for yet.
+  /// Whether a row is still reached as before nodes: an instruction no holder declared on nodes, a row tied to
+  /// none, or one carrying a condition no situation tie stands for yet. Its ties only add to that road.
   pub(super) fn unmigrated(&self, memory: &Memory) -> bool {
+    if instruction(memory) && !self.declared.contains(&memory.id) {
+      return true;
+    }
     let mut calls = memory.nodes.iter().filter(|tie| tie.relation == Relation::Calls).peekable();
     calls.peek().is_none() || memory.recall_condition.is_some() && !calls.any(|tie| tie.kind == SITUATION)
   }
@@ -357,6 +362,7 @@ pub(super) struct Turned<'a> {
   pub concepts: &'a [String],
   pub people: BTreeSet<i64>,
   pub others: BTreeSet<i64>,
+  pub declared: &'a BTreeSet<i64>,
 }
 
 impl Store {
@@ -476,6 +482,7 @@ impl Store {
       instruction_at: rules.node_instruction,
       people: turn.people,
       others: turn.others,
+      declared: turn.declared.clone(),
       reached: HashMap::new(),
       nodes,
     }

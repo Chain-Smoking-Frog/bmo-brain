@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use crate::support;
 use support::{Served, brain_of, subject};
 
-/// What the stand-in says of the memories of one ask: the fence's rows are tied, the first of them a rule; a row
-/// saying "nowhere" names a matter never offered, and one memory that was not asked about is answered too.
+/// What the stand-in says of the memories of one ask: the fence's rows are tied, a situation row judged a rule or,
+/// where it says "stands", a state; a row saying "nowhere" names a matter never offered, and one memory that was not asked about is answered too.
 fn tied(words: &str) -> Value {
   let rows: Vec<Value> = words
     .lines()
@@ -22,7 +22,8 @@ fn tied(words: &str) -> Value {
     .map(|row| {
       let said = row["memory"].as_str().unwrap_or_default();
       let matter = if said.contains("nowhere") { "m99" } else { "n1" };
-      let kind = if row["give_type"] == json!(true) { json!("rule") } else { Value::Null };
+      let judged = if said.contains("stands") { "state" } else { "rule" };
+      let kind = if row["give_type"] == json!(true) { json!(judged) } else { Value::Null };
       json!({ "id": row["id"], "situations": ["s1"], "matters": [matter], "type": kind })
     })
     .chain([json!({ "id": 987_654, "situations": ["s1"] })])
@@ -127,6 +128,7 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   let one = added(client, brain, "fact", "The fence paint is in the shed by the gate.", repo()).await;
   let same =
     added(client, brain, "fact", "The fence paint is in the shed by the gate today.", repo()).await;
+  let half = added(client, brain, "situation", "The gate stands half painted.", vec![]).await;
   let lost = added(client, brain, "fact", "This one is filed nowhere.", vec![]).await;
   let before = standing(client, brain).await;
 
@@ -139,22 +141,24 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   };
   let came = propose(&served.store, &config, &run, &out).await.unwrap();
   assert!(came.failures.is_empty(), "{:?}", came.failures);
-  assert_eq!((came.rows, came.unanswered, came.merges), (3, 1, 2));
+  assert_eq!((came.rows, came.unanswered, came.merges), (4, 1, 2));
   assert_eq!(standing(client, brain).await, before);
   let (name, proposal) = read_proposal(&out).unwrap();
   let mut rows: Vec<i64> = proposal.rows.iter().map(|row| row.memory).collect();
   rows.sort_unstable();
-  assert_eq!(rows, [rule, one, same]);
+  assert_eq!(rows, [rule, one, same, half]);
   // A run gone on with asks nothing of a row it holds a line for.
   let again = propose(&served.store, &config, &run, &out).await.unwrap();
   assert_eq!((again.rows, again.merges), (0, 0));
 
   let applied = served.store.apply_moves(&name, &proposal).await.unwrap();
   assert!(applied.failures.is_empty(), "{:?}", applied.failures);
-  assert_eq!((applied.tied, applied.merged), (3, 2));
+  assert_eq!((applied.tied, applied.merged), (4, 2));
   let moved = standing(client, brain).await;
   let ruled = moved.iter().find(|row| row.0 == rule).unwrap();
-  assert_eq!((ruled.1.as_str(), ruled.3.len(), ruled.4.len()), ("rule", 2, 1));
+  // A situation row judged a rule keeps its type, and with it its place on every turn of its room.
+  assert_eq!((ruled.1.as_str(), ruled.3.len(), ruled.4.len()), ("situation", 2, 1));
+  assert_eq!(moved.iter().find(|row| row.0 == half).unwrap().1, "state");
   assert!(moved.iter().all(|row| row.0 != one && row.0 != same));
   assert!(moved.iter().any(|row| row.0 == lost && row.3.is_empty()));
   let twice = served.store.apply_moves(&name, &proposal).await.unwrap();
@@ -162,7 +166,7 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   assert_eq!(standing(client, brain).await, moved);
 
   let undone = served.store.undo_moves(&name).await.unwrap();
-  assert_eq!((undone.unmerged, undone.untied, undone.left), (2, 3, 0));
+  assert_eq!((undone.unmerged, undone.untied, undone.left), (2, 4, 0));
   assert_eq!(standing(client, brain).await, before);
   let nodes = MemoriesQuery {
     node: Some(true),

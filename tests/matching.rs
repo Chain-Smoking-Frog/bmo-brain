@@ -196,7 +196,7 @@ async fn a_recall_closes_nothing_and_says_which_rows_it_may_have_ended() {
 }
 
 #[tokio::test]
-async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_where_meaning_is_not_asked() {
+async fn a_declared_instruction_attaches_by_its_node_and_every_other_one_as_before_nodes() {
   let gateway = Gateway::new().await;
   let (served, brain) = served(&gateway).await;
   let client = &served.client;
@@ -226,6 +226,24 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
     within: None,
   };
   client.declare(&declaration).await.unwrap();
+  // A held row declared by its condition and tied since, as a move ties it.
+  let conditioned = Declaration {
+    held_by: "holder-b".to_owned(),
+    memories: vec![DeclaredMemory {
+      key: "b.old".to_owned(),
+      kind: "rule".to_owned(),
+      text: "Instruction b.old.".to_owned(),
+      recall_condition: Some("the shed is opened".to_owned()),
+      ..Default::default()
+    }],
+    within: None,
+  };
+  client.declare(&conditioned).await.unwrap();
+  let pool = PgPool::connect(&served.address()).await.unwrap();
+  let old: i64 = sqlx::query_scalar("SELECT id FROM memories WHERE key = 'b.old'")
+    .fetch_one(&pool)
+    .await
+    .unwrap();
   let fact = client
     .memory_add(
       brain,
@@ -237,7 +255,7 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
     .await
     .unwrap()
     .id;
-  // A rule of this room tied to a node, attached by it alone.
+  // A rule of this room tied to a node since, which adds a road and takes none.
   let tied = rule("Instruction a.room.", std::slice::from_ref(&room));
   let tied = client.memory_add(brain, &tied).await.unwrap().id;
   let asked_node = client
@@ -261,6 +279,12 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
     standing: None,
   };
   client.node_link(brain, tied, &linking).await.unwrap();
+  sqlx::query("INSERT INTO memory_links (memory_id, node_id, relation) VALUES ($1, $2, 'calls')")
+    .bind(old)
+    .bind(asked_node)
+    .execute(&pool)
+    .await
+    .unwrap();
   let of = |recall: &Recall| {
     let mut texts: Vec<String> = recall
       .block
@@ -278,16 +302,17 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
   };
 
   let asked = recalled(&served, brain, &here("request")).await;
-  assert_eq!(of(&asked), ["a.asked.", "a.room.", "briefly."], "{}", asked.block);
+  assert_eq!(of(&asked), ["a.asked.", "a.room.", "b.old.", "briefly."], "{}", asked.block);
   assert!(!chosen(&asked).contains(&fact), "{:?}", asked.chosen);
   let done = recalled(&served, brain, &here("done")).await;
-  assert_eq!(of(&done), ["a.done.", "briefly."], "{}", done.block);
+  assert_eq!(of(&done), ["a.done.", "a.room.", "b.old.", "briefly."], "{}", done.block);
   let step = RecallAsk {
     step: Some(true),
     ..here("done")
   };
-  // The room's rule is owed at a step as before; the held row comes by its node.
-  assert_eq!(of(&recalled(&served, brain, &step).await), ["a.done.", "briefly."]);
+  // The room's rules are owed at a step as before; the declared row comes by its node, and the held row of before
+  // stood at the turn's opening.
+  assert_eq!(of(&recalled(&served, brain, &step).await), ["a.done.", "a.room.", "briefly."]);
 
   let memories = RecallAsk {
     only: Some(Only::Memories),
@@ -302,7 +327,7 @@ async fn an_instruction_tied_to_a_node_attaches_when_it_matches_and_every_one_wh
 
   gateway.gate.down.store(true, Ordering::SeqCst);
   let unasked = client.recall(brain, &here("anything")).await.unwrap();
-  assert_eq!(of(&unasked), ["a.asked.", "a.done.", "a.room.", "briefly."], "{}", unasked.block);
+  assert_eq!(of(&unasked), ["a.asked.", "a.done.", "a.room.", "b.old.", "briefly."], "{}", unasked.block);
 }
 
 /// Every table of the store, each as one digest of its rows.

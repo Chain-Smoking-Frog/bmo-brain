@@ -79,6 +79,8 @@ pub(crate) struct Reading {
   /// The nodes that call each row to mind, and the rows each node calls, lowest id first.
   ties: HashMap<i64, Vec<i64>>,
   tied: HashMap<i64, Vec<i64>>,
+  /// The rows a holder declared tied to a node that calls them.
+  declared: BTreeSet<i64>,
 }
 
 /// Which rows a search or a walk may stand on: the active ones of a searched type, none written after the
@@ -185,8 +187,8 @@ impl Reading {
         about.entry(subject).or_default().push(memory);
       }
     }
-    let called: Vec<(i64, i64)> = sqlx::query_as(
-      "SELECT l.memory_id, l.node_id FROM memory_links l JOIN memories m ON m.id = l.memory_id \
+    let called: Vec<(i64, i64, bool)> = sqlx::query_as(
+      "SELECT l.memory_id, l.node_id, l.declared IS NOT NULL FROM memory_links l JOIN memories m ON m.id = l.memory_id \
        JOIN memories n ON n.id = l.node_id WHERE m.brain_id = $1 AND m.status IN ('active', 'pending') \
        AND n.status = 'active' AND l.relation = 'calls' ORDER BY l.memory_id, l.node_id",
     )
@@ -194,7 +196,11 @@ impl Reading {
     .fetch_all(&mut *conn)
     .await?;
     let (mut ties, mut tied): (HashMap<i64, Vec<i64>>, HashMap<i64, Vec<i64>>) = Default::default();
-    for (memory, node) in called {
+    let mut declared = BTreeSet::new();
+    for (memory, node, by_holder) in called {
+      if by_holder {
+        declared.insert(memory);
+      }
       ties.entry(memory).or_default().push(node);
       tied.entry(node).or_default().push(memory);
     }
@@ -205,12 +211,18 @@ impl Reading {
       about,
       ties,
       tied,
+      declared,
     })
   }
 
   /// The nodes that call a row to mind.
   pub(crate) fn ties_of(&self, id: i64) -> &[i64] {
     self.ties.get(&id).map_or(&[], Vec::as_slice)
+  }
+
+  /// The rows a holder declared tied to a node.
+  pub(crate) fn declared(&self) -> &BTreeSet<i64> {
+    &self.declared
   }
 
   /// The rows a node calls to mind.

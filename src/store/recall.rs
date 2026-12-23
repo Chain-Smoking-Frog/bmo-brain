@@ -556,6 +556,7 @@ impl Store {
       concepts: &ask.concepts,
       people: situation.people.clone(),
       others: situation.others.clone(),
+      declared: reading.declared(),
     };
     let mut matched = self.matched(nodes, turned, &pieces);
 
@@ -695,7 +696,9 @@ impl Store {
         None => UNTIED,
       };
     }
+    // An instruction on its old road is held to nothing its search did not hold it to before nodes.
     !given.meant
+      || instruction(&weighed.memory) && given.matched.unmigrated(&weighed.memory)
       || given.owed.contains(&weighed.memory.id)
       || weighed.vector.is_some_and(|cosine| cosine >= self.rules.meaning_floor)
       || weighed.memory.subjects.iter().any(|subject| turn.situation.named.contains(&subject.id))

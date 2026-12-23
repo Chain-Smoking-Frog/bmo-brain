@@ -117,6 +117,8 @@ The administrator's `nodes` command ties the memories that stand to nodes, never
   memories carry, then each untied memory's situations, matters, ending situations and people, the type of an
   older situation row, and which close pairs say the same. A line naming what was not offered is dropped, and a
   run cut off goes on from the file. A proposal holds memories' own words' fingerprints and new nodes' words.
+- **A situation row judged a rule keeps its type,** and with it its place on every turn of its room; one judged
+  a state or a fact takes that type.
 - **An instruction or a row with a condition is tied only with a situation,** a matter alone taking the frame "a
   topic comes up"; with neither it stays as it stands.
 - **An apply keeps what each memory was** in `node_moves`, skips a memory whose words or condition changed, and
@@ -421,10 +423,11 @@ The brain answers a block and a list of what it chose.
   sharing a matter with a matched row is a step from it, up to `node_hops`. The reranker and the selection
   reorder within a group only. A row about a person, a room or a matter none of which matched is not brought by
   its situation alone. With no node matched, the order is that below.
-- **Instructions are chosen by their nodes:** what a holder left, `rule` rows and situation rows. One tied to no
-  node, carrying a condition no situation tie stands for, or tied to `node:always`, stands as before; the rest
-  attach where a node of theirs is matched at the lower score or could not be measured, within the budget, and
-  never outside the rooms they are tied to. `only` asks for the instructions alone or for everything else.
+- **Instructions keep their road from before nodes:** what a holder left, `rule` rows and situation rows. Held
+  rows stand, and the rest are searched and owed, by their words, condition and subjects; a node they are tied
+  to only adds a way to them. A held row its holder declared on nodes attaches instead by those: always where
+  tied to `node:always`, else where a node of its is matched at the lower score or could not be measured, and
+  never outside the rooms it is tied to. `only` asks for the instructions alone or for everything else.
 - **A recall explains itself** where `explain` is asked, with `record` false alone: each row's matched nodes,
   named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
