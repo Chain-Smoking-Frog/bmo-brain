@@ -45,6 +45,18 @@
       ],
       "description": "True for a step of a turn under way: only the memories this session was not handed yet."
     },
+    "moment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "message",
+        "step",
+        null
+      ],
+      "description": "Whether the words are a message someone sent or a step of work under way; a step where none is given."
+    },
     "only": {
       "type": [
         "string",

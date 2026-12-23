@@ -161,7 +161,7 @@ async fn a_step_recall_leaves_out_what_the_run_wrote_and_is_not_asked_where_the_
 
   assert_eq!(learned["structuredContent"]["probe"]["found"], json!(true), "{learned}");
 
-  let asked = json!({ "words": "running the suite", "step": true });
+  let asked = json!({ "words": "running the suite", "step": true, "moment": "message" });
   let own = called_under(&served, "brain_recall", asked.clone(), session("agent-a", "job-1", "on"));
 
   assert_eq!(own["structuredContent"], json!({ "block": "", "chosen": [] }), "{own}");
@@ -269,7 +269,7 @@ async fn the_session_key_keys_the_marks_where_the_record_names_no_run() {
     answer["structuredContent"].clone()
   };
   let step = |record: &Value, key: &str| {
-    let asked = json!({ "words": "running the suite", "step": true });
+    let asked = json!({ "words": "running the suite", "step": true, "moment": "message" });
     call("brain_recall", asked, record, key)["block"].as_str().unwrap().to_owned()
   };
   let learn = |text: &str, key: &str| {
