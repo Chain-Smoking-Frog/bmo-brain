@@ -437,7 +437,7 @@ The brain answers a block and a list of what it chose.
   named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
 - **Words with a vector are answered by score.** The rows scored are at most `score_candidates`: the nearest
-  to the words in meaning, then `score_active` places for the most active of the rest, an instruction on its old
+  to the words in meaning, then `score_active` places for the most active of the others that words, nodes or the walk brought, an instruction on its old
   road keeping the place it has among the most active. The reranker, where named, scores all of them. A row's
   score is a constant and the sum of each signal under its weight: its cosine with the words, the reranker's
   score, whether it is about a speaker, bound to another room, of a named repository or of another one, its

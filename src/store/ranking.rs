@@ -80,7 +80,8 @@ fn old_road_places(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
 }
 
 /// The places of the rows an ask with a vector scores, at most `most`: the old road's, then the nearest in
-/// meaning up to all but `active` places, then the most active of the rest.
+/// meaning up to all but `active` places, then the most active of those words, nodes or the walk brought, the
+/// nearest left over taking the places still free.
 fn scored_places(standing: &[Weighed], most: usize, active: usize) -> BTreeSet<usize> {
   let mut places = old_road_places(standing, most);
   let cosine = |at: &usize| standing[*at].vector.unwrap_or(f64::NEG_INFINITY);
@@ -93,7 +94,15 @@ fn scored_places(standing: &[Weighed], most: usize, active: usize) -> BTreeSet<u
     places.insert(at);
   }
   let mut rest: Vec<usize> = (0..standing.len()).filter(|at| !places.contains(at)).collect();
-  rest.sort_by(|a, b| more_active(&standing[*a], &standing[*b]));
+  let near_alone = |at: &usize| {
+    let weighed = &standing[*at];
+    weighed.vector.is_some() && !weighed.reached && weighed.hops == UNTIED
+  };
+  rest.sort_by(|a, b| {
+    near_alone(a)
+      .cmp(&near_alone(b))
+      .then_with(|| more_active(&standing[*a], &standing[*b]))
+  });
   for at in rest {
     if places.len() >= most {
       break;

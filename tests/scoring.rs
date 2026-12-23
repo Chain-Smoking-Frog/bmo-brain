@@ -112,6 +112,57 @@ async fn a_row_words_alone_bring_is_scored_with_its_own_cosine() {
 }
 
 #[tokio::test]
+async fn the_active_places_go_to_rows_words_bring_before_rows_merely_near() {
+  let gateway = Gateway::new().await;
+  let rules = Rules {
+    recall_nearest: 2,
+    score_candidates: 2,
+    score_active: 1,
+    actr_threshold: -1_000.0,
+    ..rules()
+  };
+  let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
+  let brain = brain_of(&served.client).await;
+  // The first two are near by meaning alone; the third shares a word and lies far.
+  let texts = ["Automobile.", "Vehicle.", "Zyzzyva tomato garden paint deploy."];
+  let ids = added(&served.client, brain, &texts).await;
+  // Long unused, the word's row is the least active of the three.
+  sqlx::query("UPDATE memories SET created_at = created_at - 400::bigint * 86400000 WHERE id = $1")
+    .bind(ids[2])
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
+
+  let recall = recalled(&served, brain, &turn("car zyzzyva")).await;
+
+  assert_eq!(recall.chosen.len(), 2, "{:?}", recall.chosen);
+  assert!(chosen(&recall).contains(&ids[2]), "{:?}", recall.chosen);
+}
+
+#[tokio::test]
+async fn a_rows_room_and_repository_count_for_the_turn_that_names_them_and_against_another() {
+  let gateway = Gateway::new().await;
+  let served = Served::embedding_by(gateway.config("stand-in"), rules()).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  for (kind, mine, other) in [("repository", "repo-a", "repo-b"), ("room", "room:a", "room:b")] {
+    let mut ids = Vec::new();
+    // The other's row is written first, so an even score would put it first.
+    for key in [other, mine] {
+      let row = memory("fact", &format!("The {kind} car."), &[subject(kind, key)]);
+      ids.push(client.memory_add(brain, &row).await.unwrap().id);
+    }
+    let ask = RecallAsk {
+      subjects: vec![subject(kind, mine)],
+      ..turn(&format!("{kind} car"))
+    };
+    let recall = recalled(&served, brain, &ask).await;
+    let place = |id: i64| chosen(&recall).iter().position(|found| *found == id);
+    assert!(place(ids[1]).unwrap() < place(ids[0]).unwrap(), "{kind}: {:?}", recall.chosen);
+  }
+}
+
+#[tokio::test]
 async fn a_row_near_in_meaning_stands_under_no_activation_threshold() {
   let gateway = Gateway::new().await;
   let rules = Rules {
