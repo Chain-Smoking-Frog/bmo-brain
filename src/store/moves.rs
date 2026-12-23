@@ -381,6 +381,7 @@ impl Store {
             node: id,
             relation,
             declared: None,
+            moved: true,
           });
         }
       }
@@ -470,6 +471,7 @@ impl Store {
         node: always,
         relation: Relation::Calls,
         declared: None,
+        moved: true,
       });
     }
 
@@ -499,10 +501,9 @@ impl Store {
         added.push(subject.id);
       }
     }
-    let retyped = row
-      .kind
-      .as_deref()
-      .filter(|kind| stands.kind == "situation" && stands.held_by.is_none() && ["state", "fact"].contains(kind));
+    let retyped = row.kind.as_deref().filter(|kind| {
+      stands.kind == "situation" && stands.held_by.is_none() && ["state", "fact"].contains(kind)
+    });
 
     if links.is_empty() && added.is_empty() && retyped.is_none() {
       came.left += 1;

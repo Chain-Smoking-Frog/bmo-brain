@@ -557,6 +557,7 @@ impl Store {
       people: situation.people.clone(),
       others: situation.others.clone(),
       declared: reading.declared(),
+      muted: reading.muted(),
     };
     let mut matched = self.matched(nodes, turned, &pieces);
 

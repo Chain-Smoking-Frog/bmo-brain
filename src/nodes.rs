@@ -43,6 +43,8 @@ const MATTERS_EACH: usize = 4;
 const MATTERS_OFFERED: usize = 60;
 /// The most characters of a memory an ask carries.
 const TEXT_SHOWN: usize = 700;
+/// The most characters of a note asked for a standing wish, which may stand late among other things.
+const WISH_SHOWN: usize = 1500;
 
 static ITEM: LazyLock<Regex> =
   LazyLock::new(|| Regex::new(r"(?i)\b(?:job|item)\s?#(\d{1,6})\b").expect("the pattern reads"));
@@ -81,6 +83,12 @@ Answer JSON: {\"new_matters\": [{\"id\": \"n1\", \"text\": \"English noun phrase
 short ways to say it, in English and Korean\"]}], \"rows\": [{\"id\": 123, \"situations\": [\"s1\"], \
 \"matters\": [\"m2\"], \"ends\": [], \"always\": false, \"people\": [], \"type\": null}]}. One entry in rows for \
 every memory given.";
+
+const WISH: &str = "Each row below is a note an AI agent keeps about how things stand. Some notes also hold a \
+standing wish of a person or a room that the agent must keep following in later turns: how someone is to be \
+addressed, how long or in what form to answer, how or where to report, what not to do there. A record of what \
+was done, open work, numbers or a one-time order is no standing wish. Answer JSON: {\"standing\": [ids of the \
+rows that hold a standing wish]}.";
 
 const SAME: &str = "Each pair below holds two memories an AI agent keeps. Answer which pairs say the same thing: \
 each says everything the other says, with the same people, numbers, dates and outcome. A pair where one adds a \
@@ -290,6 +298,12 @@ struct Judged {
   people: Vec<String>,
   #[serde(default, rename = "type")]
   kind: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Wishing {
+  #[serde(default)]
+  standing: Vec<i64>,
 }
 
 #[derive(Deserialize)]
@@ -708,11 +722,14 @@ impl Proposer<'_> {
     let known: HashSet<&str> = matters.nodes.iter().map(|(node, _)| node.name.as_str()).collect();
     let framed: HashSet<&str> = situations.iter().map(|node| node.name.as_str()).collect();
     let topic = situations.iter().find(|node| node.text == TOPIC_WORDS).map(|node| node.name.as_str());
+    let answered: Vec<Judged> =
+      answer.rows.into_iter().filter_map(|value| serde_json::from_value(value).ok()).collect();
+    let wishing = self.wishing(batch, &answered).await?;
     let mut kept = HashSet::new();
-    for value in answer.rows {
-      let Ok(judged) = serde_json::from_value::<Judged>(value) else {
-        continue;
-      };
+    for mut judged in answered {
+      if wishing.contains(&judged.id) {
+        judged.kind = Some("rule".to_owned());
+      }
       let Some(row) = batch.iter().find(|row| row.id == judged.id) else {
         continue;
       };
@@ -729,6 +746,31 @@ impl Proposer<'_> {
       }
     }
     self.journal.write(lines)
+  }
+
+  /// Of the situation rows judged a state or a fact, those holding a standing wish, which count as rules: asked
+  /// apart, the one ask over all of a row's nodes passing such a wish over among other things.
+  async fn wishing(&mut self, batch: &[&Movable], answered: &[Judged]) -> Result<HashSet<i64>, String> {
+    let words: String = batch
+      .iter()
+      .filter(|row| row.kind == SITUATION && !row.held)
+      .filter(|row| {
+        answered
+          .iter()
+          .any(|one| one.id == row.id && matches!(one.kind.as_deref(), Some("state" | "fact")))
+      })
+      .map(|row| {
+        format!(
+          "{}\n",
+          json!({ "id": row.id, "note": row.text.chars().take(WISH_SHOWN).collect::<String>() })
+        )
+      })
+      .collect();
+    if words.is_empty() {
+      return Ok(HashSet::new());
+    }
+    let came: Wishing = self.model.ask(WISH, &words).await?;
+    Ok(came.standing.into_iter().collect())
   }
 
   /// The close pairs asked about, and those judged the same gathered around one row each.

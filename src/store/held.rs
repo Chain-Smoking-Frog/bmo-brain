@@ -446,6 +446,7 @@ impl Store {
         node,
         relation: Relation::Calls,
         declared: Some((*words).to_owned()),
+        moved: false,
       });
     }
     Ok(links)

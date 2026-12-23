@@ -63,6 +63,7 @@ impl DerefMut for PhraseGuard<'_> {
 
 struct Row {
   kind: String,
+  held: bool,
   active: bool,
   importance: i16,
   created_at: i64,
@@ -81,6 +82,8 @@ pub(crate) struct Reading {
   tied: HashMap<i64, Vec<i64>>,
   /// The rows a holder declared tied to a node that calls them.
   declared: BTreeSet<i64>,
+  /// The ties a move gave an instruction, as (row, node): no road to it.
+  muted: BTreeSet<(i64, i64)>,
 }
 
 /// Which rows a search or a walk may stand on: the active ones of a searched type, none written after the
@@ -113,8 +116,8 @@ fn lowered(text: &str) -> String {
 impl Reading {
   /// The brain's active and pending rows, the fixed parts of the ones not met before read and kept.
   pub(crate) async fn of(conn: &mut PgConnection, kept: &Kept, brain_id: i64) -> Held<Self> {
-    let found: Vec<(i64, String, String, i16, i64)> = sqlx::query_as(
-      "SELECT id, type, status, importance, created_at FROM memories WHERE brain_id = $1 \
+    let found: Vec<(i64, String, String, i16, i64, bool)> = sqlx::query_as(
+      "SELECT id, type, status, importance, created_at, held_by IS NOT NULL FROM memories WHERE brain_id = $1 \
        AND NOT node AND status IN ('active', 'pending')",
     )
     .bind(brain_id)
@@ -168,9 +171,10 @@ impl Reading {
 
     let mut rows: BTreeMap<i64, Row> = found
       .into_iter()
-      .filter_map(|(id, kind, status, importance, created_at)| {
+      .filter_map(|(id, kind, status, importance, created_at, held)| {
         let row = Row {
           kind,
+          held,
           active: status == "active",
           importance,
           created_at,
@@ -187,8 +191,8 @@ impl Reading {
         about.entry(subject).or_default().push(memory);
       }
     }
-    let called: Vec<(i64, i64, bool)> = sqlx::query_as(
-      "SELECT l.memory_id, l.node_id, l.declared IS NOT NULL FROM memory_links l JOIN memories m ON m.id = l.memory_id \
+    let called: Vec<(i64, i64, bool, bool)> = sqlx::query_as(
+      "SELECT l.memory_id, l.node_id, l.declared IS NOT NULL, l.moved FROM memory_links l JOIN memories m ON m.id = l.memory_id \
        JOIN memories n ON n.id = l.node_id WHERE m.brain_id = $1 AND m.status IN ('active', 'pending') \
        AND n.status = 'active' AND l.relation = 'calls' ORDER BY l.memory_id, l.node_id",
     )
@@ -196,10 +200,17 @@ impl Reading {
     .fetch_all(&mut *conn)
     .await?;
     let (mut ties, mut tied): (HashMap<i64, Vec<i64>>, HashMap<i64, Vec<i64>>) = Default::default();
-    let mut declared = BTreeSet::new();
-    for (memory, node, by_holder) in called {
+    let (mut declared, mut muted) = (BTreeSet::new(), BTreeSet::new());
+    for (memory, node, by_holder, moved) in called {
       if by_holder {
         declared.insert(memory);
+      }
+      let instruction = rows
+        .get(&memory)
+        .is_some_and(|row| row.held || matches!(row.kind.as_str(), "rule" | "situation"));
+      if moved && instruction {
+        muted.insert((memory, node));
+        continue;
       }
       ties.entry(memory).or_default().push(node);
       tied.entry(node).or_default().push(memory);
@@ -212,6 +223,7 @@ impl Reading {
       ties,
       tied,
       declared,
+      muted,
     })
   }
 
@@ -223,6 +235,11 @@ impl Reading {
   /// The rows a holder declared tied to a node.
   pub(crate) fn declared(&self) -> &BTreeSet<i64> {
     &self.declared
+  }
+
+  /// The ties a move gave an instruction.
+  pub(crate) fn muted(&self) -> &BTreeSet<(i64, i64)> {
+    &self.muted
   }
 
   /// The rows a node calls to mind.

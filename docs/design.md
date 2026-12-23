@@ -118,7 +118,7 @@ The administrator's `nodes` command ties the memories that stand to nodes, never
   older situation row, and which close pairs say the same. A line naming what was not offered is dropped, and a
   run cut off goes on from the file. A proposal holds memories' own words' fingerprints and new nodes' words.
 - **A situation row judged a rule keeps its type,** and with it its place on every turn of its room; one judged
-  a state or a fact takes that type.
+  a state or a fact takes that type, unless, asked apart, it holds a standing wish.
 - **An instruction or a row with a condition is tied only with a situation,** a matter alone taking the frame "a
   topic comes up"; with neither it stays as it stands.
 - **An apply keeps what each memory was** in `node_moves`, skips a memory whose words or condition changed, and
@@ -425,7 +425,7 @@ The brain answers a block and a list of what it chose.
   its situation alone. With no node matched, the order is that below.
 - **Instructions keep their road from before nodes:** what a holder left, `rule` rows and situation rows. Held
   rows stand, and the rest are searched and owed, by their words, condition and subjects; a node they are tied
-  to only adds a way to them. A held row its holder declared on nodes attaches instead by those: always where
+  to only adds a way to them, and a tie a move gave is no way to an instruction. A held row its holder declared on nodes attaches instead by those: always where
   tied to `node:always`, else where a node of its is matched at the lower score or could not be measured, and
   never outside the rooms it is tied to. `only` asks for the instructions alone or for everything else.
 - **A recall explains itself** where `explain` is asked, with `record` false alone: each row's matched nodes,

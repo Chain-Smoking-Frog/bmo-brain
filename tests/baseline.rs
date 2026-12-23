@@ -55,7 +55,7 @@ fn with_additions(laid: &str) -> String {
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
        memories.node boolean NO false, memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
-       memory_links.relation text NO , memory_links.declared text YES , memory_subjects",
+       memory_links.relation text NO , memory_links.declared text YES , memory_links.moved boolean NO false, memory_subjects",
     )
     .replace(
       "search_counts.brain_id bigint",

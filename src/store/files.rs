@@ -52,7 +52,7 @@ CREATE TABLE memories (id INTEGER PRIMARY KEY, key TEXT, type TEXT NOT NULL, tex
   labels TEXT NOT NULL, recall_condition TEXT, release_condition TEXT, created_at INTEGER NOT NULL, \
   locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL, \
   node INTEGER NOT NULL);
-CREATE TABLE memory_links (memory_id INTEGER NOT NULL, node_id INTEGER NOT NULL, relation TEXT NOT NULL, PRIMARY KEY (memory_id, node_id, relation));
+CREATE TABLE memory_links (memory_id INTEGER NOT NULL, node_id INTEGER NOT NULL, relation TEXT NOT NULL, moved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (memory_id, node_id, relation));
 CREATE TABLE node_phrasings (node_id INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (node_id, text));
 CREATE TABLE memory_subjects (memory_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, PRIMARY KEY (memory_id, subject_id));
 ";
@@ -98,7 +98,7 @@ struct FileMemory {
   subject_ids: Vec<i64>,
   node: bool,
   /// The file's node ids it is tied to, each with its relation.
-  links: Vec<(i64, String)>,
+  links: Vec<(i64, String, bool)>,
   /// The ways it is said, where it is a node.
   phrasings: Vec<String>,
 }
@@ -110,7 +110,7 @@ struct Exported {
   layers: Vec<(i64, String, String, i64)>,
   memories: Vec<MemoryRow>,
   links: Vec<(i64, i64)>,
-  node_links: Vec<(i64, i64, String)>,
+  node_links: Vec<(i64, i64, String, bool)>,
   phrasings: Vec<(i64, String)>,
 }
 
@@ -196,11 +196,11 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
       )
       .map_err(failed)?;
   }
-  for (memory, node, relation) in node_links {
+  for (memory, node, relation, moved) in node_links {
     file
       .execute(
-        "INSERT INTO memory_links (memory_id, node_id, relation) VALUES (?1, ?2, ?3)",
-        params![memory, node, relation],
+        "INSERT INTO memory_links (memory_id, node_id, relation, moved) VALUES (?1, ?2, ?3, ?4)",
+        params![memory, node, relation, moved],
       )
       .map_err(failed)?;
   }
@@ -260,15 +260,15 @@ fn read_file(path: &Path) -> Held<FileRead> {
   };
   let fixed = if shape >= FIXED_SHAPE { "fixed" } else { "0" };
   let node = if shape >= NODE_SHAPE { "node" } else { "0" };
-  let mut ties: BTreeMap<i64, Vec<(i64, String)>> = BTreeMap::new();
+  let mut ties: BTreeMap<i64, Vec<(i64, String, bool)>> = BTreeMap::new();
   let mut phrasings: BTreeMap<i64, Vec<String>> = BTreeMap::new();
   if shape >= NODE_SHAPE {
     file
-      .prepare("SELECT memory_id, node_id, relation FROM memory_links ORDER BY 1, 2, 3")
+      .prepare("SELECT memory_id, node_id, relation, moved FROM memory_links ORDER BY 1, 2, 3")
       .and_then(|mut s| {
-        for tie in s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))? {
-          let (memory, node, relation) = tie?;
-          ties.entry(memory).or_default().push((node, relation));
+        for tie in s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))? {
+          let (memory, node, relation, moved) = tie?;
+          ties.entry(memory).or_default().push((node, relation, moved));
         }
         Ok(())
       })
@@ -492,11 +492,12 @@ async fn inject_memory(
   let ties: Vec<Link> = memory
     .links
     .iter()
-    .filter_map(|(node, relation)| {
+    .filter_map(|(node, relation, moved)| {
       Some(Link {
         node: *maps.nodes.get(node)?,
         relation: if relation == Relation::Ends.name() { Relation::Ends } else { Relation::Calls },
         declared: None,
+        moved: *moved,
       })
     })
     .collect();
@@ -683,8 +684,8 @@ impl Store {
       memory_ids.extend(tied.iter().map(|row| row.id));
       memories.extend(tied);
     }
-    let node_links: Vec<(i64, i64, String)> = sqlx::query_as(
-      "SELECT memory_id, node_id, relation FROM memory_links WHERE memory_id = ANY($1) AND node_id = ANY($1) \
+    let node_links: Vec<(i64, i64, String, bool)> = sqlx::query_as(
+      "SELECT memory_id, node_id, relation, moved FROM memory_links WHERE memory_id = ANY($1) AND node_id = ANY($1) \
        ORDER BY 1, 2, 3",
     )
     .bind(&memory_ids)

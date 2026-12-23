@@ -41,6 +41,8 @@ pub(crate) struct Link {
   pub relation: Relation,
   /// The node's words as a holder declared them.
   pub declared: Option<String>,
+  /// Whether a move gave it to a memory that stood before.
+  pub moved: bool,
 }
 
 /// The vectors of words embedded before a write, by the words.
@@ -230,13 +232,14 @@ pub(crate) async fn links_by_row(
 pub(crate) async fn link(conn: &mut PgConnection, memory_id: i64, links: &[Link]) -> Held<()> {
   for link in links {
     sqlx::query(
-      "INSERT INTO memory_links (memory_id, node_id, relation, declared) VALUES ($1, $2, $3, $4) \
+      "INSERT INTO memory_links (memory_id, node_id, relation, declared, moved) VALUES ($1, $2, $3, $4, $5) \
        ON CONFLICT DO NOTHING",
     )
     .bind(memory_id)
     .bind(link.node)
     .bind(link.relation.name())
     .bind(&link.declared)
+    .bind(link.moved)
     .execute(&mut *conn)
     .await?;
   }
@@ -251,8 +254,8 @@ pub(crate) async fn inherit(
   dropped: &[String],
 ) -> Held<()> {
   sqlx::query(
-    "INSERT INTO memory_links (memory_id, node_id, relation, declared) \
-     SELECT $2, l.node_id, l.relation, l.declared FROM memory_links l JOIN memories n ON n.id = l.node_id \
+    "INSERT INTO memory_links (memory_id, node_id, relation, declared, moved) \
+     SELECT $2, l.node_id, l.relation, l.declared, l.moved FROM memory_links l JOIN memories n ON n.id = l.node_id \
      WHERE l.memory_id = ANY($1) AND n.status IN ('active', 'pending') \
      AND NOT ((n.type || ':' || l.relation) = ANY($3)) ORDER BY l.memory_id DESC ON CONFLICT DO NOTHING",
   )
@@ -267,8 +270,8 @@ pub(crate) async fn inherit(
 /// The links and phrasings of nodes moved to the node that replaces them, their words kept as phrasings of it.
 pub(crate) async fn succeed(conn: &mut PgConnection, from: &[i64], to: i64) -> Held<()> {
   sqlx::query(
-    "INSERT INTO memory_links (memory_id, node_id, relation, declared) \
-     SELECT memory_id, $2, relation, declared FROM memory_links WHERE node_id = ANY($1) ON CONFLICT DO NOTHING",
+    "INSERT INTO memory_links (memory_id, node_id, relation, declared, moved) \
+     SELECT memory_id, $2, relation, declared, moved FROM memory_links WHERE node_id = ANY($1) ON CONFLICT DO NOTHING",
   )
   .bind(from)
   .bind(to)

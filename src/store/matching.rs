@@ -87,6 +87,8 @@ pub(super) struct Matched {
   others: BTreeSet<i64>,
   /// The rows a holder declared tied to a node.
   declared: BTreeSet<i64>,
+  /// The ties a move gave an instruction, no road to it.
+  muted: BTreeSet<(i64, i64)>,
   /// Each row a step or more away: the hops, the row it was crossed to from and the node crossed.
   reached: HashMap<i64, (u8, i64, i64)>,
 }
@@ -114,8 +116,14 @@ impl Matched {
     self.nodes.by_id.get(&node).is_some_and(|node| node.kind == MATTER)
   }
 
-  fn calls<'a>(&self, memory: &'a Memory) -> impl Iterator<Item = i64> + 'a {
-    memory.nodes.iter().filter(|tie| tie.relation == Relation::Calls).map(|tie| tie.id)
+  fn calls<'a>(&'a self, memory: &'a Memory) -> impl Iterator<Item = i64> + 'a {
+    let id = memory.id;
+    memory
+      .nodes
+      .iter()
+      .filter(|tie| tie.relation == Relation::Calls)
+      .map(|tie| tie.id)
+      .filter(move |node| !self.muted.contains(&(id, *node)))
   }
 
   /// Whether a row is still reached as before nodes: an instruction no holder declared on nodes, a row tied to
@@ -363,6 +371,7 @@ pub(super) struct Turned<'a> {
   pub people: BTreeSet<i64>,
   pub others: BTreeSet<i64>,
   pub declared: &'a BTreeSet<i64>,
+  pub muted: &'a BTreeSet<(i64, i64)>,
 }
 
 impl Store {
@@ -483,6 +492,7 @@ impl Store {
       people: turn.people,
       others: turn.others,
       declared: turn.declared.clone(),
+      muted: turn.muted.clone(),
       reached: HashMap::new(),
       nodes,
     }

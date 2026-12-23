@@ -3,11 +3,13 @@
 ALTER TABLE public.memories ADD COLUMN node boolean DEFAULT false NOT NULL;
 
 -- `declared` holds the node's words as a holder declared them, and is null for a link the brain's own writers made.
+-- `moved` marks a link a move gave a memory that stood before.
 CREATE TABLE public.memory_links (
     memory_id bigint NOT NULL REFERENCES public.memories(id) ON DELETE CASCADE,
     node_id bigint NOT NULL REFERENCES public.memories(id) ON DELETE CASCADE,
     relation text NOT NULL CHECK (relation IN ('calls', 'ends')),
     declared text,
+    moved boolean DEFAULT false NOT NULL,
     PRIMARY KEY (memory_id, node_id, relation)
 );
 CREATE INDEX memory_links_by_node ON public.memory_links USING btree (node_id);

@@ -44,6 +44,14 @@ async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle
         json!({ "frames": ["Someone asks me to paint."] })
       } else if system.contains("candidate situation frames") {
         json!({ "frames": [{ "text": "Someone asks me to paint.", "phrasings": ["please paint"] }] })
+      } else if system.contains("how things stand. Some notes") {
+        let wishing: Vec<i64> = words
+          .lines()
+          .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+          .filter(|row| row["note"].as_str().is_some_and(|note| note.contains("always")))
+          .filter_map(|row| row["id"].as_i64())
+          .collect();
+        json!({ "standing": wishing })
       } else if system.contains("same thing") {
         json!({ "same": [0] })
       } else {
@@ -129,6 +137,7 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   let same =
     added(client, brain, "fact", "The fence paint is in the shed by the gate today.", repo()).await;
   let half = added(client, brain, "situation", "The gate stands half painted.", vec![]).await;
+  let wish = added(client, brain, "situation", "The shed stands open, so always say so.", vec![]).await;
   let lost = added(client, brain, "fact", "This one is filed nowhere.", vec![]).await;
   let before = standing(client, brain).await;
 
@@ -141,24 +150,26 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   };
   let came = propose(&served.store, &config, &run, &out).await.unwrap();
   assert!(came.failures.is_empty(), "{:?}", came.failures);
-  assert_eq!((came.rows, came.unanswered, came.merges), (4, 1, 2));
+  assert_eq!((came.rows, came.unanswered, came.merges), (5, 1, 2));
   assert_eq!(standing(client, brain).await, before);
   let (name, proposal) = read_proposal(&out).unwrap();
   let mut rows: Vec<i64> = proposal.rows.iter().map(|row| row.memory).collect();
   rows.sort_unstable();
-  assert_eq!(rows, [rule, one, same, half]);
+  assert_eq!(rows, [rule, one, same, half, wish]);
   // A run gone on with asks nothing of a row it holds a line for.
   let again = propose(&served.store, &config, &run, &out).await.unwrap();
   assert_eq!((again.rows, again.merges), (0, 0));
 
   let applied = served.store.apply_moves(&name, &proposal).await.unwrap();
   assert!(applied.failures.is_empty(), "{:?}", applied.failures);
-  assert_eq!((applied.tied, applied.merged), (4, 2));
+  assert_eq!((applied.tied, applied.merged), (5, 2));
   let moved = standing(client, brain).await;
   let ruled = moved.iter().find(|row| row.0 == rule).unwrap();
   // A situation row judged a rule keeps its type, and with it its place on every turn of its room.
   assert_eq!((ruled.1.as_str(), ruled.3.len(), ruled.4.len()), ("situation", 2, 1));
   assert_eq!(moved.iter().find(|row| row.0 == half).unwrap().1, "state");
+  // One judged a state that holds a standing wish counts as a rule.
+  assert_eq!(moved.iter().find(|row| row.0 == wish).unwrap().1, "situation");
   assert!(moved.iter().all(|row| row.0 != one && row.0 != same));
   assert!(moved.iter().any(|row| row.0 == lost && row.3.is_empty()));
   let twice = served.store.apply_moves(&name, &proposal).await.unwrap();
@@ -166,7 +177,7 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   assert_eq!(standing(client, brain).await, moved);
 
   let undone = served.store.undo_moves(&name).await.unwrap();
-  assert_eq!((undone.unmerged, undone.untied, undone.left), (2, 4, 0));
+  assert_eq!((undone.unmerged, undone.untied, undone.left), (2, 5, 0));
   assert_eq!(standing(client, brain).await, before);
   let nodes = MemoriesQuery {
     node: Some(true),

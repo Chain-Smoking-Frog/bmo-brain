@@ -544,6 +544,7 @@ impl Store {
         node,
         relation,
         declared: None,
+        moved: false,
       });
     }
     Ok(links)

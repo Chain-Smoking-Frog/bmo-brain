@@ -279,12 +279,22 @@ async fn a_declared_instruction_attaches_by_its_node_and_every_other_one_as_befo
     standing: None,
   };
   client.node_link(brain, tied, &linking).await.unwrap();
+  // A rule a move tied, which its words alone reach as before.
+  let muted = client.memory_add(brain, &rule("Instruction m.moved.", &[])).await.unwrap().id;
   sqlx::query("INSERT INTO memory_links (memory_id, node_id, relation) VALUES ($1, $2, 'calls')")
     .bind(old)
     .bind(asked_node)
     .execute(&pool)
     .await
     .unwrap();
+  sqlx::query(
+    "INSERT INTO memory_links (memory_id, node_id, relation, moved) VALUES ($1, $2, 'calls', true)",
+  )
+  .bind(muted)
+  .bind(asked_node)
+  .execute(&pool)
+  .await
+  .unwrap();
   let of = |recall: &Recall| {
     let mut texts: Vec<String> = recall
       .block
@@ -327,7 +337,12 @@ async fn a_declared_instruction_attaches_by_its_node_and_every_other_one_as_befo
 
   gateway.gate.down.store(true, Ordering::SeqCst);
   let unasked = client.recall(brain, &here("anything")).await.unwrap();
-  assert_eq!(of(&unasked), ["a.asked.", "a.done.", "a.room.", "b.old.", "briefly."], "{}", unasked.block);
+  assert_eq!(
+    of(&unasked),
+    ["a.asked.", "a.done.", "a.room.", "b.old.", "briefly."],
+    "{}",
+    unasked.block
+  );
 }
 
 /// Every table of the store, each as one digest of its rows.
