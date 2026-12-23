@@ -65,6 +65,7 @@ fn ask(subjects: Vec<SubjectKey>) -> RecallAsk {
     step: None,
     only: None,
     explain: None,
+    moment: None,
   }
 }
 

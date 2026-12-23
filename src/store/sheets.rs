@@ -75,7 +75,7 @@ pub(crate) async fn sheet_rows(
 
 /// The names a subject's sheet renders ahead of its facts, every one of them: those linked to the room named
 /// first, then those about no room.
-async fn sheet_names(
+pub(super) async fn sheet_names(
   conn: &mut PgConnection,
   brain_id: i64,
   subject_id: i64,

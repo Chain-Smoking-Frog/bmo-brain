@@ -38,6 +38,7 @@ fn ask(words: &str, record: bool) -> RecallAsk {
     step: None,
     only: None,
     explain: None,
+    moment: None,
   }
 }
 

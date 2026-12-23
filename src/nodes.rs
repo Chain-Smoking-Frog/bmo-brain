@@ -10,7 +10,6 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use bmo_brain_client::HttpClient;
 use futures_util::StreamExt;
 use regex::Regex;
 use serde::de::DeserializeOwned;
@@ -18,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::base::ClassifierConfig;
-use crate::gateway;
+use crate::classifier::Model;
 use crate::naming;
 use crate::store::Store;
 use crate::store::moves::{Movable, Proposal, ProposedNode, ProposedRow, ProposedSame};
@@ -201,56 +200,6 @@ pub fn read_proposal(path: &Path) -> Result<(String, Proposal), String> {
   Ok((run, proposal))
 }
 
-struct Model<'a> {
-  http: HttpClient,
-  config: &'a ClassifierConfig,
-}
-
-/// An answer's JSON, out of a code fence where it stands in one.
-fn unfenced(content: &str) -> &str {
-  let content = content.trim();
-  match (content.find('{'), content.rfind('}')) {
-    (Some(start), Some(end)) if start < end => &content[start..=end],
-    _ => content,
-  }
-}
-
-impl Model<'_> {
-  async fn ask<T: DeserializeOwned>(&self, system: &str, words: &str) -> Result<T, String> {
-    let config = self.config;
-    let address = gateway::address(&config.address, "/v1/chat/completions");
-    let ask = json!({
-      "model": config.model,
-      "messages": [{ "role": "system", "content": system }, { "role": "user", "content": words }],
-      "max_tokens": config.max_tokens.max(ANSWER_TOKENS),
-      "temperature": 0,
-      "response_format": { "type": "json_object" },
-      "chat_template_kwargs": { "enable_thinking": false },
-    });
-    let answer =
-      gateway::post(&self.http, &address, config.unit_key.as_deref(), &config.key_file, None, &ask).await?;
-    let status = answer.status();
-    if !status.is_success() {
-      let said = answer.text().await.unwrap_or_default();
-      return Err(gateway::refusal(&address, status, gateway::sentence(&said).as_deref()));
-    }
-    let body: Value = answer
-      .json()
-      .await
-      .map_err(|why| format!("{address}: the answer does not read: {why}"))?;
-    if body["choices"][0]["finish_reason"] == "length" {
-      return Err("the answer was cut at its ceiling".to_owned());
-    }
-    let content = body["choices"][0]["message"]["content"]
-      .as_str()
-      .ok_or_else(|| format!("{address}: the answer holds no message"))?;
-    // Read as a value first, where a field a model wrote twice keeps its last instead of failing the answer.
-    serde_json::from_str::<Value>(unfenced(content))
-      .and_then(serde_json::from_value)
-      .map_err(|why| format!("the answer is not the JSON asked: {why}"))
-  }
-}
-
 #[derive(Deserialize)]
 struct Frames {
   frames: Vec<String>,
@@ -420,12 +369,17 @@ pub struct Came {
 
 struct Proposer<'a> {
   store: &'a Store,
-  model: Model<'a>,
+  model: Model,
   journal: Journal,
   came: Came,
 }
 
 impl Proposer<'_> {
+  /// The ceiling of one answer's tokens.
+  fn ceiling(&self) -> i64 {
+    self.model.config.max_tokens.max(ANSWER_TOKENS)
+  }
+
   fn concurrency(&self) -> usize {
     self.model.config.concurrency.max(1)
   }
@@ -470,6 +424,7 @@ impl Proposer<'_> {
     let conditioned: Vec<&Movable> =
       rows.iter().filter(|row| row.condition.is_some() && !read.contains(&row.id)).collect();
     let batches: Vec<&[&Movable]> = conditioned.chunks(BATCH).collect();
+    let ceiling = self.ceiling();
     for window in batches.chunks(self.concurrency()) {
       let listed = frames.iter().take(FRAMES_READ).map(String::as_str).collect::<Vec<_>>().join("\n");
       let asks = window.iter().map(|batch| {
@@ -479,7 +434,7 @@ impl Proposer<'_> {
           .collect();
         let words = format!("Listed frames:\n{listed}\n\nNotes:\n{notes}");
         let model = &self.model;
-        async move { model.ask::<Frames>(FRAMES, &words).await }
+        async move { model.ask::<Frames>(Some(FRAMES), &words, ceiling).await }
       });
       let answers: Vec<_> = futures_util::stream::iter(asks).buffered(window.len()).collect().await;
       for (batch, answer) in window.iter().zip(answers) {
@@ -517,7 +472,7 @@ impl Proposer<'_> {
           standing.iter().map(|node| node.text.as_str()).collect::<Vec<_>>().join("\n"),
           chunk.join("\n")
         );
-        let answer: Settled = self.model.ask(CONSOLIDATE, &words).await?;
+        let answer: Settled = self.model.ask(Some(CONSOLIDATE), &words, self.ceiling()).await?;
         next.extend(answer.frames);
       }
       if chunks == 1 {
@@ -607,13 +562,14 @@ impl Proposer<'_> {
       // A second asking is of smaller batches, so one row that breaks an answer takes few with it.
       let batches: Vec<&[&Movable]> = left.chunks(if pass == 0 { BATCH } else { BATCH / 4 }).collect();
       let mut judged = 0;
+      let ceiling = self.ceiling();
       for window in batches.chunks(self.concurrency()) {
         let asks: Vec<(String, HashMap<String, String>)> =
           window.iter().map(|batch| self.asked(batch, names, &matters)).collect();
         let answers: Vec<_> = futures_util::stream::iter(asks.iter().map(|(words, _)| {
           let model = &self.model;
           let system = &system;
-          async move { model.ask::<Answered>(system, words).await }
+          async move { model.ask::<Answered>(Some(system), words, ceiling).await }
         }))
         .buffered(window.len())
         .collect()
@@ -787,7 +743,7 @@ impl Proposer<'_> {
         format!("{}\n", json!({ "id": row.id, "note": note }))
       })
       .collect();
-    match self.model.ask::<Wishing>(WISH, &words).await {
+    match self.model.ask::<Wishing>(Some(WISH), &words, self.ceiling()).await {
       Ok(came) => came
         .standing
         .iter()
@@ -835,6 +791,7 @@ impl Proposer<'_> {
       })
       .collect();
     let batches: Vec<_> = pairs.chunks(BATCH).collect();
+    let ceiling = self.ceiling();
     for window in batches.chunks(self.concurrency()) {
       let asks = window.iter().map(|batch| {
         let words: String = batch
@@ -843,7 +800,7 @@ impl Proposer<'_> {
           .map(|(at, (a, b))| format!("{at}\nA: {}\nB: {}\n", short(&a.text), short(&b.text)))
           .collect();
         let model = &self.model;
-        async move { model.ask::<Alike>(SAME, &words).await }
+        async move { model.ask::<Alike>(Some(SAME), &words, ceiling).await }
       });
       let answers: Vec<_> = futures_util::stream::iter(asks).buffered(window.len()).collect().await;
       for (batch, answer) in window.iter().zip(answers) {
@@ -986,17 +943,9 @@ pub async fn propose(
   run: &Run,
   out: &Path,
 ) -> Result<Came, String> {
-  let http = HttpClient::builder()
-    .no_proxy()
-    .timeout(PATIENCE)
-    .build()
-    .map_err(|why| format!("no HTTP client: {why}"))?;
   let mut proposer = Proposer {
     store,
-    model: Model {
-      http,
-      config: classifier,
-    },
+    model: Model::new(classifier.clone(), PATIENCE)?,
     journal: Journal::open(out)?,
     came: Came::default(),
   };

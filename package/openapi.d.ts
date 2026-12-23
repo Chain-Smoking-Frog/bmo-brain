@@ -1715,6 +1715,11 @@ export interface components {
             /** Format: int64 */
             to: number;
         };
+        /**
+         * @description What a recall's words are.
+         * @enum {string}
+         */
+        Moment: "message" | "step";
         /** @description A brain to make. */
         NewBrain: {
             accountKey: string;
@@ -1936,6 +1941,11 @@ export interface components {
             concepts: string[];
             /** @description Whether the answer says how each row came and which the budget left out; with `record` false alone. */
             explain?: boolean | null;
+            /**
+             * @description Whether the words are a message someone sent or a step of work under way, which the reading that follows
+             *     the answer is told; a step where none is given.
+             */
+            moment?: components["schemas"]["Moment"] | null;
             /** @description Instructions alone, or everything but them; both where none is given. */
             only?: components["schemas"]["Only"] | null;
             /** @description Whether the hand-out is recorded as uses and marks; true where none is given. */
@@ -1987,6 +1997,11 @@ export interface components {
             must: boolean;
             part: components["schemas"]["RecallPart"];
             /**
+             * @description Picked by the reading that followed an earlier ask of the session, or, of an explained ask, this one.
+             * @default false
+             */
+            read: boolean;
+            /**
              * Format: double
              * @description The score the reranker gave it; null where it was not reranked.
              * @default null
@@ -2016,6 +2031,12 @@ export interface components {
             late: number;
             /** @description The one that took the longest; null where none ended. */
             longest: components["schemas"]["RecallTimes"] | null;
+            /**
+             * Format: int64
+             * @description The asks whose rows the reading after the answer judged.
+             * @default 0
+             */
+            read: number;
             /** Format: int64 */
             recalls: number;
             state: components["schemas"]["RecallState"];
@@ -2024,6 +2045,12 @@ export interface components {
              * @description Those with rows a named reranker did not rank.
              */
             unranked: number;
+            /**
+             * Format: int64
+             * @description Those it was to judge and did not: too many at once, or no question of it answered.
+             * @default 0
+             */
+            unread: number;
             /**
              * Format: int64
              * @description Those that were to search by meaning and searched by words alone.
@@ -2282,6 +2309,42 @@ export interface components {
              */
             previous_value_days: number;
             /**
+             * Format: int64
+             * @description The most rows of one question of that reading, its questions asked at once.
+             * @default 10
+             */
+            read_batch: number;
+            /**
+             * Format: int64
+             * @description The most characters of a row's text and recall condition a question carries.
+             * @default 320
+             */
+            read_chars: number;
+            /**
+             * Format: int64
+             * @description The most a reading is waited for, in milliseconds.
+             * @default 20000
+             */
+            read_ms: number;
+            /**
+             * Format: int64
+             * @description For how long, in milliseconds, an ask of the same words and subjects takes a whole reading's result.
+             * @default 86400000
+             */
+            read_reuse_ms: number;
+            /**
+             * Format: int64
+             * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
+             * @default 40
+             */
+            read_rows: number;
+            /**
+             * Format: int64
+             * @description The most asks read at once; an ask past them is not read.
+             * @default 8
+             */
+            reads_at_once: number;
+            /**
              * Format: double
              * @description Of such an ask: the score a row of the searched part has at least.
              * @default -2
@@ -2508,6 +2571,11 @@ export interface components {
             concepts: string[];
             /** @description Whether the answer says how each row came and which the budget left out; with `record` false alone. */
             explain?: boolean | null;
+            /**
+             * @description Whether the words are a message someone sent or a step of work under way, which the reading that follows
+             *     the answer is told; a step where none is given.
+             */
+            moment?: components["schemas"]["Moment"] | null;
             /** @description Instructions alone, or everything but them; both where none is given. */
             only?: components["schemas"]["Only"] | null;
             /**

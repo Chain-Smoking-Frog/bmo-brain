@@ -41,6 +41,7 @@ fn ask(speakers: &[SubjectKey], words: &str, budget: Option<i64>) -> RecallAsk {
     step: None,
     only: None,
     explain: None,
+    moment: None,
   }
 }
 

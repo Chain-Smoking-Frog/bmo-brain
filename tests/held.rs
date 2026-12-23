@@ -161,6 +161,7 @@ fn ask(words: &str) -> RecallAsk {
     step: None,
     only: None,
     explain: None,
+    moment: None,
   }
 }
 

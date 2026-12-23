@@ -97,6 +97,10 @@ impl Config {
       ));
     }
 
+    if rules.read_batch < 1 {
+      return Err(format!("{}: rules.read_batch is at least 1.", path.display()));
+    }
+
     if !(0.0..=1.0).contains(&rules.searched_share) {
       return Err(format!("{}: rules.searched_share is from 0 to 1.", path.display()));
     }

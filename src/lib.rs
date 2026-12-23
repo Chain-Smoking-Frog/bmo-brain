@@ -7,6 +7,7 @@
 pub mod api;
 pub mod base;
 pub mod chain;
+mod classifier;
 pub mod clock;
 pub mod config;
 mod gateway;

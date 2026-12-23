@@ -40,6 +40,8 @@ struct Ended {
 #[derive(Debug, Default)]
 pub(crate) struct Recalls {
   ended: Mutex<VecDeque<Ended>>,
+  /// The readings that ended, each by when and whether it judged the rows.
+  readings: Mutex<VecDeque<(Instant, bool)>>,
 }
 
 /// One recall under way. It is counted as it goes: finished, failed, or cut where its future is dropped first.
@@ -104,6 +106,12 @@ fn prune(ended: &mut VecDeque<Ended>) {
   }
 }
 
+fn prune_readings(readings: &mut VecDeque<(Instant, bool)>) {
+  while readings.front().is_some_and(|(at, _)| at.elapsed() > WINDOW) {
+    readings.pop_front();
+  }
+}
+
 impl Recalls {
   /// A recall starting now, counted where `counted` says so.
   pub(crate) fn watch(&self, counted: bool) -> Watch<'_> {
@@ -121,6 +129,13 @@ impl Recalls {
     }
   }
 
+  /// A reading after an answer ended, its result kept where `read` says so.
+  pub(crate) fn read_ended(&self, read: bool) {
+    let mut readings = self.readings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    prune_readings(&mut readings);
+    readings.push_back((Instant::now(), read));
+  }
+
   /// What the window's recalls came to, a recall being late where it ran past `kept_to`.
   pub(crate) fn health(&self, kept_to: Duration) -> RecallHealth {
     let mut ended = self.ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -131,6 +146,10 @@ impl Recalls {
     let unranked = count(&|recall| recall.ranked == Some(false));
     let to_mean = count(&|recall| recall.meant.is_some());
     let words_only = count(&|recall| recall.meant == Some(false));
+    let mut readings = self.readings.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    prune_readings(&mut readings);
+    let read = readings.iter().filter(|(_, read)| *read).count();
+    let unread = readings.len() - read;
     let state = if ended.len() < JUDGED_LEAST {
       RecallState::Well
     } else if late * 5 > ended.len() {
@@ -161,6 +180,8 @@ impl Recalls {
       late: number(late),
       unranked: number(unranked),
       words_only: number(words_only),
+      read: number(read),
+      unread: number(unread),
       longest,
     }
   }

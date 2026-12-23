@@ -7,9 +7,9 @@ mod agency;
 
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, Consolidated, DuplicatesQuery, Fold,
-  Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, NewMemory, NodeWant,
-  Only, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source,
-  SubjectKey, UnconsolidatedQuery,
+  Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory,
+  NodeWant, Only, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk,
+  Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
@@ -716,6 +716,14 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         concepts: strings(arguments, "concepts"),
         session_key: session_key_of(session),
         step,
+        moment: match string(arguments, "moment").as_deref() {
+          None => None,
+          Some("message") => Some(Moment::Message),
+          Some("step") => Some(Moment::Step),
+          Some(other) => {
+            return Ok(Answer::refusal(format!("moment is {other:?}; it is message or step")));
+          }
+        },
         ..Default::default()
       };
       // A partner's brain hands no instructions and explains nothing.

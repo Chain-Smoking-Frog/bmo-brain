@@ -56,8 +56,8 @@ its situation alone.
   (`id`, `validFrom`, `importance`, `useCount`, `lastConfirmedAt`; `-` first for descending) and `after` (the
   last `id` of the page before); with any of `node`, `nodeId`, `ends` or `after` it answers your own brain alone, and with `node` or `nodeId` and no
   `status` only the live rows.
-- `bmo/brain_recall` takes `words`, `subjects`, `concepts`, `step`, `only` (`instructions` or `memories`) and
-  `explain`, and recalls what a situation calls up in this turn's room for this session, the run or else the
+- `bmo/brain_recall` takes `words`, `subjects`, `concepts`, `step`, `only` (`instructions` or `memories`),
+  `moment` (`message` for words someone sent, `step`, the default, for work under way) and `explain`, and recalls what a situation calls up in this turn's room for this session, the run or else the
   session key. With `step` true it answers only the memories the session was not handed yet; without, the whole
   recall, which records uses. It closes nothing. It answers `block` and `chosen`, both empty for a step of a
   session whose loop recall is off, and `ending` where the words may have ended a chosen memory (their ids); with `explain`

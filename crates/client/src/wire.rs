@@ -168,6 +168,12 @@ pub struct RecallHealth {
   pub unranked: i64,
   /// Those that were to search by meaning and searched by words alone.
   pub words_only: i64,
+  /// The asks whose rows the reading after the answer judged.
+  #[serde(default)]
+  pub read: i64,
+  /// Those it was to judge and did not: too many at once, or no question of it answered.
+  #[serde(default)]
+  pub unread: i64,
   /// The one that took the longest; null where none ended.
   pub longest: Option<RecallTimes>,
 }

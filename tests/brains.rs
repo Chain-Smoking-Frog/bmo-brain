@@ -643,6 +643,7 @@ async fn recall_hands_out_the_core_and_the_searched_part_marks_repeats_and_keeps
     step: None,
     only: None,
     explain: None,
+    moment: None,
   };
   let recall = client.recall(brain, &ask).await.unwrap();
   let chosen: Vec<(i64, RecallPart, bool)> =
@@ -1202,6 +1203,7 @@ async fn recall_core_carries_no_rule_and_the_rooms_rules_are_owed_in_the_searche
     step: None,
     only: None,
     explain: None,
+    moment: None,
   };
   let core_of = |recall: &bmo_brain_client::Recall| -> Vec<i64> {
     recall
@@ -1400,6 +1402,7 @@ async fn recall_brings_a_memory_out_by_its_situation_and_ends_the_one_a_turn_rel
     step: None,
     only: None,
     explain: None,
+    moment: None,
   };
   let chosen =
     |recall: &bmo_brain_client::Recall| -> Vec<i64> { recall.chosen.iter().map(|c| c.memory_id).collect() };

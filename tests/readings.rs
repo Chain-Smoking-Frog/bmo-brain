@@ -1,0 +1,219 @@
+//! The reading that follows an answer (docs/design.md, 「Recall」), over stand-in gateways that embed and chat:
+//! the answer waits for none of it, a session is handed what it picked once, and what it could not judge counts
+//! neither way.
+
+use bmo_brain_client::{
+  BrainClient, Fold, Learning, NewMemory, Only, Recall, RecallAsk, Rules, Source, SubjectKey,
+};
+
+use crate::support::{Chat, Served, brain_of, subject, until};
+use crate::vectors::Gateway;
+
+/// A service whose answers hand no found row, so a row printed is one a reading picked.
+async fn served(gateway: &Gateway, chat: &Chat, read_batch: i64) -> Served {
+  let rules = Rules {
+    recall_floor: 1_000.0,
+    recall_ms: 60_000,
+    read_batch,
+    ..Rules::default()
+  };
+  Served::reading(gateway.config("stand-in"), chat.config(), rules).await
+}
+
+fn memory(kind: &str, text: &str, subjects: &[SubjectKey]) -> NewMemory {
+  NewMemory {
+    kind: kind.to_owned(),
+    text: text.to_owned(),
+    subjects: subjects.to_vec(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  }
+}
+
+async fn added(served: &Served, brain: i64, kind: &str, text: &str) -> i64 {
+  let id = served.client.memory_add(brain, &memory(kind, text, &[])).await.unwrap().id;
+  served.store.embed_backlog().await.unwrap();
+  id
+}
+
+fn turn(session: &str, words: &str) -> RecallAsk {
+  RecallAsk {
+    words: words.to_owned(),
+    session_key: Some(session.to_owned()),
+    ..RecallAsk::default()
+  }
+}
+
+/// The rows of an answer a reading picked.
+fn picked(recall: &Recall) -> Vec<i64> {
+  recall
+    .chosen
+    .iter()
+    .filter(|choice| choice.read)
+    .map(|choice| choice.memory_id)
+    .collect()
+}
+
+async fn recalled(client: &BrainClient, brain: i64, ask: &RecallAsk) -> Recall {
+  client.recall(brain, ask).await.unwrap()
+}
+
+/// Waits until this many asks have been read or given up on.
+async fn readings_ended(served: &Served, count: i64) {
+  until(|| {
+    let health = served.store.recall_health();
+    health.read + health.unread == count
+  })
+  .await;
+}
+
+#[tokio::test]
+async fn an_answer_waits_for_no_reading_and_the_session_alone_is_handed_the_picks_once() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let served = served(&gateway, &chat, 10).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let shed = added(&served, brain, "fact", "The car is in the shed.").await;
+  added(&served, brain, "fact", "The car is red.").await;
+
+  chat.hold();
+  let first = recalled(client, brain, &turn("session-a", "where is the car")).await;
+  assert!(first.chosen.is_empty(), "{:?}", first.chosen);
+  chat.release();
+  readings_ended(&served, 1).await;
+
+  let other = recalled(client, brain, &turn("session-b", "the paint")).await;
+  assert_eq!(picked(&other), Vec::<i64>::new());
+  let step = RecallAsk {
+    step: Some(true),
+    ..turn("session-a", "the paint")
+  };
+  // A turn and a step of the session at once take the row once between them.
+  let next = turn("session-a", "the paint");
+  let (one, two) = tokio::join!(recalled(client, brain, &next), recalled(client, brain, &step));
+  assert_eq!([picked(&one), picked(&two)].concat(), [shed]);
+  assert_eq!(picked(&recalled(client, brain, &step).await), Vec::<i64>::new());
+}
+
+#[tokio::test]
+async fn the_rows_of_a_question_that_fails_are_neither_needed_nor_passed() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let served = served(&gateway, &chat, 1).await;
+  let brain = brain_of(&served.client).await;
+  let shed = added(&served, brain, "fact", "The car is in the shed.").await;
+  let red = added(&served, brain, "fact", "The car is red.").await;
+  added(&served, brain, "fact", "The car is in the barn.").await;
+  chat.refuse("barn");
+
+  recalled(&served.client, brain, &turn("session-a", "where is the car")).await;
+  readings_ended(&served, 1).await;
+
+  let kept: (Vec<i64>, Vec<i64>, bool) = sqlx::query_as("SELECT needed, passed, complete FROM asks")
+    .fetch_one(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(kept, (vec![shed], vec![red], false));
+  assert_eq!(served.store.recall_health().read, 1);
+
+  chat.refuse("car");
+  recalled(&served.client, brain, &turn("session-b", "where is the car")).await;
+  readings_ended(&served, 2).await;
+  assert_eq!(served.store.recall_health().unread, 1);
+}
+
+#[tokio::test]
+async fn a_fold_leaves_nothing_waiting_even_of_a_reading_under_way() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let served = served(&gateway, &chat, 10).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  added(&served, brain, "fact", "The car is in the shed.").await;
+
+  chat.hold();
+  recalled(client, brain, &turn("session-a", "where is the car")).await;
+  until(|| chat.asked() == 1).await;
+  let fold = Fold {
+    session_key: "session-a".to_owned(),
+  };
+  client.fold(brain, &fold).await.unwrap();
+  chat.release();
+  readings_ended(&served, 1).await;
+
+  let next = recalled(client, brain, &turn("session-a", "the paint")).await;
+  assert_eq!(picked(&next), Vec::<i64>::new());
+}
+
+#[tokio::test]
+async fn a_pick_waits_for_an_ask_that_takes_it_and_goes_out_in_its_live_version() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed", "briefly"]).await);
+  let served = served(&gateway, &chat, 10).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let shed = added(&served, brain, "fact", "The car is in the shed.").await;
+  let rule = added(&served, brain, "rule", "Speak of the car briefly.").await;
+  recalled(client, brain, &turn("session-a", "where is the car")).await;
+  readings_ended(&served, 1).await;
+  let fuller = Learning {
+    kind: "fact".to_owned(),
+    text: "The car is in the shed behind the house.".to_owned(),
+    source: Source::Own,
+    strengthens: Some(shed),
+    actor_name: "writer-a".to_owned(),
+    subjects: vec![subject("concept", "car")],
+    importance: None,
+    confirms: Vec::new(),
+    replaces: Vec::new(),
+    grounds: Vec::new(),
+    concepts: Vec::new(),
+    valid_from: None,
+    recall_condition: None,
+    release_condition: None,
+    situations: Vec::new(),
+    matters: Vec::new(),
+    ends: Vec::new(),
+    session_key: None,
+    probe: None,
+    key: None,
+    layer_id: None,
+    labels: Default::default(),
+    locked: None,
+    internal_only: None,
+    shared: None,
+    standing: None,
+    fixed: None,
+  };
+  let newer = client.learn(brain, &fuller).await.unwrap().written.unwrap().id;
+
+  let rules_only = RecallAsk {
+    only: Some(Only::Instructions),
+    ..turn("session-a", "the paint")
+  };
+  assert_eq!(picked(&recalled(client, brain, &rules_only).await), [rule]);
+  let rest = recalled(client, brain, &turn("session-a", "the garden")).await;
+  assert_eq!(picked(&rest), [newer]);
+  assert!(rest.block.contains("behind the house"), "{}", rest.block);
+}
+
+#[tokio::test]
+async fn an_explained_ask_answers_with_its_own_reading_and_keeps_nothing() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let served = served(&gateway, &chat, 10).await;
+  let brain = brain_of(&served.client).await;
+  let shed = added(&served, brain, "fact", "The car is in the shed.").await;
+  let ask = RecallAsk {
+    words: "where is the car".to_owned(),
+    record: Some(false),
+    explain: Some(true),
+    ..RecallAsk::default()
+  };
+
+  let recall = recalled(&served.client, brain, &ask).await;
+
+  assert_eq!(picked(&recall), [shed]);
+  assert_eq!(recall.explain.unwrap().chosen.len(), 1);
+  let kept: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM asks")
+    .fetch_one(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(kept, 0);
+}

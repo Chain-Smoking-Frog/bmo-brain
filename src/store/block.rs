@@ -33,7 +33,8 @@ pub(super) struct Block {
   pub(super) left_out: Vec<(usize, usize)>,
 }
 
-/// The block: the core first, then what is owed to a named subject, then the rest of the searched part. Rows
+/// The block: the core first, then what is owed to a named subject, then what an earlier ask's reading picked,
+/// which takes its tokens of the searched part's budget first, then the rest of the searched part. Rows
 /// that were scored go in their order under a budget of their own, the whole of it. The others go by Maximal
 /// Marginal Relevance over their order, under what is left of the budget or its `searched_share`, whichever is
 /// more, a row's relevance there being the reranker's score where it was ranked again and its activation where
@@ -41,7 +42,7 @@ pub(super) struct Block {
 pub(super) fn compose(
   rules: &Rules,
   budget: i64,
-  [core, must, standing]: [&[Weighed]; 3],
+  [core, must, waiting, standing]: [&[Weighed]; 4],
   marked: &BTreeSet<i64>,
   before: &BTreeMap<i64, Previous>,
   ending: &BTreeSet<i64>,
@@ -81,12 +82,28 @@ pub(super) fn compose(
   let mut searched: Vec<(String, i64)> = standing.iter().map(printed).collect();
   let room = (budget - spent).max((budget as f64 * rules.searched_share) as i64);
   let mut used = 0;
+  for (place, weighed) in waiting.iter().enumerate() {
+    let (line, cost) = printed(weighed);
+    if used + cost > budget {
+      left_out.push((2, place));
+      continue;
+    }
+    used += cost;
+    spent += cost;
+    lines.push(line);
+    let marked = marked.contains(&weighed.memory.id);
+    chosen.push(RecallChoice {
+      read: true,
+      ..choice(weighed, RecallPart::Searched, false, marked, cost)
+    });
+    chosen_stems.push(&weighed.stems);
+  }
   // Rows that were scored stand in their order already, under a budget the rules' rows take nothing of.
   let scored = standing.iter().any(|weighed| weighed.score.is_some());
   if scored {
     for (place, (weighed, (line, cost))) in standing.iter().zip(&mut searched).enumerate() {
       if used + *cost > budget {
-        left_out.push((2, place));
+        left_out.push((3, place));
         continue;
       }
       used += *cost;
@@ -110,7 +127,7 @@ pub(super) fn compose(
       .collect();
     let picked = diverse(&offered, &chosen_stems, rules.mmr_lambda, room - used);
     let passed: BTreeSet<usize> = (0..group.len()).filter(|at| !picked.contains(at)).collect();
-    left_out.extend(passed.into_iter().map(|at| (2, start + at)));
+    left_out.extend(passed.into_iter().map(|at| (3, start + at)));
     for at in picked {
       let (weighed, (line, cost)) = (&group[at], std::mem::take(&mut searched[start + at]));
       used += cost;
@@ -126,6 +143,32 @@ pub(super) fn compose(
     chosen,
     spent,
     left_out,
+  }
+}
+
+impl Block {
+  /// The rows a reading picked added past the budget, those the block holds already aside: what an explained
+  /// ask answers beside the block it would be handed.
+  pub(super) fn append(
+    &mut self,
+    picked: &[Weighed],
+    marked: &BTreeSet<i64>,
+    before: &BTreeMap<i64, Previous>,
+  ) {
+    for weighed in picked {
+      let id = weighed.memory.id;
+      if self.chosen.iter().any(|choice| choice.memory_id == id) {
+        continue;
+      }
+      let line = line(&weighed.memory, marked.contains(&id), before.get(&id));
+      let cost = tokens(&line);
+      self.spent += cost;
+      self.lines.push(line);
+      self.chosen.push(RecallChoice {
+        read: true,
+        ..choice(weighed, RecallPart::Searched, false, marked.contains(&id), cost)
+      });
+    }
   }
 }
 
@@ -163,6 +206,7 @@ fn choice(weighed: &Weighed, part: RecallPart, must: bool, marked: bool, token_c
     rerank_score: weighed.rerank,
     must,
     marked,
+    read: false,
     token_count,
   }
 }

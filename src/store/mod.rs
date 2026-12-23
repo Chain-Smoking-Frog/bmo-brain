@@ -24,6 +24,7 @@ pub mod people;
 mod persona;
 pub mod ranking;
 pub(crate) mod reading;
+mod readings;
 pub mod recall;
 pub(crate) mod recalls;
 pub mod rerank;
@@ -51,6 +52,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::watch;
 
 use versions::{MEMORY_COLUMNS, MemoryRow};
+
+use crate::base::ClassifierConfig;
 
 /// The migrations, built into the binary.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
@@ -110,6 +113,7 @@ pub struct Store {
   pub reranker: std::sync::Arc<rerank::Reranker>,
   reading: std::sync::Arc<reading::Kept>,
   recalls: std::sync::Arc<recalls::Recalls>,
+  readings: std::sync::Arc<readings::Readings>,
   moved: watch::Sender<u64>,
 }
 
@@ -130,6 +134,7 @@ impl Store {
       reranker: std::sync::Arc::new(rerank::Reranker::new(None)),
       reading: std::sync::Arc::default(),
       recalls: std::sync::Arc::default(),
+      readings: std::sync::Arc::default(),
       moved: watch::Sender::new(0),
     }
   }
@@ -143,6 +148,12 @@ impl Store {
   /// The same store ranking a recall's searched part again by the reranker named, or by no reranker.
   pub fn reranking(mut self, config: Option<rerank::RerankerConfig>) -> Self {
     self.reranker = std::sync::Arc::new(rerank::Reranker::new(config));
+    self
+  }
+
+  /// The same store reading each answered ask's best rows again by the chat model named, or by none.
+  pub fn classifying(mut self, config: Option<ClassifierConfig>) -> Self {
+    self.readings = std::sync::Arc::new(readings::Readings::new(config));
     self
   }
 

@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 10] = [
+const MIGRATED: [(i64, &str); 11] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -22,6 +22,7 @@ const MIGRATED: [(i64, &str); 10] = [
   (8, "superseded by index"),
   (9, "unindexed words"),
   (10, "nodes"),
+  (11, "asks"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -51,6 +52,9 @@ const BEFORE: &[(i64, &str)] = &[
 fn with_additions(laid: &str) -> String {
   laid
     .to_owned()
+    .replace("brains.id bigint", &format!("{ASKS}, brains.id bigint"))
+    .replace("CREATE UNIQUE INDEX brains_account", &format!("{ASKS_INDEXES}, CREATE UNIQUE INDEX brains_account"))
+    .replace("subjects.created_at bigint NO ", &format!("subjects.created_at bigint NO , {TENDINGS}"))
     .replace(
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
@@ -109,7 +113,21 @@ fn with_additions(laid: &str) -> String {
        CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
+    .replace("search_counts.brain_id bigint", &format!("{PAIR_VERDICTS}, search_counts.brain_id bigint"))
+    .replace(
+      "CREATE UNIQUE INDEX search_counts_pkey",
+      &format!("{PAIR_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+    ) + ", " + TENDING_INDEXES
 }
+
+// The columns and indexes of the tables the asks migration makes, as `shape` writes them.
+const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
+const PAIR_VERDICTS: &str =
+  "pair_verdicts.first_id bigint NO , pair_verdicts.second_id bigint NO , pair_verdicts.verdict text NO ";
+const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , tendings.started_at bigint NO , tendings.ended_at bigint YES , tendings.counts jsonb NO '{}'::jsonb, tendings.compared_through bigint YES ";
+const ASKS_INDEXES: &str = "CREATE INDEX asks_by_session ON public.asks USING btree (brain_id, session_key), CREATE INDEX asks_by_time ON public.asks USING btree (brain_id, at), CREATE UNIQUE INDEX asks_pkey ON public.asks USING btree (id)";
+const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
+const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
 // The record's table as the migrator makes it.
 const RECORD: &str = "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, \

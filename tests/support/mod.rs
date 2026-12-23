@@ -2,10 +2,12 @@
 //! a port of its own, with a client that reaches it.
 
 mod account;
+mod classifier;
 mod reranker;
 mod scratch;
 
 pub use account::Account;
+pub use classifier::Chat;
 pub use reranker::Reranking;
 
 /// The clock moved on by these seconds, none of them waited.
@@ -26,6 +28,7 @@ pub async fn until(arrived: impl Fn() -> bool) {
 
 use bmo_brain::api::console::Console;
 use bmo_brain::api::{Brain, Stopping, router};
+use bmo_brain::base::ClassifierConfig;
 use bmo_brain::store::Store;
 use bmo_brain::store::rerank::RerankerConfig;
 use bmo_brain::store::vectors::EmbeddingConfig;
@@ -46,6 +49,7 @@ pub const CONSOLE_TOKEN: &str = "the-console-token";
 struct Setup<'a> {
   bundle: Option<&'a std::path::Path>,
   calls: Vec<String>,
+  classifier: Option<ClassifierConfig>,
   embedding: Option<EmbeddingConfig>,
   keys: Option<bmo_brain::chain::Keys>,
   reranker: Option<RerankerConfig>,
@@ -113,6 +117,17 @@ impl Served {
     .await
   }
 
+  /// The service searching by meaning and reading each answered ask by the chat model named.
+  pub async fn reading(embedding: EmbeddingConfig, classifier: ClassifierConfig, rules: Rules) -> Served {
+    Self::serving(Setup {
+      classifier: Some(classifier),
+      embedding: Some(embedding),
+      rules: Some(rules),
+      ..Setup::default()
+    })
+    .await
+  }
+
   /// The service serving the console bundle built into this folder, where it holds one.
   pub async fn with_bundle(folder: &std::path::Path) -> Served {
     Self::with_bundle_calling(folder, &[]).await
@@ -146,6 +161,7 @@ impl Served {
     let Setup {
       bundle,
       calls,
+      classifier,
       embedding,
       keys,
       reranker,
@@ -153,7 +169,7 @@ impl Served {
     } = setup;
     let scratch = Scratch::copy().await;
     let pool = PgPoolOptions::new().max_connections(8).connect_with(scratch.options()).await.unwrap();
-    let mut store = Store::over(pool).embedding(embedding).reranking(reranker);
+    let mut store = Store::over(pool).embedding(embedding).reranking(reranker).classifying(classifier);
     if let Some(rules) = rules {
       store = store.by(rules);
     }

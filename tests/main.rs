@@ -26,6 +26,7 @@ mod nodes;
 mod openapi;
 mod orgs;
 mod people;
+mod readings;
 mod recall;
 mod removals;
 mod rerank;

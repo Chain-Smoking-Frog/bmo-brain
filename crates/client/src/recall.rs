@@ -48,6 +48,18 @@ pub struct RecallAsk {
   /// Whether the answer says how each row came and which the budget left out; with `record` false alone.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub explain: Option<bool>,
+  /// Whether the words are a message someone sent or a step of work under way, which the reading that follows
+  /// the answer is told; a step where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub moment: Option<Moment>,
+}
+
+/// What a recall's words are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Moment {
+  Message,
+  Step,
 }
 
 /// Which half of a recall an ask takes: the instructions (what a holder left, rules and situation rows), or
@@ -115,6 +127,9 @@ pub struct RecallChoice {
   pub must: bool,
   /// Handed to this session before in this version, so the block carries its mark and not its text.
   pub marked: bool,
+  /// Picked by the reading that followed an earlier ask of the session, or, of an explained ask, this one.
+  #[serde(default)]
+  pub read: bool,
   pub token_count: i64,
 }
 
@@ -234,6 +249,18 @@ pub struct Rules {
   pub score_reranked: ScoreWeights,
   /// The score's weights where it did not.
   pub score_unranked: ScoreWeights,
+  /// Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
+  pub read_rows: i64,
+  /// The most rows of one question of that reading, its questions asked at once.
+  pub read_batch: i64,
+  /// The most characters of a row's text and recall condition a question carries.
+  pub read_chars: i64,
+  /// The most a reading is waited for, in milliseconds.
+  pub read_ms: i64,
+  /// The most asks read at once; an ask past them is not read.
+  pub reads_at_once: i64,
+  /// For how long, in milliseconds, an ask of the same words and subjects takes a whole reading's result.
+  pub read_reuse_ms: i64,
   /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
   pub recall_ms: i64,
   /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
@@ -334,6 +361,12 @@ impl Default for Rules {
         needed: 1.346,
         passed: -0.613,
       },
+      read_rows: 40,
+      read_batch: 10,
+      read_chars: 320,
+      read_ms: 20_000,
+      reads_at_once: 8,
+      read_reuse_ms: 24 * 60 * 60 * 1_000,
       recall_ms: 1_000,
       bm25_k1: 1.2,
       bm25_b: 0.75,
