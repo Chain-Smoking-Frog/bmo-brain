@@ -791,13 +791,17 @@ impl Store {
     }
   }
 
-  /// The rows of a brain nearest a query by cosine, nearest first, each with its cosine.
-  pub(crate) fn nearest(&self, brain_id: i64, query: &Query) -> Vec<(i64, f64)> {
+  /// The rows of a brain nearest any of these unit vectors, nearest first, each with the greatest of its cosines
+  /// with them; none where no vector is given.
+  pub(crate) fn nearest(&self, brain_id: i64, units: &[Vec<f32>]) -> Vec<(i64, f64)> {
     let index = self.vectors.index.read().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut near: Vec<(i64, f64)> = index
       .iter()
       .filter(|(_, entry)| entry.brain_id == brain_id)
-      .map(|(id, entry)| (*id, f64::from(dot(&entry.unit, &query.unit))))
+      .filter_map(|(id, entry)| {
+        let greatest = units.iter().map(|unit| dot(&entry.unit, unit)).reduce(f32::max);
+        greatest.map(|cosine| (*id, f64::from(cosine)))
+      })
       .collect();
     near.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
     near
@@ -923,16 +927,16 @@ pub(crate) fn fuse(lists: &[&[(i64, f64)]], k: f64) -> HashMap<i64, f64> {
 }
 
 impl Store {
-  /// The live rows of a brain nearest a query, nearest first with their cosine, as many as a search keeping
-  /// `kept` of them reads; rows found no longer live let go of the index.
+  /// The live rows of a brain nearest any of these unit vectors (`nearest`), nearest first with their cosine,
+  /// as many as a search keeping `kept` of them reads; rows found no longer live let go of the index.
   pub(crate) async fn nearest_live(
     &self,
     conn: &mut sqlx::PgConnection,
     brain_id: i64,
-    query: &Query,
+    units: &[Vec<f32>],
     kept: usize,
   ) -> Held<Vec<(i64, f64)>> {
-    let mut near = self.nearest(brain_id, query);
+    let mut near = self.nearest(brain_id, units);
     near.truncate(kept.saturating_mul(SCANNED_PER_KEPT));
     let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
     let dead: Vec<i64> = sqlx::query_scalar(

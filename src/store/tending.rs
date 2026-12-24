@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::brains::brain_of;
 use super::moves::Movable;
 use super::readings::{Candidate, Question, head, prompt};
-use super::vectors::{Query, dot, query_text, unit};
+use super::vectors::{dot, query_text, unit};
 use super::{Fault, Held, Store, now};
 use crate::base::ClassifierConfig;
 use crate::classifier::{Model, numbers};
@@ -502,7 +502,7 @@ impl Store {
       return Ok(checked);
     }
     let (top, _) = self
-      .reached_by(brain_id, self.rules.clone(), &replay, self.rules.read_rows, false)
+      .reached_by(brain_id, self.rules.clone(), &replay, self.rows_to_read(), false)
       .await?;
     let top: BTreeSet<i64> = sqlx::query_scalar("SELECT lineage_id FROM memories WHERE id = ANY($1)")
       .bind(top)
@@ -603,7 +603,7 @@ impl Store {
     let mut ids = Vec::new();
     for unit in vectors.iter().filter_map(|vector| unit(vector)) {
       let near = self
-        .nearest_live(&mut conn, brain_id, &Query { unit }, kept)
+        .nearest_live(&mut conn, brain_id, &[unit], kept)
         .await
         .map_err(|why| why.to_string())?;
       ids.extend(near.into_iter().take(kept).map(|(id, _)| id));

@@ -233,7 +233,7 @@ async fn a_row_the_answer_did_not_rank_is_ranked_for_the_reading_and_comes_to_th
     recall_floor: -1_000.0,
     recall_ms: 60_000,
     rank_rows: 0,
-    read_rows: 1,
+    read_rows_quiet: 1,
     ..Rules::default()
   };
   let embedding = gateway.config("stand-in");
@@ -339,4 +339,36 @@ async fn an_ask_that_waited_too_long_in_line_is_given_up() {
 
   assert_eq!(readings(&served), (1, 1));
   assert_eq!(chat.asked(), 1);
+}
+
+#[tokio::test]
+async fn a_reading_judges_fewer_rows_while_another_ask_waits_in_line() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let rules = Rules {
+    reads_at_once: 1,
+    read_rows_quiet: 2,
+    read_rows_busy: 1,
+    ..rules(10)
+  };
+  let served = Served::reading(gateway.config("stand-in"), chat.config(), rules).await;
+  let brain = brain_of(&served.client).await;
+  added(&served, brain, "fact", "The car is in the shed.").await;
+  added(&served, brain, "fact", "The car is red.").await;
+
+  chat.hold();
+  recalled(&served.client, brain, &turn("a", "one car")).await;
+  until(|| chat.asked() == 1).await;
+  recalled(&served.client, brain, &turn("b", "two cars")).await;
+  recalled(&served.client, brain, &turn("c", "red car")).await;
+  chat.release();
+  readings_ended(&served, 3).await;
+
+  // The newest in line is read first: "red car" while "two cars" waits, which then empties the line.
+  let judged: Vec<(String, i32)> =
+    sqlx::query_as("SELECT words, cardinality(needed) + cardinality(passed) FROM asks ORDER BY id")
+      .fetch_all(&served.store.pool)
+      .await
+      .unwrap();
+  let expected = [("one car", 2), ("two cars", 2), ("red car", 1)];
+  assert_eq!(judged, expected.map(|(words, rows)| (words.to_owned(), rows)));
 }

@@ -2,7 +2,7 @@
 //! rows the reranker is given, the floor and the most rows, and the budget the searched part has of its own.
 
 use bmo_brain::store::score::{Signals, score};
-use bmo_brain_client::{BrainClient, NewMemory, Recall, RecallAsk, RecallPart, Rules, SubjectKey};
+use bmo_brain_client::{BrainClient, NewMemory, NewNode, Recall, RecallAsk, RecallPart, Rules, SubjectKey};
 
 use crate::support::{Reranking, Served, brain_of, subject};
 use crate::vectors::Gateway;
@@ -112,31 +112,66 @@ async fn a_row_words_alone_bring_is_scored_with_its_own_cosine() {
 }
 
 #[tokio::test]
-async fn the_active_places_go_to_rows_words_bring_before_rows_merely_near() {
+async fn a_row_near_the_words_pieces_alone_is_scored_with_its_cosine_with_the_words_whole() {
   let gateway = Gateway::new().await;
+  // The instruction leans the words whole towards deploying; their pieces go to the model bare.
+  let mut config = gateway.config("stand-in");
+  config.recall_instruction = "deploy deploy deploy".to_owned();
   let rules = Rules {
-    recall_nearest: 2,
-    score_candidates: 2,
-    score_active: 1,
-    actr_threshold: -1_000.0,
+    recall_nearest: 1,
     ..rules()
   };
-  let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
+  let served = Served::embedding_by(config, rules).await;
   let brain = brain_of(&served.client).await;
-  // The first two are near by meaning alone; the third shares a word and lies far.
-  let texts = ["Automobile.", "Vehicle.", "Zyzzyva tomato garden paint deploy."];
-  let ids = added(&served.client, brain, &texts).await;
-  // Long unused, the word's row is the least active of the three.
-  sqlx::query("UPDATE memories SET created_at = created_at - 400::bigint * 86400000 WHERE id = $1")
-    .bind(ids[2])
-    .execute(&served.store.pool)
-    .await
-    .unwrap();
+  // The pieces are embedded for a brain that has nodes or past asks alone.
+  let node = NewNode {
+    kind: "matter".to_owned(),
+    text: "Painting the fence.".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  served.client.node_add(brain, &node).await.unwrap();
+  let ids = added(&served.client, brain, &["Deploy.", "Vehicle."]).await;
 
-  let recall = recalled(&served, brain, &turn("car zyzzyva")).await;
+  let recall = recalled(&served, brain, &turn("automobile")).await;
 
-  assert_eq!(recall.chosen.len(), 2, "{:?}", recall.chosen);
-  assert!(chosen(&recall).contains(&ids[2]), "{:?}", recall.chosen);
+  let cosine = |id: i64| {
+    let choice = recall.chosen.iter().find(|choice| choice.memory_id == id);
+    choice
+      .and_then(|choice| choice.vector_similarity)
+      .expect("the row is chosen with a cosine")
+  };
+  assert!(cosine(ids[1]) < cosine(ids[0]), "{:?}", recall.chosen);
+}
+
+#[tokio::test]
+async fn near_rows_stay_by_their_score_and_a_far_word_row_fills_only_a_free_place() {
+  let gateway = Gateway::new().await;
+  for (score_candidates, kept) in [(1, vec![1]), (3, vec![0, 1, 2])] {
+    let rules = Rules {
+      recall_nearest: 2,
+      score_candidates,
+      actr_threshold: -1_000.0,
+      ..rules()
+    };
+    let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
+    let brain = brain_of(&served.client).await;
+    // The first two are near by meaning alone and as near as each other; the third shares a word and lies far.
+    let rows = [("Automobile.", 1), ("Vehicle.", 9), ("Zyzzyva tomato garden paint deploy.", 9)];
+    let mut ids = Vec::new();
+    for (text, importance) in rows {
+      let row = NewMemory {
+        importance: Some(importance),
+        ..memory("fact", text, &[])
+      };
+      ids.push(served.client.memory_add(brain, &row).await.unwrap().id);
+    }
+
+    let mut found = chosen(&recalled(&served, brain, &turn("car zyzzyva")).await);
+
+    found.sort_unstable();
+    assert_eq!(found, kept.iter().map(|at| ids[*at]).collect::<Vec<i64>>(), "{score_candidates}");
+  }
 }
 
 #[tokio::test]

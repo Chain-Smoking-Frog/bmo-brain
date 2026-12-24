@@ -3065,7 +3065,7 @@ export interface components {
             node_similarity: number;
             /**
              * Format: double
-             * @description The cosine with a past ask from which a row it needed takes one of the `score_active` places first.
+             * @description The cosine with a past ask from which a row it needed is brought to be scored with the rows near the words.
              * @default 0.75
              */
             past_close: number;
@@ -3102,7 +3102,7 @@ export interface components {
             /**
              * Format: int64
              * @description The most rows of one question of that reading, its questions asked at once.
-             * @default 10
+             * @default 5
              */
             read_batch: number;
             /**
@@ -3125,10 +3125,17 @@ export interface components {
             read_reuse_ms: number;
             /**
              * Format: int64
-             * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
+             * @description The same where another ask waits.
              * @default 40
              */
-            read_rows: number;
+            read_rows_busy: number;
+            /**
+             * Format: int64
+             * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges where
+             *     no other ask waits in line as it begins.
+             * @default 50
+             */
+            read_rows_quiet: number;
             /**
              * Format: int64
              * @description The most asks read at once; an ask past them waits in line.
@@ -3149,7 +3156,8 @@ export interface components {
             recall_ms: number;
             /**
              * Format: int64
-             * @description Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.
+             * @description Of an ask whose words have a vector: the rows nearest them in meaning that may be scored, and as many
+             *     nearest their last pieces.
              * @default 100
              */
             recall_nearest: number;
@@ -3195,12 +3203,6 @@ export interface components {
              * @default 3600000
              */
             same_session_ms: number;
-            /**
-             * Format: int64
-             * @description The places among `score_candidates` kept for the most active rows the nearest ones leave.
-             * @default 20
-             */
-            score_active: number;
             /**
              * Format: int64
              * @description Of such an ask: the most rows scored, and given the reranker.

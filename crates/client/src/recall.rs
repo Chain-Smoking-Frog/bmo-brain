@@ -240,12 +240,11 @@ pub struct Rules {
   pub budget_tokens: i64,
   /// The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
   pub searched_share: f64,
-  /// Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.
+  /// Of an ask whose words have a vector: the rows nearest them in meaning that may be scored, and as many
+  /// nearest their last pieces.
   pub recall_nearest: i64,
   /// Of such an ask: the most rows scored, and given the reranker.
   pub score_candidates: i64,
-  /// The places among `score_candidates` kept for the most active rows the nearest ones leave.
-  pub score_active: i64,
   /// Of such an ask: the score a row of the searched part has at least.
   pub recall_floor: f64,
   /// Of such an ask: the most rows of the searched part.
@@ -254,8 +253,11 @@ pub struct Rules {
   pub score_reranked: ScoreWeights,
   /// The score's weights where it did not.
   pub score_unranked: ScoreWeights,
-  /// Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
-  pub read_rows: i64,
+  /// Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges where
+  /// no other ask waits in line as it begins.
+  pub read_rows_quiet: i64,
+  /// The same where another ask waits.
+  pub read_rows_busy: i64,
   /// The most rows of one question of that reading, its questions asked at once.
   pub read_batch: i64,
   /// The most characters of a row's text and recall condition a question carries.
@@ -284,7 +286,7 @@ pub struct Rules {
   pub past_floor: f64,
   /// What a likeness past `past_floor` is multiplied by before its weight.
   pub past_scale: f64,
-  /// The cosine with a past ask from which a row it needed takes one of the `score_active` places first.
+  /// The cosine with a past ask from which a row it needed is brought to be scored with the rows near the words.
   pub past_close: f64,
   /// The most past asks one tending checks, the newest of those not yet checked.
   pub check_asks: i64,
@@ -390,7 +392,6 @@ impl Default for Rules {
       searched_share: 1.0 / 3.0,
       recall_nearest: 100,
       score_candidates: 100,
-      score_active: 20,
       recall_floor: -2.0,
       recall_rows: 10,
       score_reranked: ScoreWeights {
@@ -419,8 +420,9 @@ impl Default for Rules {
         needed: 1.346,
         passed: -0.613,
       },
-      read_rows: 40,
-      read_batch: 10,
+      read_rows_quiet: 50,
+      read_rows_busy: 40,
+      read_batch: 5,
       read_chars: 320,
       read_ms: 20_000,
       reads_at_once: 8,

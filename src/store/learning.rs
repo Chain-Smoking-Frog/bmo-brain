@@ -109,7 +109,7 @@ impl Store {
     let mut vector_list: Vec<(i64, f64)> = Vec::new();
     if let Some(query) = &query {
       let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
-      let near = self.nearest_live(&mut conn, brain_id, query, kept).await?;
+      let near = self.nearest_live(&mut conn, brain_id, std::slice::from_ref(&query.unit), kept).await?;
       let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
       let held_to = sharing.map(|_| format!(" AND {}", shared::condition("$4"))).unwrap_or_default();
       let sql = format!(
