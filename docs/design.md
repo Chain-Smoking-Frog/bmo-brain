@@ -858,13 +858,18 @@ judged on the brain's own record.
   counts and one it words out of them does not. It never stands near a row that says something else, whatever its key
   and whatever that row said in an earlier version.
   Where no row says the same, that rule is left out, and the schedule with it where nothing else is left of it.
-- **A live promise a row of the file is written over keeps its own schedule** where the file's holds a rule near a row
-  passed over, unless the live row of that row's key says the same, or a rule that, by what the brain's rows lean on
-  now, would lead back to the promise itself. It does so as well where promises the file adds stand between it and the
-  row passed over, however many. So a promise that follows a live order, with a key or without, is not moved to one
-  held back in the words that order says or had. The schedule is kept whole: no change of it in the file is taken, in
-  another rule either, and where nothing else of the row differs the answer counts it nowhere. None of these refuses
-  the file. A circle of promises the file itself holds does.
+- **A live promise a row of the file is written over keeps its own schedule** where the file's would move it off what it
+  stands near here: where a rule of the file's is left out, or comes to stand near a row the promise is not near yet
+  that stands elsewhere. A row stands elsewhere where it waits for approval, where it says the same as a row passed
+  over that no live row of its key says, or where a rule of its own in the file is left out or is near such a row,
+  however many stand between and whether this reading of the file added them or an earlier one. A promise near such a
+  row already keeps its schedule where the file's would also take it off a live row, and any promise does where a rule
+  would, by what the brain's rows lean on now, lead back to it. So a promise near a live order, with a key or without,
+  is not moved near one held back, however often the file is read. The schedule is kept whole: no change of it in the
+  file is taken, in another rule either, and where nothing else of the row differs the answer counts it nowhere. None
+  of these refuses the file. A circle of promises the file itself holds does.
+- **Else the file's schedule is taken** and the answer counts the row: by a promise that has none here, with the rules
+  that are left, and by one near the held back order already.
 - **A row of a file older than the schedules** leaves the schedule of the live row it supersedes as it was.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,

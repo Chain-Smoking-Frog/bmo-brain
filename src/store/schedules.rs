@@ -460,6 +460,55 @@ pub(super) async fn leans_back(
   Ok(false)
 }
 
+/// The lineages a schedule's `near` rules name.
+async fn followed(conn: &mut PgConnection, brain_id: i64, schedule: &Schedule) -> Held<BTreeSet<i64>> {
+  let mut found = BTreeSet::new();
+  for id in named(schedule) {
+    found.extend(lineage_of(conn, brain_id, id).await?);
+  }
+
+  Ok(found)
+}
+
+/// Whether a promise with the schedule `own` would be moved by a brain file's, `given`, whose rules near a memory
+/// that stands elsewhere here came to these rows, none where there is no row: one of them is none it stands near
+/// already, or a live one it stands near is no longer named.
+pub(super) async fn moves(
+  conn: &mut PgConnection,
+  brain_id: i64,
+  own: &Schedule,
+  given: Option<&Schedule>,
+  elsewhere: &[Option<i64>],
+) -> Held<bool> {
+  if elsewhere.is_empty() {
+    return Ok(false);
+  }
+
+  let mut follows = followed(conn, brain_id, own).await?;
+  for row in elsewhere {
+    let Some(id) = row else { return Ok(true) };
+    let lineage = lineage_of(conn, brain_id, *id).await?;
+    if lineage.is_none_or(|lineage| !follows.contains(&lineage)) {
+      return Ok(true);
+    }
+  }
+
+  if let Some(given) = given {
+    for lineage in followed(conn, brain_id, given).await? {
+      follows.remove(&lineage);
+    }
+  }
+
+  for lineage in follows {
+    let row = stands(conn, brain_id, lineage).await?;
+    if row.is_some_and(|row| row.status == MemoryStatus::Active.name()) {
+      return Ok(true);
+    }
+  }
+
+  Ok(false)
+}
+
 /// The anchors a schedule's `near` rules name, by unit and key.
 pub(super) fn anchors(schedule: &Schedule) -> impl Iterator<Item = (&str, &str)> {
   schedule.rules.iter().filter_map(|rule| match &rule.near.as_ref()?.of {

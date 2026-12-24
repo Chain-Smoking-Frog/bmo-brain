@@ -16,7 +16,7 @@ use super::nodes::{
 };
 use super::orgs::{About, Marks, PERSON, person_rule};
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
-use super::schedules::{leans_back, name_anew, refresh_schedule};
+use super::schedules::{leans_back, moves, name_anew, refresh_schedule};
 use super::subjects::subject_found_or_made;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
@@ -508,7 +508,7 @@ async fn inject_nodes(
 struct StandsFor {
   row: Option<i64>,
   /// Whether a live promise near the memory may follow another row here: the memory was passed over and no live
-  /// row of its key says the same, or it is a promise added near such a one.
+  /// row of its key says the same, its row waits for approval, or a rule of its own is near such a one.
   elsewhere: bool,
 }
 
@@ -517,17 +517,17 @@ struct StandsFor {
 /// back and is of no order's type, and a row that would stand, not held back itself, in words an order the brain
 /// holds back says or said, `held`, unless the row of its key says the same already. Answered is the row that
 /// stands for it; for one passed over, the live row of its key where that says the same, else the held back order
-/// that says the same once the file is in, else none. A live row the file's memory is written over keeps its own
-/// schedule where the file's has a rule near a row the brain has none for, `unfollowed`, or one that would lean
-/// back on the memory itself: the file holds no circle, so a row of the brain closes it. A rule is `unfollowed` too
-/// where the memory it is near stands `elsewhere`.
+/// that says the same once the file is in, else none. `elsewhere` are the rows that stand for the memories its
+/// rules are near and that stand `elsewhere`, none for one the brain has no row for. A live row the file's memory
+/// is written over keeps its own schedule where those would move its promise, or where a rule of the file's would
+/// lean back on the memory itself: the file holds no circle, so a row of the brain closes it.
 #[allow(clippy::too_many_arguments)]
 async fn inject_memory(
   store: &Store,
   conn: &mut PgConnection,
   brain: &Brain,
   memory: FileMemory,
-  unfollowed: bool,
+  elsewhere: &[Option<i64>],
   maps: &FileIds,
   held: &BTreeSet<Said>,
   at: i64,
@@ -605,11 +605,20 @@ async fn inject_memory(
     });
   }
   let fixed = memory.fixed && hold.is_none();
+  // Answered alike whether this reading of the file added the row or an earlier one did.
+  let waits = match &holder {
+    Some(old) => old.status()? == MemoryStatus::Pending,
+    None => status == MemoryStatus::Pending,
+  };
+  let stands_elsewhere = waits || !elsewhere.is_empty();
   let row = match &holder {
     Some(old) => {
-      // The row keeps its own schedule where the file's cannot be followed whole here.
+      let moved = match &old.schedule {
+        Some(own) => moves(conn, brain.id, &own.0, memory.schedule.as_ref(), elsewhere).await?,
+        None => false,
+      };
       let scheduled = maps.scheduled
-        && !unfollowed
+        && !moved
         && match &memory.schedule {
           Some(schedule) => !leans_back(conn, brain.id, schedule, old.lineage_id).await?,
           None => true,
@@ -631,7 +640,7 @@ async fn inject_memory(
       {
         return Ok(StandsFor {
           row: Some(old.id),
-          elsewhere: false,
+          elsewhere: stands_elsewhere,
         });
       }
       let schedule = if scheduled {
@@ -735,10 +744,9 @@ async fn inject_memory(
       id
     }
   };
-  // A promise added follows what the file's rules came to stand near, one written over what it followed before.
   Ok(StandsFor {
     row: Some(row),
-    elsewhere: unfollowed && holder.is_none(),
+    elsewhere: stands_elsewhere,
   })
 }
 
@@ -777,12 +785,14 @@ async fn inject_memories(
     }
 
     for mut memory in ready {
-      let mut unfollowed = false;
+      let mut elsewhere = vec![];
       if let Some(schedule) = &mut memory.schedule {
         schedule.rules.retain_mut(|rule| match rule.near.as_mut().map(|near| &mut near.of) {
           Some(NearSource::Memory(id)) => {
             let stands = &written[id];
-            unfollowed |= stands.elsewhere || stands.row.is_none();
+            if stands.elsewhere || stands.row.is_none() {
+              elsewhere.push(stands.row);
+            }
             stands.row.map(|row| *id = row).is_some()
           }
           _ => true,
@@ -792,7 +802,7 @@ async fn inject_memories(
         .schedule
         .take_if(|schedule| schedule.rules.is_empty() && schedule.also.is_empty());
       let file_id = memory.id;
-      let stands = inject_memory(store, conn, brain, memory, unfollowed, maps, held, at, injected).await?;
+      let stands = inject_memory(store, conn, brain, memory, &elsewhere, maps, held, at, injected).await?;
       written.insert(file_id, stands);
     }
     waiting = later;
