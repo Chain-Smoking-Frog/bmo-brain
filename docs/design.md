@@ -860,8 +860,9 @@ judged on the brain's own record.
   Where no row says the same, that rule is left out, and the schedule with it where nothing else is left of it.
 - **A live promise a row of the file is written over keeps its own schedule** where the file's holds such a rule, a rule
   near a row passed over whose key's live row says something else, or a rule that, by what the brain's rows lean on now,
-  would lead back to the promise itself. So a promise that follows a live order is not moved to one held back in the
-  words that order had. None of these refuses the file. A circle of promises the file itself holds does.
+  would lead back to the promise itself. So a promise that follows a live order with a key is not moved to one held
+  back in the words that order had; for an order without a key nothing ties the file's row to it, and the promise is
+  moved. None of these refuses the file. A circle of promises the file itself holds does.
 - **A row of a file older than the schedules** leaves the schedule of the live row it supersedes as it was.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,
