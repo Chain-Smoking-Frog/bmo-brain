@@ -69,7 +69,9 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   which), then hold the older back, then record `told`. A fixed order is told of and not held back. Record `together`
   where both can be kept. Where the held order has a `schedule`, tell the owner that its times stop too, that a promise
   near it waits until it is approved or closed, and that a single time passing meanwhile never rings: give a new one
-  after the approval where it is still wanted. An order learned again under `replaces` takes its `schedule` anew.
+  after the approval where it is still wanted. An order learned again under `replaces` takes its `schedule` anew, and a
+  promise near the held one does not follow it: its turns from there end. Give that promise a `near` on the new id
+  (`brain_memory_version` with its `schedule`), or learn it again where it has closed already.
 - **A pair marked `reopened` is the owner's to decide:** they were told of it, and since then the held-back order was
   approved, a fix lifted or one of the two worded anew or replaced by an order learned in its place. Hold nothing back
   on your own again; ask them, in a sleep by one notice where none about the two stands yet. Then hold back the one
@@ -97,5 +99,6 @@ A failure comes back as a tool error whose text is JSON: `status`, `code` and `e
 | `not-found` | nothing has that id or key: find it again with `brain_brains`, `brain_subjects` or `brain_memories_list` |
 | `conflict` on `brain_conflicts_settled` | nothing was recorded. Neither order of a pair named `told` is held back or fixed: hold the older back first, or record `together`. One of them is no longer live: read the order that stands now and record that pair where the two still contradict |
 | `conflict` naming a row held back | it takes no fix and no other type; what the owner said is learned anew with its id under `replaces`, not `strengthens` |
+| `conflict` on `brain_memory_merge` saying a row is pending | approve it or close it before the merge; one held back only a person approves, in the console |
 | `conflict` | the row is not live, or a holder keeps it (the `error` names the holder): read the live version and act on it; never write over a holder's row |
 | `failed` | the service failed: call once more, then report the `error` |

@@ -327,7 +327,10 @@ approval.
 - Approving a held-back order is a person's act in the console; your `bmo/brain_move` to `active` is refused. Where
   the owner tells you to follow it again, learn it anew as theirs (`source` `owner`) with the held one's id under
   `replaces`, never under `strengthens`: a version of it would be held back too, so that call is refused. The new
-  order does not take over the held one's `schedule`: give it again in the same call.
+  order does not take over the held one's `schedule`: give it again in the same call. A promise `near` the held order
+  does not follow the new one either: it gets no more turns from it, and where it has rung before and has no other turn
+  left it is soon closed as `done`. In the same turn give each such promise a `near` on the new id
+  (`bmo/brain_schedule` `set`); where it has closed already, learn it again with that `near`.
 - While held back an order stays a `rule` or a `situation` and takes no fix.
 - A held-back order keeps its `key`. To write another under that key, name the held one under `replaces` in the same
   `bmo/brain_learn` where the owner's word overturns it, else ask the owner to approve it.

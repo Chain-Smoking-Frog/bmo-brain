@@ -1145,7 +1145,10 @@ a `pending` row does not ring, and an org brain takes none.
   and is not closed as ended meanwhile.
 - **The locks are taken in one order:** a read or write of one brain's schedules takes the brain first, then the
   memory rows, then the schedules. One that spans brains, for an anchor, a signal, a year of holidays or a room's new
-  number, takes the brains in the order of their ids.
+  number, takes the brains in the order of their ids. For the first three it lists the promises anew once it holds the
+  brains, so one written there meanwhile is reckoned too; one in a brain it does not hold is not. The list of a
+  brain's schedules and the delivery of a telling take no brain lock. A telling is looked at once more right before it
+  is sent, and one no longer owed, its order held back or closed meanwhile, is not sent.
 - **Signals** are what a unit says happened: an id, an event, its subjects, its moment and the agent that did
   it, never the words said. One is taken once by its id, and kept while a running promise may still read it,
   else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.

@@ -1634,8 +1634,9 @@ export interface components {
             memoriesAdded: number;
             /**
              * Format: int64
-             * @description Rows left out so that no order is revived or closed by a hold: a pending row of a live row's key, and a row
-             *     worded as an order this brain holds back.
+             * @description Rows left out so that no order is revived or closed by a hold and nothing but an order is held back: a pending
+             *     row of a live row's key, a row worded as an order this brain holds back, and a row that would be held back and is
+             *     no `rule` or `situation`.
              * @default 0
              */
             memoriesPassedOver: number;
