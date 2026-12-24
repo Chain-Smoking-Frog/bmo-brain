@@ -13,7 +13,7 @@ use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
-use bmo_brain_client::{ErrorCode, Health, NodeRef, Role, WireError};
+use bmo_brain_client::{ErrorCode, Health, NodeRef, RecallReport, RecallReportQuery, Role, WireError};
 use serde::de::DeserializeOwned;
 use tokio::sync::watch;
 
@@ -275,6 +275,13 @@ async fn no_route() -> ApiError {
   ApiError::new(ErrorCode::NoRoute, "No route answers at this method and path.")
 }
 
+async fn recall_times(
+  State(brain): State<Brain>,
+  Query(query): Query<RecallReportQuery>,
+) -> Answer<Json<RecallReport>> {
+  Ok(Json(brain.store.recall_report(&query).await?))
+}
+
 async fn health(State(brain): State<Brain>) -> Json<Health> {
   let reason = brain.store.unready().await;
   let searches = if reason.is_none() { brain.store.search_counts().await } else { Vec::new() };
@@ -295,6 +302,7 @@ async fn health(State(brain): State<Brain>) -> Json<Health> {
 pub fn router(brain: Brain) -> Router {
   Router::new()
     .route("/health", axum::routing::get(health))
+    .route("/recall-times", axum::routing::get(recall_times))
     .route("/events", axum::routing::get(events::events))
     .route("/discipline", axum::routing::get(discipline))
     .route("/console-manifest", axum::routing::get(console::manifest))

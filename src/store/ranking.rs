@@ -342,8 +342,18 @@ impl Store {
     keep(standing, &places);
   }
 
+  /// How many of these rows a recall asks the reranker about, of words with a vector or with none.
+  pub(super) fn to_rank(&self, standing: &[Weighed], vectored: bool) -> usize {
+    let most = |rows: i64| usize::try_from(rows.max(0)).unwrap_or(0);
+    if vectored {
+      most(self.rules.rank_rows).min(standing.len())
+    } else {
+      candidates(standing, most(self.rules.rerank_candidates)).len()
+    }
+  }
+
   /// The first `rank_rows` of these rows, as they stand, given the reranker's score against the turn's words,
-  /// `rank_turn` to an ask and one ask after another; answers whether any was scored. A further ask is made only
+  /// `rank_turn` to an ask and one ask after another; answers how many were scored. A further ask is made only
   /// where `left` of the recall's time is no shorter than the last one took, and none after one that failed.
   pub(super) async fn rerank_each(
     &self,
@@ -351,11 +361,11 @@ impl Store {
     words: &str,
     standing: &mut [Weighed],
     left: impl Fn() -> Duration,
-  ) -> bool {
-    let most = usize::try_from(self.rules.rank_rows.max(0)).unwrap_or(0).min(standing.len());
+  ) -> usize {
+    let most = self.to_rank(standing, true);
     let size = usize::try_from(self.rules.rank_turn).unwrap_or(1).max(1);
     let mut turn = Some(first);
-    let mut scored = false;
+    let mut scored = 0;
     for rows in standing[..most].chunks_mut(size) {
       let Some(admitted) = turn.take() else {
         break;
@@ -368,7 +378,7 @@ impl Store {
       for (weighed, score) in rows.iter_mut().zip(scores) {
         weighed.rerank = Some(score);
       }
-      scored = true;
+      scored += rows.len();
       let left = left();
       if left >= began.elapsed() {
         turn = self.reranker.admit(words, left);
@@ -378,14 +388,14 @@ impl Store {
   }
 
   /// `rerank_candidates` of these rows (`candidates`), each group of them ordered again by the reranker's scores against the turn's words and cut before the largest drop between two neighbours of at
-  /// least `rerank_cliff`; every row as it stood where the reranker gave no scores. Answers whether it gave them.
-  pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) -> bool {
+  /// least `rerank_cliff`; every row as it stood where the reranker gave no scores. Answers how many it scored,
+  /// none where it gave no scores.
+  pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) -> Option<usize> {
     let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
     let places = candidates(standing, most);
     let documents: Vec<String> = places.iter().map(|at| document(&standing[*at])).collect();
-    let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
-      return false;
-    };
+    let scores = self.reranker.scores(turn, words, &documents).await?;
+    let scored = scores.len();
     keep(standing, &places);
     standing.truncate(scores.len());
     for (weighed, score) in standing.iter_mut().zip(scores) {
@@ -405,6 +415,6 @@ impl Store {
       kept.extend(group);
     }
     *standing = kept;
-    true
+    Some(scored)
   }
 }

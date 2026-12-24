@@ -80,7 +80,7 @@ fn embedded(text: &str) -> Vec<f32> {
 #[derive(Clone)]
 pub(crate) struct Gate {
   pub(crate) down: Arc<AtomicBool>,
-  asks: Arc<AtomicUsize>,
+  pub(crate) asks: Arc<AtomicUsize>,
   /// Whether the model named is out of the stand-in's table: it answers every ask for it as a gateway answers
   /// a model it does not hold, naming the model in its own words.
   unknown: Arc<AtomicBool>,

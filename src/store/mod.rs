@@ -27,6 +27,7 @@ pub mod ranking;
 pub(crate) mod reading;
 mod readings;
 pub mod recall;
+mod recall_times;
 pub(crate) mod recalls;
 pub mod rerank;
 pub mod rooms;

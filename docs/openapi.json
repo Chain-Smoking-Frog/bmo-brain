@@ -1052,6 +1052,78 @@
         ],
         "type": "object"
       },
+      "KeptRecall": {
+        "description": "One kept recall.",
+        "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "byMeaning": {
+            "description": "Whether it searched by meaning; null where it was not to.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "choosingMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "embeddingMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "outcome": {
+            "description": "`whole`, `short`, `cut` or `failed`.",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "`turn`, `step` or `shared`.",
+            "type": "string"
+          },
+          "ranked": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rankingMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "readingMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "toRank": {
+            "description": "The rows the reranker was to score within the recall, and those it did.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalMs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brainId",
+          "at",
+          "purpose",
+          "totalMs",
+          "readingMs",
+          "embeddingMs",
+          "rankingMs",
+          "choosingMs",
+          "toRank",
+          "ranked",
+          "byMeaning",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "Layer": {
         "description": "A heading in a brain's table of contents.",
         "properties": {
@@ -2898,6 +2970,133 @@
             "type": "string"
           }
         ]
+      },
+      "RecallReport": {
+        "description": "What the recalls kept in a span came to, times in milliseconds; a median is null where none was kept.",
+        "properties": {
+          "choosingMedianMs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cut": {
+            "description": "Those whose caller left before their answer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "embeddingMedianMs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "maxMs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "medianMs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "over": {
+            "description": "Those past `recall_ms`.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "p95Ms": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rankedAll": {
+            "description": "Of those with rows to rerank: all of them ranked, some and none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rankedNone": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rankedSome": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rankingMedianMs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "readingMedianMs": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "readsWaiting": {
+            "description": "The asks waiting now to be read after their answer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recalls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "short": {
+            "description": "Those handed a short answer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "since": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "slowest": {
+            "description": "The slowest ten, slowest first.",
+            "items": {
+              "$ref": "#/components/schemas/KeptRecall"
+            },
+            "type": "array"
+          },
+          "until": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "recalls",
+          "over",
+          "short",
+          "cut",
+          "medianMs",
+          "p95Ms",
+          "maxMs",
+          "readingMedianMs",
+          "embeddingMedianMs",
+          "rankingMedianMs",
+          "choosingMedianMs",
+          "rankedAll",
+          "rankedSome",
+          "rankedNone",
+          "readsWaiting",
+          "slowest"
+        ],
+        "type": "object"
       },
       "RecallState": {
         "description": "What the recalls of the last quarter hour come to: the first of these that holds, `well` where none does or\nfewer than five recalls ended.",
@@ -9842,6 +10041,72 @@
         "summary": "Join the keys one person is known by, in every brain: the subjects under any of them become one, found by each; zeros where nothing was left to join.",
         "tags": [
           "brains"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden"
+        ],
+        "x-console": "closed"
+      }
+    },
+    "/recall-times": {
+      "get": {
+        "operationId": "readRecallTimes",
+        "parameters": [
+          {
+            "description": "The day before `until` where unsaid.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "description": "The day before `until` where unsaid.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Now where unsaid.",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "description": "Now where unsaid.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecallReport"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "What the recalls kept in a span of time came to.",
+        "tags": [
+          "health"
         ],
         "x-codes": [
           "bad-request",

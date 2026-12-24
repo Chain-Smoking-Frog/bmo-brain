@@ -192,6 +192,70 @@ pub struct RecallTimes {
   pub choosing_ms: i64,
 }
 
+/// The span of kept recalls a report reads, in milliseconds since the epoch.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecallReportQuery {
+  /// The day before `until` where unsaid.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub since: Option<i64>,
+  /// Now where unsaid.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub until: Option<i64>,
+}
+
+/// What the recalls kept in a span came to, times in milliseconds; a median is null where none was kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallReport {
+  pub since: i64,
+  pub until: i64,
+  pub recalls: i64,
+  /// Those past `recall_ms`.
+  pub over: i64,
+  /// Those handed a short answer.
+  pub short: i64,
+  /// Those whose caller left before their answer.
+  pub cut: i64,
+  pub median_ms: Option<i64>,
+  pub p95_ms: Option<i64>,
+  pub max_ms: Option<i64>,
+  pub reading_median_ms: Option<i64>,
+  pub embedding_median_ms: Option<i64>,
+  pub ranking_median_ms: Option<i64>,
+  pub choosing_median_ms: Option<i64>,
+  /// Of those with rows to rerank: all of them ranked, some and none.
+  pub ranked_all: i64,
+  pub ranked_some: i64,
+  pub ranked_none: i64,
+  /// The asks waiting now to be read after their answer.
+  pub reads_waiting: i64,
+  /// The slowest ten, slowest first.
+  pub slowest: Vec<KeptRecall>,
+}
+
+/// One kept recall.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptRecall {
+  pub brain_id: i64,
+  pub at: i64,
+  /// `turn`, `step` or `shared`.
+  pub purpose: String,
+  pub total_ms: i64,
+  pub reading_ms: i64,
+  pub embedding_ms: i64,
+  pub ranking_ms: i64,
+  pub choosing_ms: i64,
+  /// The rows the reranker was to score within the recall, and those it did.
+  pub to_rank: i64,
+  pub ranked: i64,
+  /// Whether it searched by meaning; null where it was not to.
+  pub by_meaning: Option<bool>,
+  /// `whole`, `short`, `cut` or `failed`.
+  pub outcome: String,
+}
+
 /// The reranker that ranks a recall's searched part again, and what the recalls since the service started came
 /// to.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

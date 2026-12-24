@@ -467,7 +467,12 @@ async fn the_clock_lets_go_of_old_changes_and_times_and_of_nothing_a_held_brain_
   };
   assert_eq!(noted(0).await, 0);
   assert!(noted(after.id).await > 0);
-  let times: Vec<i64> = sqlx::query_scalar("SELECT at FROM recall_times").fetch_all(pool).await.unwrap();
+  // The recalls above leave rows of their own, of the last minutes.
+  let times: Vec<i64> = sqlx::query_scalar("SELECT at FROM recall_times WHERE at < $1")
+    .bind(at - 24 * 60 * 60 * 1_000)
+    .fetch_all(pool)
+    .await
+    .unwrap();
   assert_eq!(times, [at - 29 * 24 * 60 * 60 * 1_000]);
 
   late.commit().await.unwrap();

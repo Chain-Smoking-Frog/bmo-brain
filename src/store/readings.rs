@@ -201,6 +201,11 @@ pub(super) fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: us
 }
 
 impl Store {
+  /// How many asks stand in line to be read.
+  pub(super) fn reads_waiting(&self) -> i64 {
+    i64::try_from(self.readings.line().waiting.len()).unwrap_or(i64::MAX)
+  }
+
   /// Whether an answered ask is read again.
   pub(super) fn reads(&self) -> bool {
     self.readings.model.is_some()

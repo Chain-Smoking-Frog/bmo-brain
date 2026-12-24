@@ -642,6 +642,9 @@ The brain answers a block and a list of what it chose.
   of the rows of more than half of those that had rows for it; `words-only`, more than half of those to search
   by meaning searched by words alone. A brain naming no reranker is never `unranked`, and one naming no
   embedding model never `words-only`.
+- **Each of those recalls, and each shared one, leaves its times** once it is answered or left: its whole and
+  stage times, the rows the reranker was to rank and did, whether it searched by meaning and how it ended, with
+  no words of the ask. They are kept `recall_times_days`.
 - **What is owed always stands.** Every live `followup`, `promise`, `check` and `state` row about an `item`
   subject the turn names, and every live `rule` about a `room` or `person` subject it names, its room and its
   speakers among them, and every live `name` about a `person` subject it names, is handed out first in the

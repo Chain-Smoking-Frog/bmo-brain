@@ -935,6 +935,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/recall-times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the recalls kept in a span of time came to. */
+        get: operations["readRecallTimes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/room-moves": {
         parameters: {
             query?: never;
@@ -1374,6 +1391,36 @@ export interface components {
              * @description The subjects merged into the one standing for the person.
              */
             subjects: number;
+        };
+        /** @description One kept recall. */
+        KeptRecall: {
+            /** Format: int64 */
+            at: number;
+            /** Format: int64 */
+            brainId: number;
+            /** @description Whether it searched by meaning; null where it was not to. */
+            byMeaning: boolean | null;
+            /** Format: int64 */
+            choosingMs: number;
+            /** Format: int64 */
+            embeddingMs: number;
+            /** @description `whole`, `short`, `cut` or `failed`. */
+            outcome: string;
+            /** @description `turn`, `step` or `shared`. */
+            purpose: string;
+            /** Format: int64 */
+            ranked: number;
+            /** Format: int64 */
+            rankingMs: number;
+            /** Format: int64 */
+            readingMs: number;
+            /**
+             * Format: int64
+             * @description The rows the reranker was to score within the recall, and those it did.
+             */
+            toRank: number;
+            /** Format: int64 */
+            totalMs: number;
         };
         /** @description A heading in a brain's table of contents. */
         Layer: {
@@ -2111,6 +2158,60 @@ export interface components {
         };
         /** @description Which part of the block a memory was chosen for. */
         RecallPart: "core" | "searched";
+        /** @description What the recalls kept in a span came to, times in milliseconds; a median is null where none was kept. */
+        RecallReport: {
+            /** Format: int64 */
+            choosingMedianMs: number | null;
+            /**
+             * Format: int64
+             * @description Those whose caller left before their answer.
+             */
+            cut: number;
+            /** Format: int64 */
+            embeddingMedianMs: number | null;
+            /** Format: int64 */
+            maxMs: number | null;
+            /** Format: int64 */
+            medianMs: number | null;
+            /**
+             * Format: int64
+             * @description Those past `recall_ms`.
+             */
+            over: number;
+            /** Format: int64 */
+            p95Ms: number | null;
+            /**
+             * Format: int64
+             * @description Of those with rows to rerank: all of them ranked, some and none.
+             */
+            rankedAll: number;
+            /** Format: int64 */
+            rankedNone: number;
+            /** Format: int64 */
+            rankedSome: number;
+            /** Format: int64 */
+            rankingMedianMs: number | null;
+            /** Format: int64 */
+            readingMedianMs: number | null;
+            /**
+             * Format: int64
+             * @description The asks waiting now to be read after their answer.
+             */
+            readsWaiting: number;
+            /** Format: int64 */
+            recalls: number;
+            /**
+             * Format: int64
+             * @description Those handed a short answer.
+             */
+            short: number;
+            /** Format: int64 */
+            since: number;
+            /** @description The slowest ten, slowest first. */
+            slowest: components["schemas"]["KeptRecall"][];
+            /** Format: int64 */
+            until: number;
+        };
         /**
          * @description What the recalls of the last quarter hour come to: the first of these that holds, `well` where none does or
          *     fewer than five recalls ended.
@@ -5308,6 +5409,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonJoined"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    readRecallTimes: {
+        parameters: {
+            query?: {
+                /** @description The day before `until` where unsaid. */
+                since?: number | null;
+                /** @description Now where unsaid. */
+                until?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecallReport"];
                 };
             };
             400: components["responses"]["BadRequest"];

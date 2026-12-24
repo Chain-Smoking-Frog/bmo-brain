@@ -214,6 +214,16 @@ enum Purpose {
 }
 
 impl Purpose {
+  /// What a kept recall's row says it was for.
+  fn name(self) -> &'static str {
+    match self {
+      Self::Turn => "turn",
+      Self::Step => "step",
+      Self::Probe => "probe",
+      Self::Shared(_) => "shared",
+    }
+  }
+
   /// The brain of the agent a shared reading is for.
   fn reader(self) -> Option<i64> {
     match self {
@@ -445,6 +455,9 @@ impl Store {
     }
     let timed = purpose != Purpose::Probe && !explain;
     let mut watch = self.recalls.watch(timed);
+    if timed {
+      watch.keeping(self.clone(), brain_id, purpose.name());
+    }
     let answer = if timed {
       self.raced(&mut watch, brain_id, ask, purpose, budget).await
     } else {
@@ -452,7 +465,8 @@ impl Store {
     };
     match &answer {
       Err(Fault::BadRequest(_) | Fault::NotFound(_)) => watch.refused(),
-      _ => watch.ended(),
+      Err(_) => watch.failed(),
+      Ok(_) => watch.ended(),
     }
     answer
   }
@@ -691,20 +705,27 @@ impl Store {
         self.shortlist(&mut found.standing);
       }
       let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
+      let rows = if to_rank { self.to_rank(&found.standing, found.query.is_some()) } else { 0 };
+      progress.rows(rows, 0);
       let end = self.before_end(self.rules.answer_reserve_ms);
       let left = || end.saturating_sub(progress.elapsed());
       match self.reranker.admit(&ask.words, left()) {
         Some(admitted) => {
           self.commit_recall(tx).await?;
           progress.enter(Stage::Ranking);
-          let answered = match &found.query {
+          let (answered, ranked) = match &found.query {
             // The rows are asked about in the order of the score they have without the reranker.
             Some(query) => {
               self.scored(query, &situation, &found.recollection, at, &mut found.standing);
-              self.rerank_each(admitted, &ask.words, &mut found.standing, left).await
+              let ranked = self.rerank_each(admitted, &ask.words, &mut found.standing, left).await;
+              (ranked > 0, ranked)
             }
-            None => self.rerank(admitted, &ask.words, &mut found.standing).await,
+            None => {
+              let ranked = self.rerank(admitted, &ask.words, &mut found.standing).await;
+              (ranked.is_some(), ranked.unwrap_or(0))
+            }
           };
+          progress.rows(rows, ranked);
           self.reranker.counted(answered);
           if to_rank {
             progress.ranked(found.standing.iter().any(|weighed| weighed.rerank.is_some()));

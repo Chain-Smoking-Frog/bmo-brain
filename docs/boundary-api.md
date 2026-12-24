@@ -78,6 +78,14 @@ kill.
 
 ## Health
 
+`GET /recall-times?since&until` (milliseconds; the day up to now where unsaid) answers what the turns', steps'
+and shared recalls kept in that span came to: `since`, `until`, `recalls`, `over` (past `recall_ms`), `short`,
+`cut` (left by their caller), `medianMs`, `p95Ms`, `maxMs`, `readingMedianMs`, `embeddingMedianMs`,
+`rankingMedianMs`, `choosingMedianMs` (each null where none was kept), of those with rows to rerank `rankedAll`,
+`rankedSome` and `rankedNone`, `readsWaiting` (the asks in line to be read now) and `slowest`, ten at most, each
+`brainId`, `at`, `purpose`, `totalMs`, the four stage times, `toRank`, `ranked`, `byMeaning` and `outcome`
+(`whole`, `short`, `cut` or `failed`). No words of an ask are kept, and the console's token does not reach it.
+
 `GET /health` answers `ready`, `reason` (null when ready), `version`, `rules`, the numbers the brain reads by, and
 `searches`, each brain's count of its asks by words: `brainId`, `asks` and `misses` (`docs/design.md`, 「What the
 brain counts」), for every brain that has been asked; and `embedding`, null where the configuration names none,

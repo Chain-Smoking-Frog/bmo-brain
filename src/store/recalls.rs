@@ -8,6 +8,9 @@ use std::time::Duration;
 use bmo_brain_client::{RecallHealth, RecallState, RecallTimes};
 use tokio::time::Instant;
 
+use super::Store;
+use super::recall_times::Timed;
+
 /// How long a recall counts in the health answer after it ended.
 const WINDOW: Duration = Duration::from_secs(15 * 60);
 
@@ -54,6 +57,9 @@ struct Marks {
   stages: [Duration; 4],
   ranked: Option<bool>,
   meant: Option<bool>,
+  /// The rows the reranker was to score, and those it did.
+  rows_to_rank: usize,
+  rows_ranked: usize,
 }
 
 /// What a recall's own task says of it as it goes, read by its caller, which may answer before the task ends.
@@ -91,6 +97,11 @@ impl Progress {
     self.marks().ranked = Some(ranked);
   }
 
+  pub(crate) fn rows(&self, to_rank: usize, ranked: usize) {
+    let mut marks = self.marks();
+    (marks.rows_to_rank, marks.rows_ranked) = (to_rank, ranked);
+  }
+
   pub(crate) fn meant(&self, meant: bool) {
     self.marks().meant = Some(meant);
   }
@@ -104,6 +115,9 @@ pub(crate) struct Watch<'a> {
   counted: bool,
   cut: bool,
   short: bool,
+  failed: bool,
+  /// Where its times are kept, the brain it read and what for.
+  kept: Option<(Store, i64, &'static str)>,
 }
 
 impl Watch<'_> {
@@ -114,6 +128,17 @@ impl Watch<'_> {
   /// The recall came to an answer or a failure of its own.
   pub(crate) fn ended(&mut self) {
     self.cut = false;
+  }
+
+  /// The recall's times are kept as it ends.
+  pub(crate) fn keeping(&mut self, store: Store, brain_id: i64, purpose: &'static str) {
+    self.kept = Some((store, brain_id, purpose));
+  }
+
+  /// The recall came to a failure.
+  pub(crate) fn failed(&mut self) {
+    self.ended();
+    self.failed = true;
   }
 
   /// The recall is handed a short answer.
@@ -136,6 +161,24 @@ impl Drop for Watch<'_> {
     let marks = self.progress.marks();
     let mut stages = marks.stages;
     stages[marks.stage as usize] += now - marks.entered;
+    if let Some((store, brain_id, purpose)) = self.kept.take() {
+      let outcome = match () {
+        () if self.cut => "cut",
+        () if self.failed => "failed",
+        () if self.short => "short",
+        () => "whole",
+      };
+      store.keep_recall_time(Timed {
+        brain_id,
+        purpose,
+        total_ms: millis(now - self.progress.started),
+        stages: stages.map(millis),
+        to_rank: marks.rows_to_rank,
+        ranked: marks.rows_ranked,
+        by_meaning: marks.meant,
+        outcome,
+      });
+    }
     let mut ended = self.recalls.ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     prune(&mut ended);
     ended.push_back(Ended {
@@ -148,6 +191,10 @@ impl Drop for Watch<'_> {
       meant: marks.meant,
     });
   }
+}
+
+fn millis(time: Duration) -> i64 {
+  i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn prune(ended: &mut VecDeque<Ended>) {
@@ -172,6 +219,8 @@ impl Recalls {
       stages: [Duration::ZERO; 4],
       ranked: None,
       meant: None,
+      rows_to_rank: 0,
+      rows_ranked: 0,
     };
     Watch {
       recalls: self,
@@ -182,6 +231,8 @@ impl Recalls {
       counted,
       cut: true,
       short: false,
+      failed: false,
+      kept: None,
     }
   }
 
@@ -217,11 +268,10 @@ impl Recalls {
     } else {
       RecallState::Well
     };
-    let ms = |time: Duration| i64::try_from(time.as_millis()).unwrap_or(i64::MAX);
     let longest = ended.iter().max_by_key(|recall| recall.took).map(|recall| {
-      let [reading, embedding, ranking, choosing] = recall.stages.map(ms);
+      let [reading, embedding, ranking, choosing] = recall.stages.map(millis);
       RecallTimes {
-        total_ms: ms(recall.took),
+        total_ms: millis(recall.took),
         cut: recall.cut,
         reading_ms: reading,
         embedding_ms: embedding,
