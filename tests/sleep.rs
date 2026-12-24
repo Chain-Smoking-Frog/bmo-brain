@@ -1552,7 +1552,8 @@ async fn a_promise_near_an_order_a_brain_file_does_not_revive_stands_near_the_he
   client.memory_add(brain, &promise).await.unwrap();
   let file = client.export(brain, &ExportQuery::default()).await.unwrap();
   // Worded anew before it is held back, so the row that stands is not the one the file names.
-  let anew = client.memory_version(brain, order.id, &worded(NEVER, 2_000)).await.unwrap();
+  let good = worded("Answer the lantern club in good verse.", 2_000);
+  let anew = client.memory_version(brain, order.id, &good).await.unwrap();
   let held = client
     .memory_move(brain, anew.id, &moved_to(MemoryStatus::Pending, Some(WHY)))
     .await
@@ -1565,6 +1566,73 @@ async fn a_promise_near_an_order_a_brain_file_does_not_revive_stands_near_the_he
   let rules = serde_json::to_value(&added.schedule.as_ref().unwrap().rules).unwrap();
   assert_eq!(rules[0]["near"]["of"]["memory"], held.id, "{rules}");
   assert_eq!(client.schedule_status(brain, added.id).await.unwrap().next_at, None);
+}
+
+#[tokio::test]
+async fn a_promise_near_a_row_passed_over_never_stands_near_a_live_order_of_its_key_in_other_words() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let daily = || Some(schedule(serde_json::json!([{ "every": { "unit": "day" } }])));
+  let order = |key: Option<&str>, text: &str| NewMemory {
+    key: key.map(str::to_owned),
+    schedule: daily(),
+    ..owners(text, 1_000)
+  };
+  let (key, tune) = (Some("rules:verse"), "Tune the lute.");
+  // What a brain exports that holds the order, held back or not, and a promise an hour before it.
+  let file = async |agent: &str, held: bool| {
+    let source = brain_for(client, agent).await;
+    let order = if held {
+      held_order(client, source, order(key, VERSE)).await
+    } else {
+      client.memory_add(source, &order(key, VERSE)).await.unwrap()
+    };
+    let promise = NewMemory {
+      schedule: Some(schedule(serde_json::json!([hour_before(order.id)]))),
+      ..memory("fact", tune, 5, &[])
+    };
+    client.memory_add(source, &promise).await.unwrap();
+    client.export(source, &ExportQuery::default()).await.unwrap()
+  };
+
+  // The brain holds back an order in the row's words, and another live one has its key.
+  let brain = brain_of(client).await;
+  let live = client.memory_add(brain, &order(key, NEVER)).await.unwrap();
+  let held = held_order(client, brain, order(None, VERSE)).await;
+  assert_eq!(injected(client, brain, file("agent-b", false).await).await, (1, 0, 1));
+  let promise = saying(client, brain, tune).await.remove(0).schedule.unwrap();
+  let rules = serde_json::to_value(&promise.rules).unwrap();
+  assert_eq!(rules[0]["near"]["of"]["memory"], held.id, "{rules}, the live one being {}", live.id);
+
+  // No row of the brain says what the file's held back one does.
+  let other = brain_for(client, "agent-c").await;
+  client.memory_add(other, &order(key, NEVER)).await.unwrap();
+  assert_eq!(injected(client, other, file("agent-d", true).await).await, (1, 0, 1));
+  assert_eq!(saying(client, other, tune).await.remove(0).schedule, None);
+}
+
+#[tokio::test]
+async fn a_brain_file_older_than_the_schedules_leaves_the_schedule_of_the_row_it_writes_over() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let order = |text: &str, rules: Option<Schedule>| NewMemory {
+    key: Some("rules:verse".to_owned()),
+    schedule: rules,
+    ..owners(text, 1_000)
+  };
+  let daily = schedule(serde_json::json!([{ "every": { "unit": "day" } }]));
+  let file = of_shape_seven(&file_of(client, "agent-b", &order(NEVER, None)).await);
+
+  let live = brain_of(client).await;
+  let standing = client.memory_add(live, &order(VERSE, Some(daily.clone()))).await.unwrap();
+  let held = brain_for(client, "agent-c").await;
+  let waiting = held_order(client, held, order(VERSE, Some(daily))).await;
+  for (brain, before) in [(live, standing), (held, waiting)] {
+    assert_eq!(injected(client, brain, file.clone()).await, (0, 1, 0));
+    let row = keyed(client, brain).await;
+    assert_eq!((row.text.as_str(), row.status), (NEVER, before.status));
+    assert!(row.schedule.is_some() && row.schedule == before.schedule, "{:?}", row.schedule);
+  }
 }
 
 #[tokio::test]

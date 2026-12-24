@@ -500,7 +500,8 @@ async fn inject_nodes(
 /// added where no row holds its key. Passed over are a pending row of a live row's key, a row that would be held
 /// back and is of no order's type, and a row that would stand, not held back itself, in the words of an order the
 /// brain holds back, `held`, unless the row of its key says the same already. Answered is the row that stands for
-/// it; for one passed over, the live row of its key, else the held back order in its words, else none.
+/// it; for one passed over, the live row of its key where that says the same, else the held back order in its
+/// words, else none.
 #[allow(clippy::too_many_arguments)]
 async fn inject_memory(
   store: &Store,
@@ -568,19 +569,19 @@ async fn inject_memory(
     memory.recall_condition.as_deref(),
     subject_ids.iter().copied(),
   );
-  let revives = hold.is_none()
-    && held.contains_key(&words)
-    && match &holder {
-      Some(old) => {
-        let about = subject_ids_of(conn, &[old.id]).await?;
-        said(&old.kind, &old.text, old.recall_condition.as_deref(), about) != words
-      }
-      None => true,
-    };
+  let says_same = match &holder {
+    Some(old) => {
+      let about = subject_ids_of(conn, &[old.id]).await?;
+      said(&old.kind, &old.text, old.recall_condition.as_deref(), about) == words
+    }
+    None => false,
+  };
+  let revives = hold.is_none() && held.contains_key(&words) && !says_same;
   let holds_no_order = hold.is_some() && !ORDER_TYPES.contains(&memory.kind.as_str());
   if (over_live && status == MemoryStatus::Pending) || holds_no_order || revives {
     injected.memories_passed_over += 1;
-    return Ok(holder.map(|old| old.id).or_else(|| held.get(&words).copied()));
+    let same = holder.filter(|_| says_same).map(|old| old.id);
+    return Ok(same.or_else(|| held.get(&words).copied()));
   }
   let fixed = memory.fixed && hold.is_none();
   match &holder {
