@@ -1575,7 +1575,7 @@ export interface components {
              *     }
              */
             reranker: components["schemas"]["RerankerHealth"];
-            /** @description The numbers the brain reads by. A client passes over a rule it does not know. */
+            /** @description The numbers the brain reads by. */
             rules: components["schemas"]["Rules"];
             /**
              * @description Each asked brain's count of its asks by words and of its misses.

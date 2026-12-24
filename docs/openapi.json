@@ -1288,7 +1288,7 @@
           },
           "rules": {
             "$ref": "#/components/schemas/Rules",
-            "description": "The numbers the brain reads by. A client passes over a rule it does not know."
+            "description": "The numbers the brain reads by."
           },
           "searches": {
             "default": [],
