@@ -661,6 +661,19 @@ async fn the_executable_writes_an_episode_and_a_learning_into_the_agents_brain()
     written.subjects
   );
 
+  // A room given as two quote marks links no room, neither that nor the turn's.
+  let quoted = called(
+    &served,
+    "brain_learn",
+    json!({ "type": "fact", "text": "The member plays the cello.", "source": "own", "room": "\"\"" }),
+    "agent-a",
+    "7",
+  );
+  assert_eq!(quoted["isError"], json!(false), "{quoted}");
+  let quoted_id = quoted["structuredContent"]["written"]["id"].as_i64().unwrap();
+  let written = served.client.memory(brain.id, quoted_id).await.unwrap();
+  assert!(written.subjects.iter().all(|subject| subject.kind != "room"), "{:?}", written.subjects);
+
   // A memory written with the two situations, and the list narrowed by one of them.
   let conditioned = called(
     &served,

@@ -446,8 +446,8 @@ The brain answers a block and a list of what it chose.
 - **The core carries the head of each speaker's sheet:** the first of their facts in the sheet's order
   (「Rooms, people and rules」), at most the core's cap per speaker, eight where the configuration names
   none. A person's sheet can hold hundreds of facts and a turn has room for a few; the rest of a speaker's
-  facts, and their names, reach a turn only through the searched part, scored and capped as any other row
-  is.
+  facts reach a turn only through the searched part, scored and capped as any other row is. Their names are
+  owed to the turn (below).
 - **The core carries what a holder left:** each live held row of the brain that stands before every turn or
   attaches by its nodes (「What a holder leaves」), by
   holder and then by the key the holder gave it, ahead of the searched part and never among its candidates,
@@ -545,9 +545,10 @@ The brain answers a block and a list of what it chose.
   embedding model never `words-only`.
 - **What is owed always stands.** Every live `followup`, `promise`, `check` and `state` row about an `item`
   subject the turn names, and every live `rule` about a `room` or `person` subject it names, its room and its
-  speakers among them, is handed out first in the searched part, whatever its activation, the budget and the
-  selection say. A rule about a room is owed only to a turn that names one of its rooms, so what a person was
-  granted in one room is not owed in another.
+  speakers among them, and every live `name` about a `person` subject it names, is handed out first in the
+  searched part, whatever its activation, the budget and the selection say. A rule or a name about a room is
+  owed only to a turn that names one of its rooms, so what a person was granted or is called in one room is not
+  owed in another.
 - **The order** of the searched part is activation, highest first; between equal ones importance, highest
   first; then the latest use, a row never used after the used ones.
 - **Selection is Maximal Marginal Relevance** (Carbonell and Goldstein 1998) over that order, the activation

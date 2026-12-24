@@ -36,9 +36,11 @@ its situation alone.
 
 ## Reading
 
-- The Reference block a turn carries is the brain's recall: what the speakers are called, their most important and
-  newest facts, the room's memories that are due, the rows the turn's events woke, and the brain's index. A line
-  marked as handed to this session already is one you saw earlier in it.
+- The Reference block a turn carries is the brain's recall: the speakers' most important and newest facts, the
+  room's memories that are due, the rows the turn's events woke, and the brain's index. A line marked as handed
+  to this session already is one you saw earlier in it.
+- A person the recall names, a speaker among them, comes with their recorded names, those about no room or about
+  this room; a step hands them once a session. Whatever else you need, you look up.
 - Look up what the recall does not hold before you answer:
   - a person's fact, a room's memory, a name: `bmo use bmo/brain_list --json '{"subject": {"type": "person",
     "key": "<their id>"}, "type": "name"}'`; leave `words` out when a type is what you want, since a word search

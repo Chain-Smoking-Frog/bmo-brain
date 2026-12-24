@@ -151,8 +151,9 @@ impl Store {
     )
   }
 
-  /// The live rows owed to these subjects, outside the core: what is owed to an item among them, and the rules of
-  /// a room or a person among them, a rule about a room only where one of its rooms is among them.
+  /// The live rows owed to these subjects, outside the core: what is owed to an item among them, the rules of a
+  /// room or a person among them, and the names of a person among them, a person's rule or name about a room only
+  /// where one of its rooms is among them.
   async fn owed(
     &self,
     conn: &mut PgConnection,
@@ -166,7 +167,11 @@ impl Store {
        JOIN subjects s ON s.id = ms.subject_id JOIN memories m ON m.id = ms.memory_id WHERE s.id = ANY($4) \
        AND (s.type = 'item' AND m.type = ANY($2) OR m.type = 'rule' AND (s.type = 'room' \
          OR s.type = 'person' AND NOT EXISTS (SELECT 1 FROM memory_subjects r JOIN subjects rs \
-           ON rs.id = r.subject_id WHERE r.memory_id = m.id AND rs.type = 'room'))))"
+           ON rs.id = r.subject_id WHERE r.memory_id = m.id AND rs.type = 'room')) \
+       OR m.type = 'name' AND s.type = 'person' AND (NOT EXISTS (SELECT 1 FROM memory_subjects r \
+           JOIN subjects rs ON rs.id = r.subject_id WHERE r.memory_id = m.id AND rs.type = 'room') \
+         OR EXISTS (SELECT 1 FROM memory_subjects r JOIN subjects rs ON rs.id = r.subject_id \
+           WHERE r.memory_id = m.id AND rs.type = 'room' AND rs.id = ANY($4)))))"
     ))
     .bind(brain_id)
     .bind(OWED.map(str::to_owned).to_vec())
