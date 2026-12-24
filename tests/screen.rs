@@ -797,6 +797,17 @@ async fn the_consoles_token_reaches_the_screens_routes_with_the_administrators_r
   let (status, body) =
     relayed(&served, reqwest::Method::DELETE, &format!("/brains/{brain}"), Some("administrator")).await;
   assert_eq!((status, code(&body)), (403, "forbidden".to_owned()));
+  let path = format!("/brains/{brain}/schedules");
+  assert_eq!(relayed(&served, get.clone(), &path, Some("administrator")).await.0, 200);
+  let path = format!("/brains/{brain}/memories/1/schedule");
+  assert_eq!(relayed(&served, get.clone(), &path, Some("administrator")).await.0, 404);
+  // Past the console's gate, each is judged on the body it was not given.
+  assert_eq!(relayed(&served, reqwest::Method::PATCH, &path, Some("administrator")).await.0, 400);
+  let posted = reqwest::Method::POST;
+  assert_eq!(relayed(&served, posted, "/schedule-previews", Some("administrator")).await.0, 400);
+  let (status, body) =
+    relayed(&served, reqwest::Method::PUT, "/holidays/KR/2090", Some("administrator")).await;
+  assert_eq!((status, code(&body)), (403, "forbidden".to_owned()));
   let (status, body) = relayed(&served, get.clone(), "/discipline", Some("administrator")).await;
   assert_eq!((status, code(&body)), (403, "forbidden".to_owned()));
   // With no bundle built, the manifest is not found, so a console leaves the brain out.

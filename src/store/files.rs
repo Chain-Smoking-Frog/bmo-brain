@@ -805,10 +805,23 @@ impl Store {
         .fetch_all(&mut *conn)
         .await?
     };
+    // An import applies the live rows alone.
+    let live = memories
+      .iter()
+      .filter(|row| MemoryStatus::named(&row.status).is_some_and(MemoryStatus::is_live));
+    let held: BTreeSet<i64> = live.map(|row| row.id).collect();
     for row in &mut memories {
       if let Some(schedule) = &mut row.schedule {
         name_anew(&mut conn, brain_id, &mut schedule.0).await?;
+        // A turn near a memory no import brings, a closed one or another layer's, cannot be carried.
+        schedule.0.rules.retain(|rule| match rule.near.as_ref().map(|near| &near.of) {
+          Some(NearSource::Memory(id)) => held.contains(id),
+          _ => true,
+        });
       }
+      row
+        .schedule
+        .take_if(|schedule| schedule.0.rules.is_empty() && schedule.0.also.is_empty());
     }
     Ok(Exported {
       name: brain.name,

@@ -18,10 +18,6 @@ use bmo_brain_client::{
   Tending, TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
-use bmo_brain_client::{
-  Cursor, HolidayYear, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory,
-  TabledHolidays,
-};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{ErrorCode, MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
 use bmo_brain_client::{SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk};
@@ -548,44 +544,6 @@ async fn inject(State(brain): State<Brain>, Key(id): Key<i64>, body: Bytes) -> A
   Ok(created(brain.store.inject(id, body.to_vec()).await?))
 }
 
-async fn schedules(
-  State(brain): State<Brain>,
-  Key(id): Key<i64>,
-  Query(query): Query<Cursor>,
-) -> Answer<Json<Page<ScheduledMemory>>> {
-  Ok(Json(brain.store.schedules(id, &query).await?))
-}
-
-async fn schedule(
-  State(brain): State<Brain>,
-  Key((id, memory)): Key<(i64, i64)>,
-) -> Answer<Json<ScheduleStatus>> {
-  Ok(Json(brain.store.schedule_status(id, memory).await?))
-}
-
-async fn schedule_change(
-  State(brain): State<Brain>,
-  Key((id, memory)): Key<(i64, i64)>,
-  Body(body): Body<ScheduleChange>,
-) -> Answer<Json<ScheduleStatus>> {
-  Ok(Json(brain.store.schedule_change(id, memory, &body).await?))
-}
-
-async fn schedule_preview(
-  State(brain): State<Brain>,
-  Body(body): Body<SchedulePreview>,
-) -> Answer<Json<ScheduleReading>> {
-  Ok(Json(brain.store.schedule_preview(&body).await?))
-}
-
-async fn holidays_put(
-  State(brain): State<Brain>,
-  Key((country, year)): Key<(String, i32)>,
-  Body(body): Body<TabledHolidays>,
-) -> Answer<Json<HolidayYear>> {
-  Ok(Json(brain.store.holidays_put(&country, year, &body).await?))
-}
-
 /// The brain routes.
 pub fn routes() -> Router<Brain> {
   Router::new()
@@ -611,10 +569,6 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/memories/{memoryId}/versions", post(memory_version))
     .route("/brains/{brainId}/memories/{memoryId}/restorations", post(memory_restore))
     .route("/brains/{brainId}/memories/{memoryId}/fixed", put(memory_fix).delete(memory_unfix))
-    .route("/brains/{brainId}/schedules", get(schedules))
-    .route("/brains/{brainId}/memories/{memoryId}/schedule", get(schedule).patch(schedule_change))
-    .route("/schedule-previews", post(schedule_preview))
-    .route("/holidays/{country}/{year}", put(holidays_put))
     .route("/brains/{brainId}/merges", post(memory_merge))
     .route("/brains/{brainId}/nodes", post(node_add))
     .route(

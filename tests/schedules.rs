@@ -4,7 +4,7 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainKind, Cursor, ExportQuery, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain,
+  BrainKind, Cursor, ExportQuery, Learning, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain,
   NewMemory, Restoration, RunStanding, Schedule, ScheduleAction, ScheduleChange, SchedulePreview,
   TabledDay, TabledHolidays,
 };
@@ -63,6 +63,14 @@ fn change(action: ScheduleAction) -> ScheduleChange {
     to: None,
     until: None,
   }
+}
+
+fn learning(text: &str, schedule: Option<Schedule>, strengthens: Option<i64>) -> Learning {
+  serde_json::from_value(json!({
+    "type": "fact", "text": text, "source": "own", "strengthens": strengthens, "schedule": schedule,
+    "actorName": "writer-a"
+  }))
+  .expect("a learning")
 }
 
 /// The lineage's stored next turn, cursor and the moment its rules were set.
@@ -143,9 +151,14 @@ async fn a_row_that_is_not_active_does_not_ring_and_one_coming_back_owes_nothing
     labels: None,
     standing: None,
   };
-  served.client.memory_restore(brain, approved.id, &restoration).await.unwrap();
-  let restored = state(&served, waiting.lineage_id).await;
-  assert!(restored.0.is_some() && restored.1 >= closed.1, "{restored:?} after {closed:?}");
+  let restored = served.client.memory_restore(brain, approved.id, &restoration).await.unwrap();
+  let after = state(&served, waiting.lineage_id).await;
+  assert!(after.0.is_some() && after.1 >= closed.1, "{after:?} after {closed:?}");
+
+  let invalidated = moved(MemoryStatus::Invalidated);
+  served.client.memory_move(brain, restored.id, &invalidated).await.unwrap();
+  let wrong = state(&served, waiting.lineage_id).await;
+  assert_eq!((wrong.0, wrong.3.as_str()), (None, "stopped"));
 }
 
 #[tokio::test]
@@ -182,6 +195,47 @@ async fn a_merge_keeps_the_one_promise_and_refuses_two() {
   // The merged row's old number still names it.
   let status = served.client.schedule_status(brain, kept.id).await.unwrap();
   assert_eq!((status.memory_id, status.standing), (merged.id, RunStanding::Due));
+}
+
+#[tokio::test]
+async fn a_learning_makes_a_promise_and_the_one_strengthening_it_keeps_it() {
+  let served = Served::new().await;
+  let brain = brain_of(&served.client).await;
+  let first = served
+    .client
+    .learn(brain, &learning("Water the plants", Some(daily()), None))
+    .await
+    .unwrap();
+  let first = first.written.expect("a row");
+  assert_eq!(first.schedule.as_ref().map(|schedule| schedule.rules.len()), Some(1));
+
+  let again = learning("Water the plants and the herbs", None, Some(first.id));
+  let second = served.client.learn(brain, &again).await.unwrap().written.expect("a row");
+  assert_eq!(second.lineage_id, first.lineage_id);
+  assert_eq!(second.schedule, first.schedule);
+  assert!(state(&served, first.lineage_id).await.0.is_some());
+}
+
+#[tokio::test]
+async fn a_brain_file_whose_promise_leans_on_a_closed_memory_still_goes_in() {
+  let served = Served::new().await;
+  let brain = brain_of(&served.client).await;
+  let class = served.client.memory_add(brain, &promise("The class", daily())).await.unwrap();
+  let near =
+    schedule(json!({ "zone": "Asia/Seoul", "rules": [{ "near": { "of": { "memory": class.id } } }] }));
+  served.client.memory_add(brain, &promise("Leave for class", near)).await.unwrap();
+  served.client.memory_move(brain, class.id, &moved(MemoryStatus::Done)).await.unwrap();
+
+  let file = served.client.export(brain, &ExportQuery::default()).await.unwrap();
+  let copy = brain_for(&served.client, "agent-b").await;
+  served.client.inject(copy, file).await.unwrap();
+  let memories = served.client.memories(copy, &Default::default()).await.unwrap();
+  let reminder = memories
+    .items
+    .iter()
+    .find(|memory| memory.text == "Leave for class")
+    .expect("the words");
+  assert_eq!(reminder.schedule, None);
 }
 
 #[tokio::test]
