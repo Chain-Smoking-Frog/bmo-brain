@@ -38,7 +38,7 @@ The common wire format and the API design rules are bmo-chat's `docs/conventions
 - **A brain is keyed by its account and its agent.** `accountKey` is the account's opaque key as the caller
   gives it; `agentKey` is the agent's opaque key as the agency registers it. The brain reads
   neither:
-  it only separates by them. Nothing is held outside a brain.
+  it only separates by them.
 - **A brain is of one kind,** `agent` or `org`, set when it is made and never changed. An org brain is keyed
   the same way, by the company as its account and the unit as its agent (「Org brains」). One pair of keys
   names one brain whatever its kind, and a caller finding an agent's brain asks for the kind `agent`, so an

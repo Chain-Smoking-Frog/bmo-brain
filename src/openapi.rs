@@ -40,7 +40,7 @@ const DESCRIPTION: &str = "An agent's long-term memory as a service. The service
   account's and one agent's: subjects (what a memory is about, found by type and key), layers (the table of \
   contents) and memories, one row a version, superseded and invalidated but never deleted. A turn asks recall for \
   a block under a token budget; a persona is rendered as the same bytes until a piece changes; a brain moves in and \
-  out as a brain file. Nothing is held outside a brain. Bodies are JSON with camelCase keys, times are epoch \
+  out as a brain file. A memory may hold a schedule, for which the brain wakes its agent. Bodies are JSON with camelCase keys, times are epoch \
   milliseconds, lists are pages of items and more, and every failure is the error shape with its status. The \
   harness plugin's tools, each a thin call of one route, are stated under x-tools.";
 

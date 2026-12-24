@@ -17,8 +17,8 @@ agent (`docs/design.md`, 「Schedules」). The brain never executes, and calls o
 - **A brain is keyed by `accountKey` and `agentKey`,** strings the caller gives and the brain never reads,
   and is of the kind `agent` or `org` (`docs/design.md`, 「Org brains」). Every subject, layer and memory
   belongs to one brain and is reached under its id.
-- **Nothing is held outside a brain** (`docs/design.md`, 「What the brain holds besides brains」). A
-  memory's `key` and `labels` and a subject's `type` and `key` are the caller's; the brain gives none of them
+- **What a caller keeps stands inside a brain,** but the signals, anchors and tabled holidays a promise reads
+  (`docs/design.md`, 「What the brain holds besides brains」). A memory's `key` and `labels` and a subject's `type` and `key` are the caller's; the brain gives none of them
   a meaning, but that a room's move renames the room where they name it (「Moving a room」).
 - **The brain acts by itself on its clocks alone:** every minute it prunes the event window, the recall times and
   the signals nothing reads, brings the brains it holds up to the database and wakes its embedder; and it tells

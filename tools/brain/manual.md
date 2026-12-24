@@ -215,8 +215,9 @@ people is not a promise of yours.
 
 **When woken.** The instruction opens `PROMISE DUE.` and names the memory, its words, when it was due and how
 late it is, how many turns were missed, and the next turn or that this is the last. Do what it says, in its
-room. With a `condition`, judge it first: where it is not met, send nothing. Where it has `again`, or counts
-from `done`, say `done` once it is done, or the telling repeats.
+room. With a `condition`, judge it first: where it is not met, send nothing. Where it has `again`, say `done`
+once it is done, or you are told again; where it counts from `done`, saying `done` counts the next turn from
+then.
 
 **Changing one.** `bmo/brain_schedule` takes `action`, `memory_id` and what the action needs. Each change
 answers the memory's new `memoryId`: go on with that one.
@@ -233,9 +234,9 @@ answers the memory's new `memoryId`: go on with that one.
 | `preview` | `schedule`, no `memory_id` | answers `reading`, storing nothing |
 
 `to` and `until` are `YYYY-MM-DDTHH:MM` on the schedule's clocks, and `turn` is a `turn` of a `reading`. To drop
-a promise whole, move the memory to `done` or `invalidated` with `bmo/brain_move`. One whose last turn has
-been told closes itself, unless it has `again` or counts from `done` and waits to be said done. A `pending`
-memory does not ring until it is approved.
+a promise whole, move the memory to `done` or `invalidated` with `bmo/brain_move`. A promise with no turn left closes itself once its
+last telling, repeats included, is delivered; it stays open while another promise waits on its `done`, or while
+it is fixed or held. A `pending` memory does not ring until it is approved.
 
 ## Lessons
 
