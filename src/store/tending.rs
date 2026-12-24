@@ -16,7 +16,7 @@ use super::readings::{Candidate, Question, head, prompt};
 use super::vectors::{Query, dot, query_text, unit};
 use super::{Fault, Held, Store, now};
 use crate::base::ClassifierConfig;
-use crate::classifier::Model;
+use crate::classifier::{Model, numbers};
 
 /// The answer's ceiling, over what the numbers of one question's rows take.
 const ANSWER_TOKENS: i64 = 200;
@@ -98,7 +98,6 @@ struct PastAsk {
 
 #[derive(Deserialize)]
 struct Picked {
-  #[serde(default)]
   needed: Vec<Value>,
 }
 
@@ -419,12 +418,13 @@ impl Store {
         .map_err(|why| why.to_string())?;
     let replay = self.replayed(&ask).await.map_err(failed)?;
 
-    // Far more than recall ranks: every row words, nodes or the walk bring, and the nearest under each way of
-    // embedding the words.
+    // The rows recall would hand under no floor, as many as the nearest taken, and the nearest under each way of
+    // embedding the words: a few hundred, so a busy room is not read whole.
     let mut rules = self.rules.clone();
     rules.recall_nearest = rules.check_nearest;
-    rules.score_candidates = i64::MAX;
-    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, i64::MAX, false).await?;
+    rules.score_candidates = rules.check_nearest;
+    let most = rules.check_nearest;
+    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, most, false).await?;
     let mut pool: BTreeSet<i64> = wide.into_iter().collect();
     pool.extend(self.nearest_by_each(brain_id, &ask.words).await?);
     let handed: Vec<i64> = self.lineages_live(brain_id, &ask.handed).await?;
@@ -677,9 +677,11 @@ impl Store {
       let mut answered = futures_util::stream::iter(asks).buffer_unordered(config.concurrency.max(1));
       while let Some(answer) = answered.next().await {
         let (rows, picked) = answer?;
-        let numbers: Vec<u64> = picked.needed.iter().filter_map(Value::as_u64).collect();
+        // The rows of a question are numbered from one.
+        let named = numbers(&picked.needed, rows.len() + 1).filter(|named| !named.contains(&0));
+        let named = named.ok_or("an answer named no row it was asked of")?;
         for (row, number) in rows.iter().zip(1..) {
-          *said.entry(row.lineage).or_default() += u8::from(numbers.contains(&number));
+          *said.entry(row.lineage).or_default() += u8::from(named.contains(&number));
         }
       }
     }

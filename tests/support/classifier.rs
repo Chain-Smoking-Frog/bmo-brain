@@ -33,6 +33,7 @@ async fn chat(State(gate): State<Gate>, Json(ask): Json<Value>) -> (StatusCode, 
     return (StatusCode::BAD_REQUEST, Json(json!({ "error": "refused" })));
   }
   let content = match system {
+    Some(system) if system.contains("Sort every pair") && words.contains("garbled") => json!({}),
     Some(system) if system.contains("Sort every pair") => sorted(words),
     Some(system)
       if system.contains("situations those notes happen in")

@@ -1,5 +1,6 @@
 //! The chat model the configuration names, asked over the gateway's chat route for an answer in JSON.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bmo_brain_client::HttpClient;
@@ -78,4 +79,16 @@ impl Model {
       .and_then(serde_json::from_value)
       .map_err(|why| format!("the answer is not the JSON asked: {why}"))
   }
+}
+
+/// The numbers a listed answer names, of items numbered below `count`, each given as a number or its digits.
+/// None where any of them is something else, so a mistaken answer is not read as naming nothing.
+pub(crate) fn numbers(listed: &[Value], count: usize) -> Option<BTreeSet<usize>> {
+  listed
+    .iter()
+    .map(|one| {
+      let number = one.as_u64().or_else(|| one.as_str()?.trim().parse().ok())?;
+      usize::try_from(number).ok().filter(|number| *number < count)
+    })
+    .collect()
 }

@@ -3,7 +3,7 @@
 //! One run of a brain goes at a time, on a task of its own, until nothing is left that it can do; each result is
 //! kept as it comes, so a run the service stopped under is gone on with by the next ask for one.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 use bmo_brain_client::Tending;
@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::classifier::Model;
+use crate::classifier::{Model, numbers};
 use crate::nodes::{gathered, ties_for};
 use crate::store::moves::{Applied, Movable, ProposedSame};
 use crate::store::tending::{Close, Run};
@@ -37,9 +37,7 @@ numbers], \"open\": [pair numbers]}; a pair in neither is apart.";
 
 #[derive(Deserialize)]
 struct Sorted {
-  #[serde(default)]
   same: Vec<Value>,
-  #[serde(default)]
   open: Vec<Value>,
 }
 
@@ -101,10 +99,10 @@ pub async fn start(store: &Store, brain_id: i64) -> Held<Tending> {
   }
   if let Some(slot) = Slot::taken(store, brain_id) {
     let run = store.open_run(brain_id).await?;
-    // Driven from a blocking thread: the compiler cannot show this future may move between threads, though all
-    // it holds may (rust-lang/rust#102211).
+    // Driven from a thread of its own: the compiler cannot show this future may move between threads, though
+    // all it holds may (rust-lang/rust#102211), and a stopping service does not wait for it.
     let runtime = tokio::runtime::Handle::current();
-    tokio::task::spawn_blocking(move || runtime.block_on(tend(slot, run)));
+    std::thread::spawn(move || runtime.block_on(tend(slot, run)));
   }
   state(store, brain_id).await
 }
@@ -228,9 +226,14 @@ async fn merge(store: &Store, brain_id: i64, run: &mut Run) -> Held<()> {
           continue;
         }
       };
-      let numbers = |list: &[Value]| list.iter().filter_map(Value::as_u64).collect::<HashSet<u64>>();
-      let (alike, open) = (numbers(&sorted.same), numbers(&sorted.open));
-      for (at, pair) in (0..).zip(batch) {
+      let (Some(alike), Some(open)) =
+        (numbers(&sorted.same, batch.len()), numbers(&sorted.open, batch.len()))
+      else {
+        settled = false;
+        failed(run, "an answer named no pair it was asked of".to_owned());
+        continue;
+      };
+      for (at, pair) in batch.iter().enumerate() {
         if alike.contains(&at) && pair.mergeable {
           same.push(pair);
         } else if alike.contains(&at) || open.contains(&at) {
@@ -279,7 +282,7 @@ async fn merge_same(store: &Store, brain_id: i64, run: &mut Run, same: &[&Close]
         failed(run, format!("memory {keep}: the merge: {why}"));
         let members: BTreeSet<i64> = members.into_iter().collect();
         for (first, second) in &pairs {
-          if members.contains(first) && members.contains(second) {
+          if members.contains(first) || members.contains(second) {
             store.judge_pair(*first, *second, "open").await?;
             run.counts.open += 1;
           }

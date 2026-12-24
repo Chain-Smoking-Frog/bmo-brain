@@ -87,6 +87,29 @@ async fn rows_saying_one_thing_merge_only_where_they_are_about_the_same_and_the_
 }
 
 #[tokio::test]
+async fn an_answer_that_sorts_nothing_is_no_verdict_and_the_pair_is_asked_again() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&[]).await);
+  let served = served(&gateway, &chat, Rules::default()).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  for text in [
+    "Car, automobile, vehicle: nowhere garbled.",
+    "Car, automobile, vehicle: nowhere garbled too.",
+  ] {
+    added(client, brain, "fact", text, vec![]).await;
+  }
+
+  let tending = tended(client, brain).await;
+  assert_eq!((tending.counts.apart, tending.counts.failed > 0), (0, true), "{tending:?}");
+  assert_eq!(tending.left.uncompared, 2);
+  let verdicts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pair_verdicts")
+    .fetch_one(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(verdicts, 0);
+}
+
+#[tokio::test]
 async fn a_run_cut_off_is_gone_on_with() {
   let (gateway, chat) = (Gateway::new().await, Chat::needing(&[]).await);
   let served = served(&gateway, &chat, Rules::default()).await;
