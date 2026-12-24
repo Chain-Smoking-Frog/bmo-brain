@@ -8,8 +8,7 @@ use chrono_tz::Tz;
 use sqlx::types::Json;
 
 use super::brains::given;
-use super::nodes::hold_each_brain;
-use super::schedules::{events, refresh_schedule};
+use super::schedules::{events, refresh_reading};
 use super::{Fault, Held, Store, now};
 use crate::schedule;
 
@@ -67,21 +66,7 @@ impl Store {
       return Ok(SignalTaken { new: false });
     }
 
-    let running: Vec<(i64, i64, Json<Schedule>)> = sqlx::query_as(
-      "SELECT brain_id, lineage_id, schedule FROM schedules WHERE standing <> 'stopped' ORDER BY lineage_id",
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    let listening: Vec<(i64, i64)> = running
-      .into_iter()
-      .filter(|(_, _, schedule)| events(&schedule.0).contains(&body.event))
-      .map(|(brain_id, lineage, _)| (brain_id, lineage))
-      .collect();
-    hold_each_brain(&mut tx, listening.iter().map(|(brain_id, _)| *brain_id)).await?;
-    for (brain_id, lineage) in listening {
-      refresh_schedule(&mut tx, brain_id, lineage, at).await?;
-    }
-
+    refresh_reading(&mut tx, at, |schedule| events(schedule).contains(&body.event)).await?;
     self.commit(tx).await?;
     Ok(SignalTaken { new: true })
   }

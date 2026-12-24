@@ -592,3 +592,33 @@ async fn a_promise_worded_anew_as_it_rings_is_told_and_takes_its_new_words() {
   let owed = store.owed_tellings(nine).await.unwrap();
   assert_eq!(owed.iter().map(|owed| owed.text.as_str()).collect::<Vec<_>>(), ["Water the ferns"]);
 }
+
+#[tokio::test]
+async fn a_signal_reaches_a_promise_written_as_it_is_taken() {
+  let world = World::new().await;
+  let deployed = || json!({ "rules": [{ "on": { "event": "deployed" } }] });
+  let standing = world.promise("Look at the deployment", deployed()).await;
+  let mut holding = PgConnection::connect(&world.served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; LOCK TABLE schedules IN SHARE MODE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  // The promise has read the signals and is not yet kept as the signal lists who listens.
+  let signalled = async {
+    locked_out(&mut watching, 1).await;
+    tokio::join!(
+      world.signal("seen", "deployed", vec![], bmo_brain::store::now() + MINUTE, None),
+      async {
+        locked_out(&mut watching, 2).await;
+        sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+      }
+    )
+  };
+  let (written, _) = tokio::join!(world.promise("Tell the team", deployed()), signalled);
+
+  for promise in [standing, written] {
+    assert_eq!(world.status(promise).await.standing, RunStanding::Due);
+  }
+}

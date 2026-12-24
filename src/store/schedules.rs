@@ -779,6 +779,38 @@ pub(crate) async fn refresh_schedule(
   Ok(())
 }
 
+/// The brain and the lineage of each running promise of any brain whose schedule `reads` takes.
+async fn running(conn: &mut PgConnection, reads: impl Fn(&Schedule) -> bool) -> Held<Vec<(i64, i64)>> {
+  let running: Vec<(i64, i64, Json<Schedule>)> = sqlx::query_as(
+    "SELECT brain_id, lineage_id, schedule FROM schedules WHERE standing <> 'stopped' ORDER BY lineage_id",
+  )
+  .fetch_all(&mut *conn)
+  .await?;
+  let taken = running.into_iter().filter(|(_, _, schedule)| reads(&schedule.0));
+
+  Ok(taken.map(|(brain_id, lineage, _)| (brain_id, lineage)).collect())
+}
+
+/// Every running promise whose schedule `reads` takes reckoned again, its brain held first. They are listed anew
+/// once the brains are held, since one may have been written meanwhile; no other brain is taken then, which would
+/// break the order of the ids.
+pub(super) async fn refresh_reading(
+  conn: &mut PgConnection,
+  at: i64,
+  reads: impl Fn(&Schedule) -> bool,
+) -> Held<()> {
+  let held: BTreeSet<i64> =
+    running(conn, &reads).await?.into_iter().map(|(brain_id, _)| brain_id).collect();
+  hold_each_brain(conn, held.iter().copied()).await?;
+  for (brain_id, lineage) in running(conn, &reads).await? {
+    if held.contains(&brain_id) {
+      refresh_schedule(conn, brain_id, lineage, at).await?;
+    }
+  }
+
+  Ok(())
+}
+
 /// The state and tellings of one lineage handed to another, which a merge and its undoing do.
 pub(crate) async fn hand_on_schedule(conn: &mut PgConnection, from: i64, to: i64) -> Held<()> {
   for table in ["schedules", "schedule_tellings"] {
@@ -941,6 +973,7 @@ impl Store {
           "`near` names memory {id}, which brain {brain_id} does not hold."
         )));
       }
+    }
 
     if let Some(own) = own
       && leans_back(conn, brain_id, schedule, own).await?
@@ -972,7 +1005,6 @@ impl Store {
   pub(crate) async fn read_back(&self, conn: &mut PgConnection, memory: &mut Memory) -> Held<()> {
     if let Some(schedule) = &memory.schedule
       && memory.status.is_live()
-    }
     {
       let reading = self.reading_of(conn, memory.brain_id, memory.lineage_id, schedule, now()).await?;
       memory.reading = Some(reading);
@@ -1260,18 +1292,7 @@ impl Store {
     .bind(at)
     .execute(&mut *tx)
     .await?;
-    let reading: Vec<(i64, i64)> = sqlx::query_as(
-      "SELECT brain_id, lineage_id FROM schedules WHERE standing <> 'stopped' AND schedule->>'country' = $1 \
-       ORDER BY lineage_id",
-    )
-    .bind(&country)
-    .fetch_all(&mut *tx)
-    .await?;
-    hold_each_brain(&mut tx, reading.iter().map(|(brain_id, _)| *brain_id)).await?;
-    for (brain_id, lineage) in reading {
-      refresh_schedule(&mut tx, brain_id, lineage, at).await?;
-    }
-
+    refresh_reading(&mut tx, at, |schedule| schedule.country.as_ref() == Some(&country)).await?;
     self.commit(tx).await?;
     Ok(HolidayYear {
       country,
