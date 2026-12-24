@@ -251,22 +251,24 @@ pub(super) fn said(
   (kind.to_owned(), spaced(text), condition.map(spaced), subjects.into_iter().collect())
 }
 
-/// A held back order's id, and the type, text, recall condition and subjects' ids of a row behind it.
+/// A row's id and its words as `SAID` reads them.
 type SaidRow = (i64, String, String, Option<String>, Vec<i64>);
 
-/// What the orders a brain holds back say, and all they said before, in every version and every row merged in:
-/// each with the order that says it, the oldest row where several do.
-pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeMap<Said, i64>> {
-  let held: Vec<i64> = sqlx::query_scalar(
-    "SELECT id FROM memories WHERE brain_id = $1 AND status = 'pending' AND pending_by IS NOT NULL",
-  )
-  .bind(brain_id)
-  .fetch_all(&mut *conn)
-  .await?;
+/// What a query reads of a row's words: its id, type, text, recall condition and subjects' ids.
+const SAID: &str = "m.id, m.type, m.text, m.recall_condition, \
+  ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id)";
+
+/// The orders a brain holds back.
+const HELD: &str = "m.brain_id = $1 AND m.status = 'pending' AND m.pending_by IS NOT NULL";
+
+/// What the orders a brain holds back say, and all they said before, in every version and every row merged in.
+pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeSet<Said>> {
+  let held: Vec<i64> = sqlx::query_scalar(&format!("SELECT m.id FROM memories m WHERE {HELD}"))
+    .bind(brain_id)
+    .fetch_all(&mut *conn)
+    .await?;
   let rows: Vec<SaidRow> = sqlx::query_as(&format!(
-    "{PAST} SELECT past.order_id, m.type, m.text, m.recall_condition, \
-       ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id) \
-     FROM past JOIN memories m USING (lineage_id) WHERE m.brain_id = $1 ORDER BY past.order_id DESC"
+    "{PAST} SELECT {SAID} FROM past JOIN memories m USING (lineage_id) WHERE m.brain_id = $1"
   ))
   .bind(brain_id)
   .bind(held)
@@ -275,8 +277,33 @@ pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Hel
   Ok(
     rows
       .into_iter()
-      .map(|(id, kind, text, condition, subjects)| (said(&kind, &text, condition.as_deref(), subjects), id))
+      .map(|(_, kind, text, condition, subjects)| said(&kind, &text, condition.as_deref(), subjects))
       .collect(),
+  )
+}
+
+/// The held back order that says these words as it stands now, whatever others said before, and has none of the
+/// keys `but`; the oldest row where several do.
+pub(super) async fn held_saying(
+  conn: &mut PgConnection,
+  brain_id: i64,
+  words: &Said,
+  but: &[&str],
+) -> Held<Option<i64>> {
+  let rows: Vec<SaidRow> = sqlx::query_as(&format!(
+    "SELECT {SAID} FROM memories m WHERE {HELD} AND (m.key = ANY($2)) IS NOT TRUE ORDER BY m.id"
+  ))
+  .bind(brain_id)
+  .bind(but)
+  .fetch_all(conn)
+  .await?;
+  Ok(
+    rows
+      .into_iter()
+      .find(|(_, kind, text, condition, subjects)| {
+        said(kind, text, condition.as_deref(), subjects.iter().copied()) == *words
+      })
+      .map(|(id, ..)| id),
   )
 }
 

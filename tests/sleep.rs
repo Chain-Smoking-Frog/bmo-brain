@@ -1582,11 +1582,8 @@ async fn a_promise_near_an_order_a_brain_file_does_not_revive_stands_near_the_he
   };
   client.memory_add(brain, &promise).await.unwrap();
   let file = client.export(brain, &ExportQuery::default()).await.unwrap();
-  // Worded anew before it is held back, so the row that stands is not the one the file names.
-  let good = worded("Answer the lantern club in good verse.", 2_000);
-  let anew = client.memory_version(brain, order.id, &good).await.unwrap();
   let held = client
-    .memory_move(brain, anew.id, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .memory_move(brain, order.id, &moved_to(MemoryStatus::Pending, Some(WHY)))
     .await
     .unwrap();
 
@@ -1597,6 +1594,68 @@ async fn a_promise_near_an_order_a_brain_file_does_not_revive_stands_near_the_he
   let rules = serde_json::to_value(&added.schedule.as_ref().unwrap().rules).unwrap();
   assert_eq!(rules[0]["near"]["of"]["memory"], held.id, "{rules}");
   assert_eq!(client.schedule_status(brain, added.id).await.unwrap().next_at, None);
+}
+
+#[tokio::test]
+async fn a_promise_near_words_no_held_back_order_says_any_longer_stands_near_none() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let daily = serde_json::json!([{ "every": { "unit": "day" } }]);
+  let order = |key: Option<&str>, text: &str| NewMemory {
+    key: key.map(str::to_owned),
+    schedule: Some(schedule(daily.clone())),
+    ..owners(text, 1_000)
+  };
+  let tune = "Tune the lute.";
+  let near = async |brain: i64| {
+    let rows = saying(client, brain, tune).await;
+    let newest = rows.into_iter().max_by_key(|row| row.id).unwrap();
+    newest
+      .schedule
+      .map(|schedule| serde_json::to_value(&schedule.rules).unwrap()[0]["near"]["of"]["memory"].clone())
+  };
+  // Two orders, the one in other words under the key, and a promise near the one without.
+  let file = async |agent: &str, orders: [NewMemory; 2]| {
+    let source = brain_for(client, agent).await;
+    let mut near = 0;
+    for order in orders {
+      let row = client.memory_add(source, &order).await.unwrap();
+      near = if row.key.is_none() { row.id } else { near };
+    }
+    let promise = NewMemory {
+      schedule: Some(schedule(serde_json::json!([hour_before(near)]))),
+      ..memory("fact", tune, 5, &[])
+    };
+    client.memory_add(source, &promise).await.unwrap();
+    client.export(source, &ExportQuery::default()).await.unwrap()
+  };
+  let key = Some("rules:verse");
+  let after = file("agent-b", [order(key, NEVER), order(None, VERSE)]).await;
+  let before = file("agent-c", [order(None, VERSE), order(key, NEVER)]).await;
+
+  // Worded anew by its owner before it is held back.
+  let brain = brain_of(client).await;
+  let first = client.memory_add(brain, &order(None, VERSE)).await.unwrap();
+  let anew = client.memory_version(brain, first.id, &worded(NEVER, 2_000)).await.unwrap();
+  client
+    .memory_move(brain, anew.id, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+  assert_eq!(injected(client, brain, after.clone()).await, (1, 0, 2));
+  assert_eq!(near(brain).await, None);
+
+  // The one that says the words now is followed, not the older one that said them once.
+  let held = held_order(client, brain, order(None, VERSE)).await;
+  injected(client, brain, after.clone()).await;
+  assert_eq!(near(brain).await, Some(held.id.into()));
+
+  // Worded anew by the file itself, by the row of its key, which stands before or after the row passed over.
+  for (agent, file) in [("agent-d", after), ("agent-e", before)] {
+    let brain = brain_for(client, agent).await;
+    held_order(client, brain, order(key, VERSE)).await;
+    assert_eq!(injected(client, brain, file).await, (1, 1, 1));
+    assert_eq!(near(brain).await, None, "{agent}");
+  }
 }
 
 #[tokio::test]

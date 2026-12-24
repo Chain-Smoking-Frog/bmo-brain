@@ -854,9 +854,10 @@ judged on the brain's own record.
   layer or its release condition, since that revives nothing. A row that said something else and would take the
   held-back words is passed over and stands as it was.
 - **A promise near a row passed over stands near what says the same.** That is the live row of its key where it says
-  the same words, else the order held back in them. It never stands near a row that says something else, whatever its
-  key. Where no row says the same, that rule is left out, and the schedule with it where nothing else is left of it;
-  the rest of the file is read in.
+  the same words, else the order held back that says them now. It never stands near a row that says something else,
+  whatever its key and whatever that row said in an earlier version, nor near an order the file itself words anew.
+  Where no row says the same, that rule is left out, and the schedule with it where nothing else is left of it; the
+  rest of the file is read in.
 - **A row of a file older than the schedules** leaves the schedule of the live row it supersedes as it was.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,

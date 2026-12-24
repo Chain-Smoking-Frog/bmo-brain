@@ -9,7 +9,7 @@ use rusqlite::{Connection, params};
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
-use super::conflicts::{ORDER_TYPES, Said, held_wordings, reopen_as, said};
+use super::conflicts::{ORDER_TYPES, Said, held_saying, held_wordings, reopen_as, said};
 use super::nodes::{
   ALWAYS_KEY, Embedded, Link, hold_brain, inherit, link, links_by_row, node_kind, node_text, say,
   standing_node,
@@ -452,6 +452,14 @@ struct FileIds {
   tied: bool,
   /// Whether the file's schedules are.
   scheduled: bool,
+  /// What the file's orders say, by their keys: what a held back order of such a key says once the file is in.
+  orders: BTreeMap<String, Said>,
+}
+
+/// What a memory of the file says, about the brain's subjects.
+fn says(memory: &FileMemory, subjects: &BTreeMap<i64, i64>) -> Said {
+  let about = memory.subject_ids.iter().filter_map(|id| subjects.get(id).copied());
+  said(&memory.kind, &memory.text, memory.recall_condition.as_deref(), about)
 }
 
 /// The file's nodes found by their words or made in the brain, and their phrasings added: the brain's id for
@@ -498,10 +506,10 @@ async fn inject_nodes(
 
 /// One live memory of the file applied: it supersedes the live row of its key where it differs from it, and is
 /// added where no row holds its key. Passed over are a pending row of a live row's key, a row that would be held
-/// back and is of no order's type, and a row that would stand, not held back itself, in the words of an order the
-/// brain holds back, `held`, unless the row of its key says the same already. Answered is the row that stands for
-/// it; for one passed over, the live row of its key where that says the same, else the held back order in its
-/// words, else none.
+/// back and is of no order's type, and a row that would stand, not held back itself, in words an order the brain
+/// holds back says or said, `held`, unless the row of its key says the same already. Answered is the row that
+/// stands for it; for one passed over, the live row of its key where that says the same, else the held back order
+/// that says the same, before the file and after it, else none.
 #[allow(clippy::too_many_arguments)]
 async fn inject_memory(
   store: &Store,
@@ -509,7 +517,7 @@ async fn inject_memory(
   brain: &Brain,
   memory: FileMemory,
   maps: &FileIds,
-  held: &BTreeMap<Said, i64>,
+  held: &BTreeSet<Said>,
   at: i64,
   injected: &mut Injected,
 ) -> Held<Option<i64>> {
@@ -563,12 +571,7 @@ async fn inject_memory(
     Some(old) => old.status()? == MemoryStatus::Active,
     None => false,
   };
-  let words = said(
-    &memory.kind,
-    &memory.text,
-    memory.recall_condition.as_deref(),
-    subject_ids.iter().copied(),
-  );
+  let words = says(&memory, &maps.subjects);
   let says_same = match &holder {
     Some(old) => {
       let about = subject_ids_of(conn, &[old.id]).await?;
@@ -576,12 +579,18 @@ async fn inject_memory(
     }
     None => false,
   };
-  let revives = hold.is_none() && held.contains_key(&words) && !says_same;
+  let revives = hold.is_none() && held.contains(&words) && !says_same;
   let holds_no_order = hold.is_some() && !ORDER_TYPES.contains(&memory.kind.as_str());
   if (over_live && status == MemoryStatus::Pending) || holds_no_order || revives {
     injected.memories_passed_over += 1;
-    let same = holder.filter(|_| says_same).map(|old| old.id);
-    return Ok(same.or_else(|| held.get(&words).copied()));
+    return match holder.filter(|_| says_same) {
+      Some(old) => Ok(Some(old.id)),
+      None => {
+        let anew = maps.orders.iter().filter(|(_, said)| **said != words);
+        let anew: Vec<&str> = anew.map(|(key, _)| key.as_str()).collect();
+        held_saying(conn, brain.id, &words, &anew).await
+      }
+    };
   }
   let fixed = memory.fixed && hold.is_none();
   match &holder {
@@ -725,7 +734,7 @@ async fn inject_memories(
   brain: &Brain,
   mut waiting: Vec<FileMemory>,
   maps: &FileIds,
-  held: &BTreeMap<Said, i64>,
+  held: &BTreeSet<Said>,
   at: i64,
   injected: &mut Injected,
 ) -> Held<()> {
@@ -948,7 +957,13 @@ impl Store {
     let (subject_map, people) = inject_subjects(&mut tx, brain_id, subjects, at, &mut injected).await?;
     let (nodes, memories): (Vec<FileMemory>, Vec<FileMemory>) =
       memories.into_iter().partition(|memory| memory.node);
+    let orders = memories
+      .iter()
+      .filter(|memory| ORDER_TYPES.contains(&memory.kind.as_str()))
+      .filter_map(|memory| Some((memory.key.clone()?, says(memory, &subject_map))))
+      .collect();
     let ids = FileIds {
+      orders,
       nodes: inject_nodes(self, &mut tx, &brain, &nodes, at).await?,
       tied,
       scheduled,
