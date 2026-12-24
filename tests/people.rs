@@ -63,6 +63,7 @@ async fn brain(served: &Served, agent: &str) -> i64 {
     agent_key: agent.to_owned(),
     name: None,
     kind: Some(BrainKind::Agent),
+    listed: None,
   };
   served.client.brain_add(&body).await.unwrap().id
 }
@@ -245,6 +246,7 @@ async fn an_org_brain_takes_a_persons_word_under_two_of_their_keys_as_their_own(
     agent_key: "unit-a".to_owned(),
     name: None,
     kind: Some(BrainKind::Org),
+    listed: None,
   };
   let unit = served.client.brain_add(&body).await.unwrap().id;
   let first = NewMemory {

@@ -116,6 +116,7 @@ impl Store {
         agent_key: BASE_KEY.to_owned(),
         kind: Some(BrainKind::Org),
         name: Some(BASE_NAME.to_owned()),
+        listed: None,
       })
       .await?;
     Ok(made.id)

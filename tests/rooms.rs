@@ -26,6 +26,7 @@ async fn brain(served: &Served, agent: &str) -> i64 {
     agent_key: agent.to_owned(),
     name: None,
     kind: None,
+    listed: None,
   };
   served.client.brain_add(&body).await.unwrap().id
 }

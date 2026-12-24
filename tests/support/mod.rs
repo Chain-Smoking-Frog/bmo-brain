@@ -297,6 +297,7 @@ pub async fn brain_for(client: &BrainClient, agent: &str) -> i64 {
       agent_key: agent.to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap()

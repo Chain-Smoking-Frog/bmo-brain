@@ -79,6 +79,7 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -92,6 +93,7 @@ async fn a_run_working_for_a_chat_agent_reads_and_writes_that_agents_brain() {
       agent_key: "worker-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -140,6 +142,7 @@ async fn a_step_recall_leaves_out_what_the_run_wrote_and_is_not_asked_where_the_
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -193,6 +196,7 @@ async fn a_run_working_for_no_chat_agent_is_refused_plainly_rather_than_handed_i
       agent_key: "worker-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -221,6 +225,7 @@ async fn a_fold_whose_record_names_no_run_is_refused_rather_than_keyed_by_the_ag
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -249,6 +254,7 @@ async fn the_session_key_keys_the_marks_where_the_record_names_no_run() {
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -341,6 +347,7 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -425,6 +432,7 @@ async fn a_rule_written_or_fixed_through_the_tool_is_marked_and_refuses_to_be_ov
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -577,6 +585,7 @@ async fn an_episode_lands_in_the_brain_and_room_of_the_run_the_records_place_nam
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -615,6 +624,7 @@ async fn the_executable_writes_an_episode_and_a_learning_into_the_agents_brain()
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -743,6 +753,7 @@ async fn a_reading_takes_the_base_in_beside_the_agents_brain_unless_the_record_t
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -753,6 +764,7 @@ async fn a_reading_takes_the_base_in_beside_the_agents_brain_unless_the_record_t
       agent_key: "platform".to_owned(),
       name: Some("base".to_owned()),
       kind: Some(BrainKind::Org),
+      listed: None,
     })
     .await
     .unwrap();
@@ -903,6 +915,7 @@ async fn holding(served: &Served, account: &str, agent: &str, tips: &[(&str, Val
       agent_key: agent.to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -1061,6 +1074,7 @@ async fn a_lesson_tied_to_a_node_is_found_by_its_situation_and_a_check_walks_the
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();

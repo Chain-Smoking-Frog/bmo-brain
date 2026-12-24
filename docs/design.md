@@ -42,6 +42,8 @@ The common wire format and the API design rules are bmo-chat's `docs/conventions
   the same way, by the company as its account and the unit as its agent (「Org brains」). One pair of keys
   names one brain whatever its kind, and a caller finding an agent's brain asks for the kind `agent`, so an
   org brain never answers for an agent.
+- **A brain made unlisted stays out of a listing that names no agent's key,** so a list to choose from leaves
+  it out; it is found by its agent's key and read by its id as any brain is.
 - **One account sees its own brains alone.** A caller names the brain it reads or writes in the path, and
   every member of that brain carries the brain's id. Two agents of one account have two brains, each written by
   its own agent alone and read by the other only where they are paired (「Shared reading」); no account lists or
@@ -1076,7 +1078,7 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   disabled while no brain is chosen, and while an org brain is, its tooltip then saying where an org brain is
   written. Nothing else on the screen creates: no button in the index or the toolbar of the screen's own.
 - **One brain at a time.** The toolbar's first control, on a phone the index's, chooses the brain among those
-  `GET /brains` answers, each by its name. The screen shows a brain's own rows, so no list ever mixes two brains.
+  `GET /brains` answers, each by its name, so an unlisted one is not among them. The screen shows a brain's own rows, so no list ever mixes two brains.
 - **Three panes.** The index on the left, the view in the middle and the memory open on the right. The right
   pane stands only while a memory is open; with none open the view takes its room. On a phone the view is the
   body, the index rises from the bottom edge and a memory stands over the view.

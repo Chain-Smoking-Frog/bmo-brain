@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 11] = [
+const MIGRATED: [(i64, &str); 12] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -23,6 +23,7 @@ const MIGRATED: [(i64, &str); 11] = [
   (9, "unindexed words"),
   (10, "nodes"),
   (11, "asks"),
+  (12, "unlisted brains"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -45,8 +46,8 @@ const BEFORE: &[(i64, &str)] = &[
 ];
 
 // What the migrations after the closing labels add to the laid schema: the holder's key on a memory row, its
-// fixed flag, the indexes that read one holder's rows, the rows one row replaced and the rows with no words yet, the table keeping each holder's reach, and the table of a
-// subject's further keys (the migrations state them). A database laid from the baseline alone, or installed
+// fixed flag, the indexes that read one holder's rows, the rows one row replaced and the rows with no words yet, the table keeping each holder's reach, the table of a
+// subject's further keys and whether a brain is listed (the migrations state them). A database laid from the baseline alone, or installed
 // before it and left as it stands, is compared with those additions standing, because the migrations after them
 // are what every path ends with.
 fn with_additions(laid: &str) -> String {
@@ -55,6 +56,10 @@ fn with_additions(laid: &str) -> String {
     .replace("brains.id bigint", &format!("{ASKS}, brains.id bigint"))
     .replace("CREATE UNIQUE INDEX brains_account", &format!("{ASKS_INDEXES}, CREATE UNIQUE INDEX brains_account"))
     .replace("subjects.created_at bigint NO ", &format!("subjects.created_at bigint NO , {TENDINGS}"))
+    .replace(
+      "brains.kind text NO 'agent'::text, ",
+      "brains.kind text NO 'agent'::text, brains.listed boolean NO true, ",
+    )
     .replace(
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \

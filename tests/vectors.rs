@@ -425,6 +425,7 @@ async fn meaning_reaches_no_unshared_row_of_a_shared_reading() {
       agent_key: "agent-b".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap()

@@ -132,6 +132,11 @@
             "default": "agent",
             "description": "Whose it is; set when it is made and never changed. An answer that names none is an agent's brain."
           },
+          "listed": {
+            "default": true,
+            "description": "Whether a listing that names no agent's key holds it. An answer that does not say is a listed brain.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           }
@@ -142,6 +147,7 @@
           "accountKey",
           "agentKey",
           "name",
+          "listed",
           "createdAt"
         ],
         "type": "object"
@@ -2051,6 +2057,13 @@
               }
             ],
             "description": "`agent` where none is given."
+          },
+          "listed": {
+            "description": "Listed where none is given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "name": {
             "description": "The agent's key where none is given.",
@@ -10028,6 +10041,13 @@
               }
             ],
             "description": "`agent` where none is given."
+          },
+          "listed": {
+            "description": "Listed where none is given.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "name": {
             "description": "The agent's key where none is given.",
