@@ -234,12 +234,15 @@ impl Facts {
     self.marks.map_or(noted.at, |marks| noted.at.max(marks.settled_at + 1))
   }
 
-  /// The moment a signal counts from: when it happened, or for one told late, that moment already read past, when
-  /// it was told.
-  fn moment(&self, noted: &Noted) -> i64 {
+  /// Whether a signal was told late: the moment it happened was already read past.
+  fn late(&self, noted: &Noted) -> bool {
     let at = self.happened(noted);
-    let late = self.marks.is_some_and(|marks| at <= marks.cursor && noted.heard_at > marks.read_at);
-    if late { noted.heard_at } else { at }
+    self.marks.is_some_and(|marks| at <= marks.cursor && noted.heard_at > marks.read_at)
+  }
+
+  /// The moment a signal counts from: when it happened, or for one told late, when it was told.
+  fn moment(&self, noted: &Noted) -> i64 {
+    if self.late(noted) { noted.heard_at } else { self.happened(noted) }
   }
 
   /// When the last of the signals that count from `until` or earlier was heard.
@@ -276,6 +279,8 @@ impl Context for Facts {
         id: noted.id.clone(),
         at: self.moment(noted),
         happened: self.happened(noted),
+        earliest: self.late(noted).then_some(noted.heard_at),
+        held: false,
       })
       .collect();
     heard.sort_by_key(|heard| heard.at);

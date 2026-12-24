@@ -42,6 +42,8 @@ impl Facts {
           id: format!("s{index}"),
           at: at(when),
           happened: at(when),
+          earliest: None,
+          held: false,
         },
       )
     });

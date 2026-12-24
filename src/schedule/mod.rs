@@ -107,6 +107,10 @@ pub struct Heard {
   /// The moment it counts from: later than `happened` for one told late.
   pub at: i64,
   pub happened: i64,
+  /// The soonest its turn may ring, for one told late or `held`; none for one told in time.
+  pub earliest: Option<i64>,
+  /// Whether an earlier reading found it held back by a pause, its turn not rung since.
+  pub held: bool,
 }
 
 /// The next of another's turns.
@@ -131,6 +135,10 @@ pub trait Context {
   fn holiday(&self, country: &str, date: NaiveDate) -> DayHoliday;
   /// The signals matching `signal` heard at `from` or later, oldest first.
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard>;
+  /// The signals a rule that starts at `start` listens for, oldest first.
+  fn awaited(&self, signal: &Signal, start: i64) -> Vec<Heard> {
+    self.heard(signal, start)
+  }
   /// The first turn after `after` of another's `edge`.
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn;
   /// The tellings of the turns the rule at `rule` gave.
@@ -152,7 +160,28 @@ struct Scan<'a> {
   zone: Tz,
 }
 
-impl Scan<'_> {
+impl<'a> Scan<'a> {
+  fn new(schedule: &'a Schedule, context: &'a dyn Context) -> Result<Self, Invalid> {
+    check(schedule)?;
+    Ok(Self {
+      schedule,
+      context,
+      zone: check::zone(schedule.zone.as_deref().unwrap_or_default())?,
+    })
+  }
+
+  /// When the pause ends; none without one, or for one that stands until it is resumed.
+  fn resumes(&self) -> Option<i64> {
+    let until = self.schedule.paused?.until?;
+    Some(times::instant(self.zone, until.0))
+  }
+
+  /// Whether a pause holds the turn of a signal told late back.
+  fn holds(&self, heard: &Heard) -> bool {
+    let told_within = |told: i64| self.resumes().is_some_and(|resumes| told < resumes);
+    heard.held || heard.earliest.is_some_and(told_within)
+  }
+
   fn country(&self) -> &str {
     self.schedule.country.as_deref().unwrap_or_default()
   }
@@ -291,18 +320,12 @@ impl Scan<'_> {
 /// The first turn of a settled schedule that rings after `after`. A turn is passed over where a signal of
 /// `unless` was heard since `after`, or since the turn passed over before it.
 pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Next, Invalid> {
-  check(schedule)?;
-  let zone = check::zone(schedule.zone.as_deref().unwrap_or_default())?;
-  let scan = Scan {
-    schedule,
-    context,
-    zone,
-  };
+  let scan = Scan::new(schedule, context)?;
   let mut after = after;
-  if let Some(pause) = schedule.paused {
-    let Some(until) = pause.until else { return Ok(Next::Paused) };
+  if schedule.paused.is_some() {
+    let Some(resumes) = scan.resumes() else { return Ok(Next::Paused) };
     // A turn at the very moment the pause ends rings.
-    after = after.max(times::instant(zone, until.0) - 1);
+    after = after.max(resumes - 1);
   }
 
   loop {
@@ -320,4 +343,11 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
 
     after = due.at;
   }
+}
+
+/// The ids of the signals told late whose turns a pause holds back, for the rules that may still ring for them.
+pub fn held(schedule: &Schedule, context: &dyn Context) -> Result<BTreeSet<String>, Invalid> {
+  let scan = Scan::new(schedule, context)?;
+  let rules = schedule.rules.iter().enumerate();
+  Ok(rules.flat_map(|(index, rule)| rules::held(&scan, index, rule)).collect())
 }

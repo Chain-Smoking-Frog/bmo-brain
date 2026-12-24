@@ -1,6 +1,6 @@
 //! How a schedule's rules become turns: together, counted, taken out, moved, and waiting on something.
 
-use bmo_brain::schedule::{Defaults, Heard, Name, Next, Told, local, settle};
+use bmo_brain::schedule::{Defaults, Heard, Name, Next, Told, held, local, settle};
 use bmo_brain_client::Schedule;
 use serde_json::{Value, json};
 
@@ -17,8 +17,30 @@ fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
       id: id.to_owned(),
       at: at(shown),
       happened: at(shown),
+      earliest: None,
+      held: false,
     },
   )
+}
+
+/// A signal told late, at `told`.
+fn late(event: &str, id: &str, happened: &str, told: &str) -> (String, Heard) {
+  let (event, heard) = heard(event, id, happened);
+  let told = at(told);
+  (
+    event,
+    Heard {
+      at: told,
+      earliest: Some(told),
+      ..heard
+    },
+  )
+}
+
+/// A signal an earlier reading found held back, whose turn may ring from `earliest`.
+fn held_back(event: &str, id: &str, happened: &str, earliest: &str) -> (String, Heard) {
+  let (event, late) = late(event, id, happened, earliest);
+  (event, Heard { held: true, ..late })
 }
 
 #[test]
@@ -347,6 +369,143 @@ fn a_pause_holds_turns_back_until_its_end() {
 
   assert_eq!(first(&paused(json!({})), written(), &world), Next::Paused);
   assert_eq!(shown(&paused(json!({ "until": "2027-01-05T09:00" })), 1, &world), ["2027-01-05 09:00"]);
+}
+
+/// A rule waiting on `on`, in a pause until noon of the 25th.
+fn paused_to_noon(on: Value) -> Schedule {
+  settled(json!({ "rules": [{ "on": on }], "paused": { "until": "2026-12-25T12:00" } }))
+}
+
+fn world_of(heard: Vec<(String, Heard)>) -> World {
+  World {
+    heard,
+    ..World::default()
+  }
+}
+
+#[test]
+fn a_signal_told_late_in_a_pause_rings_once_as_the_pause_ends() {
+  let day = |time: &str| format!("2026-12-25 {time}");
+  // Its offset over as it is told, over later in the pause, and over past its end.
+  for (told, minutes, rung) in [("11:50", 30, "12:00"), ("10:00", 180, "12:00"), ("10:00", 300, "13:00")] {
+    for each in [true, false] {
+      let on = json!({ "event": "deployed", "each": each, "offset": { "minutes": minutes } });
+      let schedule = paused_to_noon(on);
+      let world = world_of(vec![late("deployed", "s1", &day("08:00"), &day(told))]);
+      assert_eq!(shown(&schedule, 3, &world), [day(rung)], "told {told}, each: {each}");
+    }
+  }
+}
+
+#[test]
+fn signals_told_late_in_one_pause_are_one_turn() {
+  let world = world_of(vec![
+    late("deployed", "s1", "2026-12-25 08:00", "2026-12-25 10:00"),
+    late("deployed", "s2", "2026-12-25 07:00", "2026-12-25 11:00"),
+  ]);
+
+  for each in [true, false] {
+    let schedule = paused_to_noon(json!({ "event": "deployed", "each": each }));
+    assert_eq!(shown(&schedule, 3, &world), ["2026-12-25 12:00"], "each: {each}");
+  }
+}
+
+#[test]
+fn a_late_signal_rings_after_a_pause_its_rule_let_a_turn_go_by_in() {
+  let noon = at("2026-12-25 12:00");
+  let signal = |id: &str| Name::Signal(id.to_owned());
+  let told_late = || late("deployed", "late", "2026-12-25 08:00", "2026-12-25 11:30");
+  let in_time = heard("deployed", "s1", "2026-12-25 09:00");
+  let ended = heard("job-ended", "s2", "2026-12-25 10:00");
+  let both = json!({ "all": [{ "event": "deployed" }, { "event": "job-ended" }] });
+  let cases = [
+    (json!({ "event": "deployed" }), vec![in_time.clone(), told_late()], "late"),
+    (json!({ "event": "deployed", "by": "2026-12-25T09:00" }), vec![told_late()], "late"),
+    (both.clone(), vec![in_time.clone(), ended.clone(), told_late()], "late+s2"),
+    (both.clone(), vec![ended, told_late()], "late+s2"),
+  ];
+  for (on, heard, name) in cases {
+    let schedule = paused_to_noon(on.clone());
+    let world = world_of(heard);
+    let found = turns(&schedule, written(), 3, &world);
+    let found: Vec<_> = found.into_iter().map(|due| (due.at, due.name)).collect();
+    assert_eq!(found, [(noon, signal(name))], "{on}");
+    assert_eq!(first(&schedule, noon, &world), Next::Ended, "{on}");
+  }
+
+  let mut rang = world_of(vec![in_time, told_late()]);
+  let last = Some(at("2026-12-24 12:00"));
+  rang.told.insert(0, Told { last, count: 1 });
+  assert_eq!(first(&paused_to_noon(json!({ "event": "deployed" })), written(), &rang), Next::Ended);
+  assert_eq!(first(&paused_to_noon(both), written(), &world_of(vec![told_late()])), Next::Waiting);
+}
+
+#[test]
+fn a_pause_moves_no_turn_of_a_signal_told_in_time_or_after_it() {
+  let deployed = |each: bool| json!({ "event": "deployed", "each": each });
+  let in_time = world_of(vec![heard("deployed", "s1", "2026-12-25 09:00")]);
+  assert_eq!(first(&paused_to_noon(deployed(true)), written(), &in_time), Next::Waiting);
+  assert_eq!(first(&paused_to_noon(deployed(false)), written(), &in_time), Next::Ended);
+
+  let told_after = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-25 12:30")]);
+  let told_within = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-25 10:30")]);
+  for each in [true, false] {
+    assert_eq!(shown(&paused_to_noon(deployed(each)), 3, &told_after), ["2026-12-25 12:30"]);
+    let running = ruled(json!({ "on": deployed(each) }));
+    assert_eq!(shown(&running, 3, &told_within), ["2026-12-25 10:30"]);
+  }
+}
+
+#[test]
+fn a_pause_ends_by_the_clocks_of_its_schedule() {
+  let schedule = settled(json!({
+    "rules": [{ "on": { "event": "deployed" }, "zone": "UTC" }],
+    "paused": { "until": "2026-12-25T12:00" }
+  }));
+  let world = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-25 10:30")]);
+
+  assert_eq!(shown(&schedule, 3, &world), ["2026-12-25 12:00"]);
+}
+
+#[test]
+fn a_signal_held_back_is_known_until_its_rule_rings() {
+  let ids = |schedule: &Schedule, world: &World| -> Vec<String> {
+    held(schedule, world).expect("a readable schedule").into_iter().collect()
+  };
+  let on = |each: bool| json!({ "event": "deployed", "each": each });
+  let mut world = world_of(vec![
+    heard("deployed", "in-time", "2026-12-25 09:00"),
+    late("deployed", "within", "2026-12-25 08:00", "2026-12-25 10:30"),
+    held_back("deployed", "before", "2026-12-25 08:00", "2026-12-25 11:00"),
+    late("deployed", "after", "2026-12-25 08:00", "2026-12-25 12:30"),
+  ]);
+  let endless = settled(json!({ "rules": [{ "on": on(true) }], "paused": {} }));
+  let running = |each: bool| ruled(json!({ "on": on(each) }));
+
+  assert_eq!(ids(&paused_to_noon(on(false)), &world), ["before", "within"]);
+  assert_eq!(ids(&endless, &world), ["before"]);
+  assert_eq!(ids(&running(true), &world), ["before"]);
+  // One of a set the rest of which is still to come.
+  let both = json!({ "all": [{ "event": "deployed" }, { "event": "job-ended" }] });
+  assert_eq!(ids(&paused_to_noon(both), &world), ["before", "within"]);
+  let bounded = settled(json!({
+    "rules": [{ "on": on(true), "until": "2026-12-25T10:45" }],
+    "paused": { "until": "2026-12-25T12:00" }
+  }));
+  assert_eq!(ids(&bounded, &world), ["within"]);
+
+  // Its pause lifted, it rings from the soonest it may, though its rule let a turn go by before.
+  world.heard.retain(|(_, heard)| ["in-time", "before"].contains(&heard.id.as_str()));
+  for each in [true, false] {
+    let found = turns(&running(each), at("2026-12-25 10:59"), 3, &world);
+    let found: Vec<_> = found.into_iter().map(|due| (due.at, due.name)).collect();
+    assert_eq!(found, [(at("2026-12-25 11:00"), Name::Signal("before".to_owned()))], "each: {each}");
+  }
+
+  let last = Some(at("2026-12-25 11:00"));
+  world.told.insert(0, Told { last, count: 1 });
+  assert!(ids(&running(false), &world).is_empty());
+  assert_eq!(ids(&running(true), &world), ["before"]);
 }
 
 #[test]
