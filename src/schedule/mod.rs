@@ -18,7 +18,7 @@ use chrono_tz::Tz;
 
 pub use check::{Defaults, check, reads_holidays, settle};
 pub use holidays::{Year, holiday, knows, unknown_country};
-pub use reading::read;
+pub use reading::{read, shown};
 pub use times::{instant, local, machine_zone, moved};
 
 use days::Holidays;

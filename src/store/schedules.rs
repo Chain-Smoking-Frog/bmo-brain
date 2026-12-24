@@ -15,7 +15,9 @@ use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection};
 
 use super::brains::brain_of;
+use super::orgs::PERSON;
 use super::versions::MemoryRow;
+use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
@@ -24,6 +26,9 @@ use crate::schedule::{
 
 /// The reason a promise with no turn left closes under.
 pub const SCHEDULE_ENDED: &str = "schedule-ended";
+
+/// The event of a message said in a room.
+const SPOKEN: &str = "spoken";
 
 /// The most tellings a status lists.
 const TELLINGS: i64 = 20;
@@ -53,7 +58,7 @@ impl Scheduling {
     }
   }
 
-  fn defaults(&self) -> Defaults<'_> {
+  pub(super) fn defaults(&self) -> Defaults<'_> {
     Defaults {
       zone: &self.zone,
       country: self.country.as_deref(),
@@ -68,34 +73,62 @@ impl Default for Scheduling {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-struct Counted {
-  last: Option<i64>,
-  count: u32,
+pub(super) struct Counted {
+  pub last: Option<i64>,
+  pub count: u32,
 }
 
-/// The turn told and not yet done, with the rules that gave it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Open {
+#[derive(FromRow)]
+struct TellingRow {
   turn: String,
-  rules: Vec<usize>,
+  nth: i32,
+  at: i64,
+  missed: i32,
+  told_at: Option<i64>,
+  failure: Option<String>,
+}
+
+impl From<TellingRow> for Telling {
+  fn from(row: TellingRow) -> Self {
+    Self {
+      turn: row.turn,
+      nth: row.nth,
+      at: row.at,
+      missed: u32::try_from(row.missed).unwrap_or_default(),
+      told_at: row.told_at,
+      failure: row.failure,
+    }
+  }
+}
+
+/// The turn rung and not yet done, with the rules that gave it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Open {
+  pub turn: String,
+  pub rules: Vec<usize>,
+  /// The `nth` of its first telling, which the repeats are counted from.
+  pub first: i32,
+  /// When that one was delivered.
+  pub told_at: Option<i64>,
 }
 
 #[derive(FromRow, Clone)]
-struct State {
-  seed: i64,
-  schedule: Json<Schedule>,
+pub(super) struct State {
+  pub seed: i64,
+  pub schedule: Json<Schedule>,
   rules: Json<Vec<Rule>>,
   settled_at: i64,
-  cursor: i64,
-  told: Json<BTreeMap<usize, Counted>>,
+  pub cursor: i64,
+  read_at: i64,
+  pub told: Json<BTreeMap<usize, Counted>>,
   done: Json<BTreeMap<usize, i64>>,
-  open: Option<Json<Open>>,
-  next_at: Option<i64>,
-  standing: String,
+  pub open: Option<Json<Open>>,
+  pub next_at: Option<i64>,
+  pub standing: String,
 }
 
 const STATE_COLUMNS: &str =
-  "seed, schedule, rules, settled_at, cursor, told, done, open, next_at, standing";
+  "seed, schedule, rules, settled_at, cursor, read_at, told, done, open, next_at, standing";
 
 #[derive(FromRow)]
 struct Noted {
@@ -103,6 +136,8 @@ struct Noted {
   event: String,
   subjects: Json<Vec<SubjectKey>>,
   at: i64,
+  agent_key: Option<String>,
+  heard_at: i64,
 }
 
 /// Another's times, as a `near` rule reads them.
@@ -114,20 +149,35 @@ struct Source {
   done: Vec<i64>,
   /// Whether it may still give turns or be done.
   live: bool,
+  /// The last moment a turn of it stands, where it was closed as done.
+  ends: Option<i64>,
+}
+
+/// How far a stored schedule has been read: when its rules were set, the last turn behind it, and when that was
+/// written.
+#[derive(Clone, Copy)]
+struct Marks {
+  settled_at: i64,
+  cursor: i64,
+  read_at: i64,
 }
 
 /// What reading one schedule asks of the database, loaded before it is read.
 #[derive(Default)]
-struct Facts {
+pub(super) struct Facts {
   seed: i64,
+  /// None for a schedule not stored.
+  marks: Option<Marks>,
+  /// The agent whose brain it is.
+  agent: String,
   years: BTreeMap<i32, Year>,
   signals: Vec<Noted>,
-  told: BTreeMap<usize, Told>,
+  pub told: BTreeMap<usize, Told>,
   done: BTreeMap<usize, i64>,
   sources: Vec<(NearSource, Source)>,
 }
 
-fn back(span: Span) -> Span {
+pub(super) fn back(span: Span) -> Span {
   Span {
     years: -span.years,
     months: -span.months,
@@ -154,7 +204,7 @@ impl Source {
     let mut from = schedule::moved(zone, after, back(lasts));
     for _ in 0..WALK {
       match next(read, from, self.facts.as_ref()) {
-        Ok(Next::Due(due)) => {
+        Ok(Next::Due(due)) if self.ends.is_none_or(|ends| due.at <= ends) => {
           let edge = schedule::moved(zone, due.at, lasts);
           if edge > after {
             return SourceTurn::At(edge);
@@ -162,7 +212,7 @@ impl Source {
 
           from = due.at;
         }
-        Ok(Next::Ended) | Err(_) => return SourceTurn::Ended,
+        Ok(Next::Due(_) | Next::Ended) | Err(_) => return SourceTurn::Ended,
         Ok(Next::Waiting | Next::Paused | Next::Unfound) => return SourceTurn::Waiting,
       }
     }
@@ -186,16 +236,26 @@ impl Context for Facts {
   }
 
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard> {
-    self
+    // Speech asked of nobody in particular is somebody else's than the agent's own.
+    let anyone = signal.event == SPOKEN && signal.subjects.iter().all(|subject| subject.kind != PERSON);
+    let mut heard: Vec<Heard> = self
       .signals
       .iter()
       .filter(|noted| noted.at >= from && noted.event == signal.event)
+      .filter(|noted| !(anyone && noted.agent_key.as_deref() == Some(self.agent.as_str())))
       .filter(|noted| signal.subjects.iter().all(|subject| noted.subjects.0.contains(subject)))
       .map(|noted| Heard {
         id: noted.id.clone(),
-        at: noted.at,
+        at: self.marks.map_or(noted.at, |marks| {
+          // One from before the rules were set counts from when they were; one told late, its moment already
+          // read past, counts from when it was told.
+          let at = noted.at.max(marks.settled_at + 1);
+          if at <= marks.cursor && noted.heard_at > marks.read_at { noted.heard_at } else { at }
+        }),
       })
-      .collect()
+      .collect();
+    heard.sort_by_key(|heard| heard.at);
+    heard
   }
 
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn {
@@ -213,7 +273,7 @@ impl Context for Facts {
 }
 
 /// The events a schedule listens for.
-fn events(schedule: &Schedule) -> Vec<String> {
+pub(super) fn events(schedule: &Schedule) -> Vec<String> {
   let on = schedule.rules.iter().filter_map(|rule| rule.on.as_ref());
   let mut events: Vec<String> = on
     .flat_map(|on| on.event.iter().cloned().chain(on.all.iter().map(|signal| signal.event.clone())))
@@ -229,6 +289,54 @@ fn events(schedule: &Schedule) -> Vec<String> {
   events.sort();
   events.dedup();
   events
+}
+
+/// Each signal the schedule listens for, by the subjects the database can tell apart; a person's are matched
+/// once their keys are known.
+fn matchers(schedule: &Schedule) -> Vec<Signal> {
+  let on = schedule.rules.iter().filter_map(|rule| rule.on.as_ref()).flat_map(|on| {
+    let single = on.event.iter().map(|event| Signal {
+      event: event.clone(),
+      subjects: on.subjects.clone(),
+    });
+    single.chain(on.all.iter().cloned())
+  });
+  let again = schedule.again.iter().filter_map(|again| again.until.as_ref());
+  on.chain(schedule.unless.iter().cloned())
+    .chain(again.cloned())
+    .map(|mut signal| {
+      signal.subjects.retain(|subject| subject.kind != PERSON);
+      signal
+    })
+    .collect()
+}
+
+/// A signal's person named by every key the brain knows that person by.
+async fn named_by_every_key(conn: &mut PgConnection, brain_id: i64, signals: &mut [Noted]) -> Held<()> {
+  let keys: Vec<(String, String)> = sqlx::query_as(
+    "SELECT s.key, k.key FROM subjects s JOIN subject_keys k ON k.subject_id = s.id \
+     WHERE s.brain_id = $1 AND s.type = $2",
+  )
+  .bind(brain_id)
+  .bind(PERSON)
+  .fetch_all(&mut *conn)
+  .await?;
+  for noted in signals {
+    let said: Vec<String> =
+      noted.subjects.0.iter().filter(|s| s.kind == PERSON).map(|s| s.key.clone()).collect();
+    for said in said {
+      let own = keys.iter().filter(|(own, other)| *own == said || *other == said).map(|(own, _)| own);
+      for own in own {
+        let others = keys.iter().filter(|(key, _)| key == own).map(|(_, other)| other);
+        noted.subjects.0.extend(std::iter::once(own).chain(others).map(|key| SubjectKey {
+          kind: PERSON.to_owned(),
+          key: key.clone(),
+        }));
+      }
+    }
+  }
+
+  Ok(())
 }
 
 /// The memories a schedule's `near` rules name.
@@ -251,7 +359,7 @@ async fn tabled(conn: &mut PgConnection, country: &str) -> Held<BTreeMap<i32, Ye
 }
 
 /// The lineage of the memory `id` names: that of the last row written over it.
-async fn lineage_of(conn: &mut PgConnection, brain_id: i64, id: i64) -> Held<Option<i64>> {
+pub(super) async fn lineage_of(conn: &mut PgConnection, brain_id: i64, id: i64) -> Held<Option<i64>> {
   Ok(
     sqlx::query_scalar(
       "WITH RECURSIVE chain AS (SELECT id, superseded_by, lineage_id FROM memories WHERE brain_id = $1 AND id = $2 \
@@ -279,6 +387,40 @@ pub(crate) async fn name_anew(conn: &mut PgConnection, brain_id: i64, schedule: 
   }
 
   Ok(())
+}
+
+/// Every anchor a `near` rule names stands, unless the lineage written over leaned on it already.
+async fn anchored(conn: &mut PgConnection, schedule: &Schedule, own: Option<i64>) -> Held<()> {
+  let mut had = Vec::new();
+  if let Some(own) = own
+    && let Some(state) = state_of(conn, own).await?
+  {
+    had = anchors(&state.schedule.0)
+      .map(|(unit, key)| (unit.to_owned(), key.to_owned()))
+      .collect();
+  }
+
+  for (unit, key) in anchors(schedule) {
+    let stands: bool =
+      sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM schedule_anchors WHERE unit = $1 AND key = $2)")
+        .bind(unit)
+        .bind(key)
+        .fetch_one(&mut *conn)
+        .await?;
+    if !stands && !had.iter().any(|(had_unit, had_key)| had_unit == unit && had_key == key) {
+      return Err(Fault::BadRequest(format!("`near` names anchor {unit}/{key}, which does not stand.")));
+    }
+  }
+
+  Ok(())
+}
+
+/// The anchors a schedule's `near` rules name, by unit and key.
+pub(super) fn anchors(schedule: &Schedule) -> impl Iterator<Item = (&str, &str)> {
+  schedule.rules.iter().filter_map(|rule| match &rule.near.as_ref()?.of {
+    NearSource::Anchor { unit, key } => Some((unit.as_str(), key.as_str())),
+    NearSource::Memory(_) => None,
+  })
 }
 
 /// The row of a lineage that stands for it: its live one, else its newest.
@@ -309,7 +451,7 @@ async fn stands(conn: &mut PgConnection, brain_id: i64, lineage: i64) -> Held<Op
   )
 }
 
-async fn state_of(conn: &mut PgConnection, lineage: i64) -> Held<Option<State>> {
+pub(super) async fn state_of(conn: &mut PgConnection, lineage: i64) -> Held<Option<State>> {
   Ok(
     sqlx::query_as(&format!("SELECT {STATE_COLUMNS} FROM schedules WHERE lineage_id = $1 FOR UPDATE"))
       .bind(lineage)
@@ -320,7 +462,7 @@ async fn state_of(conn: &mut PgConnection, lineage: i64) -> Held<Option<State>> 
 
 /// What reading `schedule` asks of the database, the sources of its `near` rules loaded in turn; a source
 /// already on the way there is left out, so a circle of promises ends.
-async fn facts(
+pub(super) async fn facts(
   conn: &mut PgConnection,
   brain_id: i64,
   schedule: &Schedule,
@@ -345,12 +487,26 @@ async fn facts(
     facts.done = state.done.0.clone();
   }
 
-  facts.signals = sqlx::query_as(
-    "SELECT id, event, subjects, at FROM schedule_signals WHERE event = ANY($1) ORDER BY at, id",
-  )
-  .bind(events(schedule))
-  .fetch_all(&mut *conn)
-  .await?;
+  facts.marks = state.map(|state| Marks {
+    settled_at: state.settled_at,
+    cursor: state.cursor,
+    read_at: state.read_at,
+  });
+  let matchers = matchers(schedule);
+  if !matchers.is_empty() {
+    facts.agent = brain_of(conn, brain_id).await?.agent_key;
+    facts.signals = sqlx::query_as(
+      "SELECT id, event, subjects, at, agent_key, heard_at FROM schedule_signals WHERE event = ANY($2) AND EXISTS \
+       (SELECT 1 FROM jsonb_array_elements($1) m WHERE event = m->>'event' AND subjects @> COALESCE(m->'subjects', '[]')) \
+       ORDER BY at, id",
+    )
+    .bind(Json(&matchers))
+    .bind(events(schedule))
+    .fetch_all(&mut *conn)
+    .await?;
+    named_by_every_key(conn, brain_id, &mut facts.signals).await?;
+  }
+
   for rule in &schedule.rules {
     let Some(near) = &rule.near else { continue };
     let source = source(conn, brain_id, &near.of, seen).await?;
@@ -374,14 +530,17 @@ async fn source(
       let Some(row) = stands(conn, brain_id, lineage).await? else { return Ok(None) };
       let state = state_of(conn, lineage).await?;
       let mut done: Vec<i64> = state.iter().flat_map(|state| state.done.0.values().copied()).collect();
-      if row.status == MemoryStatus::Done.name() {
-        done.extend(row.valid_to);
-      }
+      let ends = row.valid_to.filter(|_| row.status == MemoryStatus::Done.name());
+      done.extend(ends);
 
       let found = Source {
         live: row.live(),
-        schedule: row.schedule.filter(|_| row.status == MemoryStatus::Active.name()).map(|json| json.0),
+        schedule: row
+          .schedule
+          .filter(|_| row.status == MemoryStatus::Active.name() || ends.is_some())
+          .map(|json| json.0),
         done,
+        ends,
         ..Source::default()
       };
       let seed = state.as_ref().map_or(lineage, |state| state.seed);
@@ -457,17 +616,26 @@ fn standing_named(name: &str) -> RunStanding {
 /// stands as it was goes on from where it was, its counts kept while its rules are.
 async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -> Held<()> {
   let row = stands(conn, brain_id, lineage).await?.filter(Stands::live);
-  let state = state_of(conn, lineage).await?;
+  let mut state = state_of(conn, lineage).await?;
   let Some((status, Json(schedule))) = row.and_then(|row| Some((row.status, row.schedule?))) else {
-    sqlx::query(
-      "UPDATE schedules SET standing = 'stopped', next_at = NULL, next_turn = NULL, open = NULL \
+    for stopping in [
+      "UPDATE schedules SET standing = 'stopped', next_at = NULL, next_turn = NULL, open = NULL, again_at = NULL \
        WHERE lineage_id = $1",
-    )
-    .bind(lineage)
-    .execute(&mut *conn)
-    .await?;
+      "UPDATE schedule_tellings SET state = 'dropped' WHERE lineage_id = $1 AND state = 'owed'",
+    ] {
+      sqlx::query(stopping).bind(lineage).execute(&mut *conn).await?;
+    }
     return Ok(());
   };
+
+  // What fell due under the schedule that stood rings before the new one is read.
+  if let Some(standing) = &state
+    && standing.schedule.0 != schedule
+    && standing.next_at.is_some_and(|due| due <= at)
+    && ring_state(conn, brain_id, lineage, standing, at).await?
+  {
+    state = state_of(conn, lineage).await?;
+  }
 
   let kept = state.as_ref().filter(|state| state.rules.0 == schedule.rules);
   let resumed = state
@@ -478,6 +646,7 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
     rules: Json(schedule.rules.clone()),
     settled_at: kept.map_or(at, |state| state.settled_at),
     cursor: resumed.map_or(at, |state| state.cursor),
+    read_at: resumed.map_or(at, |state| state.read_at),
     told: kept.map_or_else(Json::default, |state| state.told.clone()),
     done: kept.map_or_else(Json::default, |state| state.done.clone()),
     open: kept.and_then(|state| state.open.clone()),
@@ -495,9 +664,9 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
 
   sqlx::query(
     "INSERT INTO schedules (lineage_id, brain_id, seed, schedule, rules, settled_at, cursor, told, done, open, \
-     next_turn, next_at, standing) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+     next_turn, next_at, standing, read_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
      ON CONFLICT (lineage_id) DO UPDATE SET schedule = $4, rules = $5, settled_at = $6, cursor = $7, told = $8, \
-     done = $9, open = $10, next_turn = $11, next_at = $12, standing = $13",
+     done = $9, open = $10, next_turn = $11, next_at = $12, standing = $13, read_at = $14",
   )
   .bind(lineage)
   .bind(brain_id)
@@ -512,13 +681,22 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   .bind(turn)
   .bind(next_at)
   .bind(name_of(standing))
+  .bind(started.read_at)
   .execute(&mut *conn)
   .await?;
+  // A promise held back or whose turn is gone is told no more.
+  if started.open.is_none() || standing == RunStanding::Paused {
+    sqlx::query("UPDATE schedules SET again_at = NULL WHERE lineage_id = $1")
+      .bind(lineage)
+      .execute(&mut *conn)
+      .await?;
+  }
+
   Ok(())
 }
 
 /// The lineages of a brain whose running schedules stand before or after a memory of `lineage`.
-async fn leaning_on(conn: &mut PgConnection, brain_id: i64, lineage: i64) -> Held<Vec<i64>> {
+pub(super) async fn leaning_on(conn: &mut PgConnection, brain_id: i64, lineage: i64) -> Held<Vec<i64>> {
   let near: Vec<(i64, Json<Schedule>)> = sqlx::query_as(
     "SELECT lineage_id, schedule FROM schedules WHERE brain_id = $1 AND standing <> 'stopped' \
      AND jsonb_path_exists(schedule, '$.rules[*].near.of.memory') ORDER BY lineage_id",
@@ -689,6 +867,7 @@ impl Store {
     }
 
     self.leans_rightly(conn, brain.id, &settled, own).await?;
+    anchored(conn, &settled, own).await?;
     Ok(settled)
   }
 
@@ -729,7 +908,7 @@ impl Store {
   }
 
   /// The schedule read after `at` or where its lineage has got to, whichever is later.
-  async fn reading_of(
+  pub(super) async fn reading_of(
     &self,
     conn: &mut PgConnection,
     brain_id: i64,
@@ -828,8 +1007,8 @@ impl Store {
     let (row, schedule) = self.promised(conn, brain_id, id, false).await?;
     let reading = self.reading_of(conn, brain_id, row.lineage_id, &schedule, now()).await?;
     let state = state_of(conn, row.lineage_id).await?;
-    let tellings: Vec<(String, i32, i64, Option<i64>)> = sqlx::query_as(
-      "SELECT turn, nth, at, told_at FROM schedule_tellings WHERE lineage_id = $1 \
+    let tellings: Vec<TellingRow> = sqlx::query_as(
+      "SELECT turn, nth, at, missed, told_at, failure FROM schedule_tellings WHERE lineage_id = $1 \
        ORDER BY at DESC, nth DESC LIMIT $2",
     )
     .bind(row.lineage_id)
@@ -844,15 +1023,7 @@ impl Store {
       next_at: state.as_ref().and_then(|state| state.next_at),
       standing: state.map_or(RunStanding::Stopped, |state| standing_named(&state.standing)),
       reading,
-      tellings: tellings
-        .into_iter()
-        .map(|(turn, nth, at, told_at)| Telling {
-          turn,
-          nth,
-          at,
-          told_at,
-        })
-        .collect(),
+      tellings: tellings.into_iter().map(Telling::from).collect(),
     })
   }
 
@@ -961,16 +1132,12 @@ impl Store {
     let chained = |rule: &Rule| {
       rule.every.as_ref().is_some_and(|every| every.from == bmo_brain_client::CountFrom::Done)
     };
-    let rules = open.unwrap_or_else(|| {
-      schedule
-        .rules
-        .iter()
-        .enumerate()
-        .filter(|(_, rule)| chained(rule))
-        .map(|(place, _)| place)
-        .collect()
-    });
-    let Some(state) = state.filter(|_| !rules.is_empty()) else {
+    let chain = || -> Vec<usize> {
+      let places = schedule.rules.iter().enumerate();
+      places.filter(|(_, rule)| chained(rule)).map(|(place, _)| place).collect()
+    };
+    let rules = open.clone().unwrap_or_else(chain);
+    let Some(state) = state.filter(|_| open.is_some() || !rules.is_empty()) else {
       return Err(Fault::Conflict(format!(
         "No turn of memory {} is open for {actor} to mark done.",
         row.id
@@ -979,7 +1146,7 @@ impl Store {
 
     let mut done = state.done.0;
     done.extend(rules.into_iter().map(|rule| (rule, at)));
-    sqlx::query("UPDATE schedules SET done = $2, open = NULL WHERE lineage_id = $1")
+    sqlx::query("UPDATE schedules SET done = $2, open = NULL, again_at = NULL WHERE lineage_id = $1")
       .bind(row.lineage_id)
       .bind(Json(done))
       .execute(&mut *conn)

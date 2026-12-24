@@ -1,15 +1,17 @@
-//! The routes of the promises memories keep (docs/design.md, 「Schedules」).
+//! The routes of the promises memories keep, and of what other units tell the brain for them (docs/design.md,
+//! 「Schedules」).
 
+use axum::Extension;
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
 use axum::routing::{get, post, put};
 use bmo_brain_client::{
-  Cursor, HolidayYear, Page, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus,
-  ScheduledMemory, TabledHolidays,
+  Anchor, AnchorBody, AnchorRemoved, Cursor, ErrorCode, HolidayYear, Occurrence, Page, ScheduleChange,
+  SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory, SignalTaken, TabledHolidays,
 };
 
-use super::{Answer, Body, Brain, Key, Query};
+use super::{Answer, ApiError, Body, Brain, Caller, Key, Query};
 
 async fn schedules(
   State(brain): State<Brain>,
@@ -49,10 +51,46 @@ async fn holidays_put(
   Ok(Json(brain.store.holidays_put(&country, year, &body).await?))
 }
 
+async fn signal(State(brain): State<Brain>, Body(body): Body<Occurrence>) -> Answer<Json<SignalTaken>> {
+  Ok(Json(brain.store.take_signal(&body).await?))
+}
+
+// A unit that calls under a key writes the anchors under its own name alone.
+fn writes_own(caller: &Caller, unit: &str) -> Answer<()> {
+  match caller {
+    Caller::Key(own) if own != unit => Err(ApiError::new(
+      ErrorCode::Forbidden,
+      "A key writes and removes the anchors of its own unit alone.",
+    )),
+    _ => Ok(()),
+  }
+}
+
+async fn anchor_put(
+  State(brain): State<Brain>,
+  Extension(caller): Extension<Caller>,
+  Key((unit, key)): Key<(String, String)>,
+  Body(body): Body<AnchorBody>,
+) -> Answer<Json<Anchor>> {
+  writes_own(&caller, &unit)?;
+  Ok(Json(brain.store.anchor_put(&unit, &key, &body).await?))
+}
+
+async fn anchor_delete(
+  State(brain): State<Brain>,
+  Extension(caller): Extension<Caller>,
+  Key((unit, key)): Key<(String, String)>,
+) -> Answer<Json<AnchorRemoved>> {
+  writes_own(&caller, &unit)?;
+  Ok(Json(brain.store.anchor_delete(&unit, &key).await?))
+}
+
 pub(super) fn routes() -> Router<Brain> {
   Router::new()
     .route("/brains/{brainId}/schedules", get(schedules))
     .route("/brains/{brainId}/memories/{memoryId}/schedule", get(schedule).patch(schedule_change))
     .route("/schedule-previews", post(schedule_preview))
+    .route("/signals", post(signal))
+    .route("/anchors/{unit}/{key}", put(anchor_put).delete(anchor_delete))
     .route("/holidays/{country}/{year}", put(holidays_put))
 }

@@ -620,7 +620,7 @@ layer's own bundle build.
   nothing or the key is unknown, and 500 `failed` where the account service does not answer. A read asks `viewer`, any
   other method `editor`. The objects are `brain/brain:<id>` under `/brains/{brainId}`, `brain/brain:*` for the
   brains' lists and `/org-topics`, `brain/removal:*` for `/accounts` and `/org-units`, `brain/room:*` for
-  `/room-moves`, `brain/person:*` for `/person-joins`, `brain/holiday:*` for `/holidays`, `brain/declaration:*` for `/declarations` and `/holders`,
+  `/room-moves`, `brain/person:*` for `/person-joins`, `brain/holiday:*` for `/holidays`, `brain/signal:*` for `/signals`, `brain/anchor:*` for `/anchors`, `brain/declaration:*` for `/declarations` and `/holders`,
   `brain/stream:events` for `/events`, `brain/console:bundle` for the console bundle's files and `brain/health:root`
   for `/health`.
 - **The console alone lifts a memory's fix:** `DELETE /brains/{brainId}/memories/{memoryId}/fixed` asks a key

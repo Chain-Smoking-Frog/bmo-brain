@@ -3,6 +3,7 @@
 
 mod account;
 mod classifier;
+pub mod receiver;
 mod reranker;
 pub mod schedule;
 mod scratch;

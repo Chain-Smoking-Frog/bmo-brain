@@ -86,6 +86,29 @@ async fn a_key_of_one_brain_reads_its_schedules_and_neither_previews_nor_tables_
 }
 
 #[tokio::test]
+async fn a_key_writes_the_anchors_of_its_own_unit_alone() {
+  let account = Account::new().await;
+  account.knows("key-a", "unit-a", &["editor brain/anchor:*"]);
+  account.knows("key-b", "unit-b", &[]);
+  let served = Served::keyed(&account.address).await;
+  let body = json!({ "schedule": { "rules": [{ "at": ["2090-01-01T09:00"] }] } });
+  let put = reqwest::Method::PUT;
+
+  assert_eq!(
+    call(&served, put.clone(), "/anchors/unit-a/one", "key-a", Some(body.clone())).await,
+    200
+  );
+  assert_eq!(
+    call(&served, put.clone(), "/anchors/unit-b/one", "key-a", Some(body.clone())).await,
+    403
+  );
+  assert_eq!(call(&served, put, "/anchors/unit-b/one", "key-b", Some(body)).await, 403);
+  assert_eq!(call(&served, reqwest::Method::DELETE, "/anchors/unit-b/one", "key-a", None).await, 403);
+  let signal = json!({ "id": "one", "event": "job-ended", "at": 1 });
+  assert_eq!(call(&served, reqwest::Method::POST, "/signals", "key-a", Some(signal)).await, 403);
+}
+
+#[tokio::test]
 async fn a_key_stands_for_its_own_units_set_alone() {
   let account = Account::new().await;
   account.knows("key-a", "unit-a", &["editor brain/declaration:*"]);
@@ -226,6 +249,9 @@ fn each_route_asks_the_object_of_its_kind() {
     (Method::PATCH, "/brains/7/memories/9/schedule", "editor", "brain/brain:7"),
     (Method::POST, "/schedule-previews", "editor", "brain/brain:*"),
     (Method::PUT, "/holidays/KR/2090", "editor", "brain/holiday:*"),
+    (Method::POST, "/signals", "editor", "brain/signal:*"),
+    (Method::PUT, "/anchors/unit-a/one", "editor", "brain/anchor:*"),
+    (Method::DELETE, "/anchors/unit-a/one", "editor", "brain/anchor:*"),
   ];
 
   for (method, path, relation, object) in asks {
@@ -274,6 +300,8 @@ fn the_declared_relations_stand_inside_the_brains_own_namespace() {
     "brain/removal:*",
     "brain/room:*",
     "brain/person:*",
+    "brain/signal:*",
+    "brain/anchor:*",
     "brain/declaration:*",
     "brain/console:bundle",
   ];

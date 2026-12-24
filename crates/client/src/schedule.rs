@@ -507,8 +507,62 @@ pub struct Telling {
   /// 0 for the first telling of the turn, each repeat the next.
   pub nth: i32,
   pub at: i64,
-  /// When it was delivered; none while it is still owed.
+  /// The turns passed over while the brain could not tell them, counted with this one.
+  pub missed: u32,
+  /// When it was delivered; none while it is owed, or where it was let go of.
   pub told_at: Option<i64>,
+  /// Why the last attempt to deliver it failed.
+  pub failure: Option<String>,
+}
+
+/// Something that happened, as a unit tells it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Occurrence {
+  /// Names it, so one told twice counts once.
+  pub id: String,
+  pub event: String,
+  #[serde(default)]
+  pub subjects: Vec<SubjectKey>,
+  /// When it happened, in milliseconds since the epoch.
+  pub at: i64,
+  /// The agent that did it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub agent: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalTaken {
+  /// False where one of its id was taken before.
+  pub new: bool,
+}
+
+/// A time a unit keeps in the brain, as it writes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnchorBody {
+  /// Its moments; no `near` or `on` rule.
+  pub schedule: Schedule,
+  /// How long each lasts, which its `end` is read by.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub lasts: Option<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Anchor {
+  pub unit: String,
+  pub key: String,
+  pub schedule: Schedule,
+  pub lasts: Option<Span>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AnchorRemoved {
+  /// False where none stood.
+  pub removed: bool,
 }
 
 /// A memory's promise with what it is doing.

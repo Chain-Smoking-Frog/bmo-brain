@@ -2,6 +2,7 @@
 //! in the same transaction as the change. Each resource is a module of its own; the routes and the clock both
 //! work through them.
 
+mod anchors;
 pub mod base;
 pub mod baseline;
 mod block;
@@ -37,6 +38,7 @@ mod schedules;
 pub mod score;
 pub(crate) mod shared;
 pub mod sheets;
+mod signals;
 pub mod spread;
 mod subjects;
 pub mod tallies;
@@ -45,6 +47,7 @@ mod types;
 mod uses;
 pub mod vectors;
 pub mod versions;
+pub mod waking;
 pub mod words;
 
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -6,12 +6,12 @@
 use std::collections::BTreeMap;
 
 use bmo_brain_client::{
-  Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery, ExportQuery, Fold, Folded, Health,
-  Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove,
-  MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery,
-  Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, RecallReport, RecallReportQuery,
-  Recorded, SheetQuery, Similar, Subject, SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery,
-  WireError,
+  Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery,
+  ExportQuery, Fold, Folded, Health, Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery, Memory,
+  MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking,
+  Occurrence, OrgTopic, OrgTopicsQuery, Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk,
+  RecallReport, RecallReportQuery, Recorded, SheetQuery, SignalTaken, Similar, Subject, SubjectChange,
+  SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
 };
 use bmo_brain_client::{
   ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,
@@ -618,6 +618,42 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: vec![named(g, "country"), id(g, "year")],
       body: body::<TabledHolidays>(g),
       answers: vec![(200, json_answer::<HolidayYear>(g))],
+      codes: vec![BadRequest],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/signals",
+      id: "takeSignal",
+      tag: "schedules",
+      summary: "Something that happened, for the promises that wait for it; one of an id already taken changes \
+        nothing.",
+      body: body::<Occurrence>(g),
+      answers: vec![(200, json_answer::<SignalTaken>(g))],
+      codes: vec![BadRequest],
+      ..Default::default()
+    },
+    Route {
+      method: "put",
+      path: "/anchors/{unit}/{key}",
+      id: "keepAnchor",
+      tag: "schedules",
+      summary: "A time a unit keeps, which a promise may stand before or after; a key writes under its own unit \
+        alone.",
+      parameters: vec![named(g, "unit"), named(g, "key")],
+      body: body::<AnchorBody>(g),
+      answers: vec![(200, json_answer::<Anchor>(g))],
+      codes: vec![BadRequest, HolidaysUnknown],
+      ..Default::default()
+    },
+    Route {
+      method: "delete",
+      path: "/anchors/{unit}/{key}",
+      id: "removeAnchor",
+      tag: "schedules",
+      summary: "Remove a unit's anchor.",
+      parameters: vec![named(g, "unit"), named(g, "key")],
+      answers: vec![(200, json_answer::<AnchorRemoved>(g))],
       codes: vec![BadRequest],
       ..Default::default()
     },

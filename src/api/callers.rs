@@ -36,6 +36,8 @@ pub fn asked(method: &Method, path: &str) -> Asked {
     (Some("accounts" | "org-units"), _) => "brain/removal:*".to_owned(),
     (Some("room-moves"), _) => "brain/room:*".to_owned(),
     (Some("holidays"), _) => "brain/holiday:*".to_owned(),
+    (Some("signals"), _) => "brain/signal:*".to_owned(),
+    (Some("anchors"), _) => "brain/anchor:*".to_owned(),
     (Some("person-joins"), _) => "brain/person:*".to_owned(),
     (Some("brains"), Some(id)) if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) => {
       format!("brain/brain:{id}")

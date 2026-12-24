@@ -1,0 +1,410 @@
+//! The clock that wakes (docs/design.md, 「Schedules」): each turn told once and late ones as one, repeats,
+//! closing, and what signals and anchors move.
+
+use crate::support;
+
+use bmo_brain::waker;
+use bmo_brain_client::{
+  AnchorBody, MemoryStatus, NewMemory, Occurrence, PersonJoin, RunStanding, Schedule, ScheduleAction,
+  ScheduleChange, ScheduleStatus,
+};
+use chrono::DateTime;
+use serde_json::{Value, json};
+use support::receiver::{PRIVATE_ROOM, SILENT, StandIn};
+use support::{Served, brain_of, refused, subject, until};
+
+const MINUTE: i64 = 60 * 1000;
+const HOUR: i64 = 60 * MINUTE;
+const DAY: i64 = 24 * HOUR;
+
+/// A moment of January 2090 in Seoul, far enough ahead that only the test's own clock reaches it.
+fn moment(day: u32, clock: &str) -> i64 {
+  DateTime::parse_from_rfc3339(&format!("2090-01-{day:02}T{clock}:00+09:00"))
+    .unwrap()
+    .timestamp_millis()
+}
+
+fn schedule(mut value: Value) -> Schedule {
+  value["zone"] = json!("Asia/Seoul");
+  serde_json::from_value(value).expect("the grammar")
+}
+
+fn daily() -> Value {
+  json!({ "rules": [{ "every": { "unit": "day", "times": [{ "at": "09:00" }] }, "start": "2090-01-01T00:00" }] })
+}
+
+fn once(at: &str) -> Value {
+  json!({ "rules": [{ "at": [at] }] })
+}
+
+struct World {
+  served: Served,
+  receiver: StandIn,
+  brain: i64,
+}
+
+impl World {
+  async fn new() -> World {
+    let served = Served::new().await;
+    let brain = brain_of(&served.client).await;
+    World {
+      served,
+      receiver: StandIn::new().await,
+      brain,
+    }
+  }
+
+  async fn promise(&self, text: &str, value: Value) -> i64 {
+    let body = NewMemory {
+      kind: "fact".to_owned(),
+      text: text.to_owned(),
+      actor_name: "writer-a".to_owned(),
+      schedule: Some(schedule(value)),
+      ..NewMemory::default()
+    };
+    self.served.client.memory_add(self.brain, &body).await.unwrap().id
+  }
+
+  /// The waker's two passes at `at`.
+  async fn pass(&self, at: i64) {
+    self.served.store.ring(at).await.unwrap();
+    waker::deliver(&self.served.store, &self.receiver.receiver(), at).await.unwrap();
+    self.served.store.ring(at).await.unwrap();
+  }
+
+  async fn status(&self, memory: i64) -> ScheduleStatus {
+    self.served.client.schedule_status(self.brain, memory).await.unwrap()
+  }
+
+  async fn stands(&self, memory: i64) -> (MemoryStatus, Option<String>) {
+    let row = self.served.client.memory(self.brain, memory).await.unwrap();
+    (row.status, row.reason)
+  }
+
+  async fn done(&self, memory: i64) {
+    let change = ScheduleChange {
+      action: ScheduleAction::Done,
+      actor_name: "writer-a".to_owned(),
+      turn: None,
+      to: None,
+      until: None,
+    };
+    self.served.client.schedule_change(self.brain, memory, &change).await.unwrap();
+  }
+
+  /// The words of each instruction posted.
+  fn said(&self) -> Vec<String> {
+    self
+      .receiver
+      .asked()
+      .iter()
+      .map(|body| body["said"]["order"].as_str().unwrap().to_owned())
+      .collect()
+  }
+
+  async fn signal(
+    &self,
+    id: &str,
+    event: &str,
+    subjects: Vec<(&str, &str)>,
+    at: i64,
+    agent: Option<&str>,
+  ) -> bool {
+    let body = Occurrence {
+      id: id.to_owned(),
+      event: event.to_owned(),
+      subjects: subjects.into_iter().map(|(kind, key)| subject(kind, key)).collect(),
+      at,
+      agent: agent.map(str::to_owned),
+    };
+    self.served.client.signal(&body).await.unwrap().new
+  }
+
+  async fn next_at(&self, memory: i64) -> Option<i64> {
+    self.status(memory).await.next_at
+  }
+}
+
+#[tokio::test]
+async fn turns_passed_while_off_are_told_once_and_the_last_closes_the_promise() {
+  let world = World::new().await;
+  let mut counted = daily();
+  counted["rules"][0]["count"] = json!(5);
+  let memory = world.promise("Water the plants", counted).await;
+
+  world.pass(moment(3, "12:00")).await;
+  world.pass(moment(3, "12:00")).await;
+  let asked = world.receiver.asked();
+  assert_eq!(asked.len(), 1, "{asked:?}");
+  assert_eq!(asked[0]["agentName"], "agent-a");
+  assert_eq!(
+    (&asked[0]["sort"], &asked[0]["once"], &asked[0]["publisher"]),
+    (&json!("reminder"), &json!(true), &json!("brain"))
+  );
+  assert_eq!(asked[0].get("room"), None);
+  let words = &world.said()[0];
+  for line in [
+    "PROMISE DUE.",
+    "promise: Water the plants",
+    "late: 3h",
+    "missed before it: 2",
+    "next: Wed 2090-01-04 09:00 +09:00",
+  ] {
+    assert!(words.contains(line), "{line} in {words}");
+  }
+  assert_eq!(world.stands(memory).await.0, MemoryStatus::Active);
+
+  world.pass(moment(6, "09:00")).await;
+  assert!(world.said()[1].contains("next: none, this is the last"), "{:?}", world.said());
+  assert_eq!(world.stands(memory).await, (MemoryStatus::Done, Some("schedule-ended".to_owned())));
+}
+
+#[tokio::test]
+async fn a_receiver_long_away_is_told_once_under_one_kind_and_then_of_the_rest_together() {
+  let world = World::new().await;
+  let memory = world.promise("Water the plants", daily()).await;
+  let waiting = world.receiver.impatient();
+  let store = &world.served.store;
+
+  world.receiver.answers(503);
+  store.ring(moment(1, "09:00")).await.unwrap();
+  waker::deliver(store, &waiting, moment(1, "09:00")).await.unwrap();
+  // Not yet due to be tried again.
+  waker::deliver(store, &waiting, moment(1, "09:00") + 1).await.unwrap();
+  assert_eq!(world.receiver.asked().len(), 1);
+  world.receiver.answers(SILENT);
+  store.ring(moment(2, "09:00")).await.unwrap();
+  waker::deliver(store, &waiting, moment(2, "09:00")).await.unwrap();
+  let telling = world.status(memory).await.tellings[0].clone();
+  assert!(telling.told_at.is_none() && telling.failure.unwrap().contains("did not answer"));
+
+  world.receiver.answers(200);
+  world.pass(moment(3, "09:00")).await;
+  world.pass(moment(3, "09:05")).await;
+  let kinds: Vec<Value> = world.receiver.asked().iter().map(|body| body["kind"].clone()).collect();
+  assert_eq!(kinds.len(), 4, "{kinds:?}");
+  assert!(kinds[..3].iter().all(|kind| kind == &kinds[0]) && kinds[3] != kinds[0], "{kinds:?}");
+  assert!(world.said()[3].contains("missed before it: 1"));
+}
+
+#[tokio::test]
+async fn a_turn_is_told_again_until_it_is_done() {
+  let world = World::new().await;
+  let value = json!({ "rules": [], "also": ["2090-01-01T09:00"], "again": { "every": { "minutes": 10 }, "times": 5 } });
+  let memory = world.promise("Take the pill", value).await;
+
+  world.pass(moment(1, "09:00")).await;
+  world.pass(moment(1, "09:09")).await;
+  assert_eq!(world.receiver.asked().len(), 1);
+  world.pass(moment(1, "09:10")).await;
+  assert!(world.said()[1].contains("repeat: 1 of 5"), "{:?}", world.said());
+  assert_eq!(world.stands(memory).await.0, MemoryStatus::Active);
+  world.done(memory).await;
+  world.pass(moment(1, "09:30")).await;
+  assert_eq!(world.receiver.asked().len(), 2);
+  assert_eq!(world.stands(memory).await.0, MemoryStatus::Done);
+}
+
+#[tokio::test]
+async fn a_chain_told_late_spends_one_count_and_counts_on_from_then() {
+  let world = World::new().await;
+  let value = json!({ "rules": [{ "every": { "unit": "day", "from": "done", "times": [{ "at": "09:00" }] }, "start": "2090-01-01T00:00", "count": 3 }] });
+  let memory = world.promise("Change the filter", value).await;
+
+  world.pass(moment(10, "12:00")).await;
+  assert!(!world.said()[0].contains("missed before it"), "{:?}", world.said());
+  assert_eq!(world.next_at(memory).await, Some(moment(11, "09:00")));
+}
+
+#[tokio::test]
+async fn a_promise_after_a_finished_one_still_rings_and_one_after_its_doing_holds_it_open() {
+  let world = World::new().await;
+  let class = world.promise("The class", once("2090-01-01T09:00")).await;
+  let later = json!({ "rules": [{ "near": { "of": { "memory": class }, "offset": { "hours": 1 } } }] });
+  let after = world.promise("Collect the bag", later).await;
+
+  world.pass(moment(1, "09:00")).await;
+  assert_eq!(world.stands(class).await.0, MemoryStatus::Done);
+  assert_eq!(world.next_at(after).await, Some(moment(1, "10:00")));
+  world.pass(moment(1, "10:00")).await;
+  assert_eq!(world.stands(after).await.0, MemoryStatus::Done);
+
+  let laundry = world.promise("Start the laundry", once("2090-01-02T09:00")).await;
+  let dry = json!({ "rules": [{ "near": { "of": { "memory": laundry }, "edge": "done", "offset": { "hours": 1 } } }] });
+  let dry = world.promise("Hang it up", dry).await;
+  world.pass(moment(2, "09:00")).await;
+  assert_eq!(world.stands(laundry).await.0, MemoryStatus::Active);
+  world.done(laundry).await;
+  assert_eq!(world.stands(laundry).await.0, MemoryStatus::Done);
+  assert_eq!(world.status(dry).await.standing, RunStanding::Due);
+}
+
+#[tokio::test]
+async fn a_change_rings_what_had_fallen_due_and_the_stood_waker_tells_it() {
+  let world = World::new().await;
+  let mut old = daily();
+  old["rules"][0]["start"] = json!("2020-01-01T00:00");
+  let memory = world.promise("Water the plants", old).await;
+  sqlx::query("UPDATE schedules SET cursor = cursor - $1, next_at = 1")
+    .bind(2 * DAY)
+    .execute(&world.served.store.pool)
+    .await
+    .unwrap();
+  let pause = ScheduleChange {
+    action: ScheduleAction::Pause,
+    actor_name: "writer-a".to_owned(),
+    turn: None,
+    to: None,
+    until: None,
+  };
+  world.served.client.schedule_change(world.brain, memory, &pause).await.unwrap();
+
+  let running = waker::stand(world.served.store.clone(), Some(world.receiver.receiver()));
+  until(|| !world.receiver.asked().is_empty()).await;
+  running.abort();
+  assert_eq!(world.receiver.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn a_private_promise_goes_to_its_persons_room_and_waits_where_there_is_none() {
+  let world = World::new().await;
+  let mut mine = once("2090-01-01T09:00");
+  (mine["room"], mine["person"]) = (json!("private"), json!("77"));
+  world.promise("Call home", mine.clone()).await;
+  mine["person"] = json!("78");
+  let lost = world.promise("Call the bank", mine).await;
+  let mut room = once("2090-01-01T09:00");
+  room["room"] = json!(5);
+  world.promise("Tell the room", room).await;
+
+  world.pass(moment(1, "09:00")).await;
+  let mut rooms: Vec<i64> =
+    world.receiver.asked().iter().map(|body| body["room"].as_i64().unwrap()).collect();
+  rooms.sort_unstable();
+  assert_eq!(rooms, [5, PRIVATE_ROOM]);
+  let failure = world.status(lost).await.tellings[0].failure.clone();
+  assert!(failure.is_some_and(|why| why.contains("404")));
+}
+
+#[tokio::test]
+async fn a_signal_rings_what_waits_for_it_once_and_the_agents_own_speech_is_not_somebody() {
+  let world = World::new().await;
+  let heard =
+    json!({ "rules": [{ "on": { "event": "spoken", "subjects": [{ "type": "room", "key": "5" }] } }] });
+  let memory = world.promise("Ask about the trip", heard).await;
+  let now = bmo_brain::store::now();
+
+  assert!(
+    world
+      .signal("own", "spoken", vec![("room", "5"), ("person", "1")], now + 1, Some("agent-a"))
+      .await
+  );
+  assert!(world.signal("elsewhere", "spoken", vec![("room", "6")], now + 1, None).await);
+  assert_eq!(world.status(memory).await.standing, RunStanding::Waiting);
+  assert!(
+    world
+      .signal("said", "spoken", vec![("room", "5"), ("person", "1")], now + 2, None)
+      .await
+  );
+  assert!(!world.signal("said", "spoken", vec![("room", "5")], now + 9, None).await);
+  assert_eq!(world.next_at(memory).await, Some(now + 2));
+  world.pass(bmo_brain::store::now()).await;
+  assert_eq!(world.receiver.asked().len(), 1);
+  let state: (String, i64, i64) =
+    sqlx::query_as("SELECT standing, cursor, (SELECT at FROM schedule_tellings) FROM schedules")
+      .fetch_one(&world.served.store.pool)
+      .await
+      .unwrap();
+  println!("DEBUG {state:?} {now}");
+  assert_eq!(world.stands(memory).await.0, MemoryStatus::Done);
+}
+
+#[tokio::test]
+async fn a_signal_told_late_still_rings_and_a_person_is_heard_under_any_key() {
+  let world = World::new().await;
+  let each = json!({ "rules": [{ "on": { "event": "job-ended", "each": true } }] });
+  let memory = world.promise("Report each job", each).await;
+  let now = bmo_brain::store::now();
+  world.signal("second", "job-ended", vec![], now + 2, None).await;
+  world.pass(bmo_brain::store::now()).await;
+  // One that happened before the last told, and reaches the brain after it.
+  world.signal("first", "job-ended", vec![], now + 1, None).await;
+  assert_eq!(world.status(memory).await.standing, RunStanding::Due);
+  world.pass(bmo_brain::store::now()).await;
+  assert_eq!(world.receiver.asked().len(), 2);
+
+  let named = NewMemory {
+    kind: "fact".to_owned(),
+    text: "Somebody".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    subjects: vec![subject("person", "10")],
+    ..NewMemory::default()
+  };
+  world.served.client.memory_add(world.brain, &named).await.unwrap();
+  let join = PersonJoin {
+    keys: vec!["10".to_owned(), "20".to_owned()],
+  };
+  world.served.client.person_join(&join).await.unwrap();
+  let from =
+    json!({ "rules": [{ "on": { "event": "spoken", "subjects": [{ "type": "person", "key": "10" }] } }] });
+  let asked = world.promise("Give the book back", from).await;
+  world
+    .signal("by-the-other", "spoken", vec![("person", "20")], bmo_brain::store::now() + 1, None)
+    .await;
+  assert_eq!(world.status(asked).await.standing, RunStanding::Due);
+}
+
+#[tokio::test]
+async fn a_deadline_and_an_unless_are_judged_by_what_was_heard() {
+  let world = World::new().await;
+  let by = json!({ "rules": [{ "on": { "event": "job-ended", "by": "2090-01-01T09:00" } }] });
+  let waited = world.promise("Check the build", by).await;
+  assert_eq!(world.next_at(waited).await, Some(moment(1, "09:00")));
+  let now = bmo_brain::store::now();
+  world.signal("ended", "job-ended", vec![], now + 1, None).await;
+  assert_eq!(world.next_at(waited).await, Some(now + 1));
+
+  let mut unless = daily();
+  unless["unless"] = json!([{ "event": "deployed" }]);
+  let reminder = world.promise("Deploy today", unless).await;
+  let now = bmo_brain::store::now();
+  world.signal("deployed", "deployed", vec![], now + 1, None).await;
+  assert_eq!(world.next_at(reminder).await, Some(moment(2, "09:00")));
+
+  // Signals a running promise still reads outlive the window; the others go.
+  world.signal("nobody", "use-ended", vec![], now, None).await;
+  world.served.store.prune_signals(bmo_brain::store::now() + 1).await.unwrap();
+  let kept: Vec<String> = sqlx::query_scalar("SELECT id FROM schedule_signals ORDER BY id")
+    .fetch_all(&world.served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(kept, ["deployed", "ended"]);
+}
+
+#[tokio::test]
+async fn a_promise_near_an_anchor_follows_it() {
+  let world = World::new().await;
+  let client = &world.served.client;
+  let body = |at: &str| AnchorBody {
+    schedule: schedule(once(at)),
+    lasts: serde_json::from_value(json!({ "hours": 2 })).unwrap(),
+  };
+  let near = |key: &str| json!({ "rules": [{ "near": { "of": { "anchor": { "unit": "unit-a", "key": key } }, "edge": "end", "offset": { "minutes": -30 } } }] });
+  let missing = NewMemory {
+    kind: "fact".to_owned(),
+    text: "Leave".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    schedule: Some(schedule(near("none"))),
+    ..NewMemory::default()
+  };
+  assert_eq!(refused(client.memory_add(world.brain, &missing).await).0, 400);
+
+  client.anchor_put("unit-a", "class", &body("2090-01-01T09:00")).await.unwrap();
+  let memory = world.promise("Leave", near("class")).await;
+  assert_eq!(world.next_at(memory).await, Some(moment(1, "10:30")));
+  client.anchor_put("unit-a", "class", &body("2090-01-02T09:00")).await.unwrap();
+  assert_eq!(world.next_at(memory).await, Some(moment(2, "10:30")));
+  assert!(client.anchor_delete("unit-a", "class").await.unwrap().removed);
+  assert_eq!(world.status(memory).await.standing, RunStanding::Ended);
+  assert_eq!(world.stands(memory).await.0, MemoryStatus::Active);
+}

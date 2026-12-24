@@ -24,14 +24,9 @@ pub fn read(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Sc
     match next(schedule, last, context)? {
       Next::Due(due) if turns.len() < TURNS => {
         last = due.at;
-        let shown = times::local(zone, due.at);
-        let offset = chrono::TimeZone::offset_from_utc_datetime(
-          &zone,
-          &chrono::DateTime::from_timestamp_millis(due.at).unwrap_or_default().naive_utc(),
-        );
         turns.push(ReadTurn {
           at: due.at,
-          shown: format!("{} {}", shown.format("%a %Y-%m-%d %H:%M"), chrono::Offset::fix(&offset)),
+          shown: shown(zone, due.at),
           unconfirmed: due.unconfirmed,
           turn: match due.name {
             Name::At(turn) => Some(turn),
@@ -52,6 +47,15 @@ pub fn read(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Sc
     turns,
     then,
   })
+}
+
+/// A moment on the zone's clocks, with their offset.
+pub fn shown(zone: Tz, at: i64) -> String {
+  let utc = chrono::DateTime::from_timestamp_millis(at).unwrap_or_default().naive_utc();
+  let offset = chrono::TimeZone::offset_from_utc_datetime(&zone, &utc);
+  let local = times::local(zone, at);
+
+  format!("{} {}", local.format("%a %Y-%m-%d %H:%M"), chrono::Offset::fix(&offset))
 }
 
 fn words(schedule: &Schedule, after: i64, zone: Tz) -> String {

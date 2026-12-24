@@ -38,6 +38,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/anchors/{unit}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** A time a unit keeps, which a promise may stand before or after; a key writes under its own unit alone. */
+        put: operations["keepAnchor"];
+        post?: never;
+        /** Remove a unit's anchor. */
+        delete: operations["removeAnchor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains": {
         parameters: {
             query?: never;
@@ -1038,6 +1056,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Something that happened, for the promises that wait for it; one of an id already taken changes nothing. */
+        post: operations["takeSignal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1052,6 +1087,23 @@ export interface components {
             times: number;
             /** @description What stops them, besides being said to be done. */
             until?: components["schemas"]["Signal"] | null;
+        };
+        Anchor: {
+            key: string;
+            lasts: components["schemas"]["Span"] | null;
+            schedule: components["schemas"]["Schedule"];
+            unit: string;
+        };
+        /** @description A time a unit keeps in the brain, as it writes it. */
+        AnchorBody: {
+            /** @description How long each lasts, which its `end` is read by. */
+            lasts?: components["schemas"]["Span"] | null;
+            /** @description Its moments; no `near` or `on` rule. */
+            schedule: components["schemas"]["Schedule"];
+        };
+        AnchorRemoved: {
+            /** @description False where none stood. */
+            removed: boolean;
         };
         /** @description Whom a reading of an org brain is for. */
         Audience: "internal" | "external";
@@ -2168,6 +2220,21 @@ export interface components {
         };
         /** @enum {string} */
         NthOf: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "weekday" | "workday";
+        /** @description Something that happened, as a unit tells it. */
+        Occurrence: {
+            /** @description The agent that did it. */
+            agent?: string | null;
+            /**
+             * Format: int64
+             * @description When it happened, in milliseconds since the epoch.
+             */
+            at: number;
+            event: string;
+            /** @description Names it, so one told twice counts once. */
+            id: string;
+            /** @default [] */
+            subjects: components["schemas"]["SubjectKey"][];
+        };
         /** @description A turn on `event` with its `subjects`, or once every one of `all` has happened. */
         On: {
             all?: components["schemas"]["Signal"][];
@@ -3231,6 +3298,10 @@ export interface components {
             event: string;
             subjects?: components["schemas"]["SubjectKey"][];
         };
+        SignalTaken: {
+            /** @description False where one of its id was taken before. */
+            new: boolean;
+        };
         /** @description The likes of a candidate memory, and the nodes near it that it may be tied to. */
         Similar: {
             memories: components["schemas"]["Memory"][];
@@ -3382,6 +3453,13 @@ export interface components {
         Telling: {
             /** Format: int64 */
             at: number;
+            /** @description Why the last attempt to deliver it failed. */
+            failure: string | null;
+            /**
+             * Format: uint32
+             * @description The turns passed over while the brain could not tell them, counted with this one.
+             */
+            missed: number;
             /**
              * Format: int32
              * @description 0 for the first telling of the turn, each repeat the next.
@@ -3389,7 +3467,7 @@ export interface components {
             nth: number;
             /**
              * Format: int64
-             * @description When it was delivered; none while it is still owed.
+             * @description When it was delivered; none while it is owed, or where it was let go of.
              */
             toldAt: number | null;
             /** @description The turn's fixed name: `at:<ms>`, `signal:<id>` or `deadline:<ms>`. */
@@ -3866,6 +3944,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RemovalCounts"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    keepAnchor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnchorBody"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Anchor"];
+                };
+            };
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    removeAnchor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                unit: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnchorRemoved"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -6212,6 +6357,33 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    takeSignal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Occurrence"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignalTaken"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

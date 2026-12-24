@@ -163,6 +163,73 @@
         ],
         "type": "object"
       },
+      "Anchor": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "lasts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Span"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "key",
+          "schedule",
+          "lasts"
+        ],
+        "type": "object"
+      },
+      "AnchorBody": {
+        "additionalProperties": false,
+        "description": "A time a unit keeps in the brain, as it writes it.",
+        "properties": {
+          "lasts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Span"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How long each lasts, which its `end` is read by."
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule",
+            "description": "Its moments; no `near` or `on` rule."
+          }
+        },
+        "required": [
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "AnchorRemoved": {
+        "properties": {
+          "removed": {
+            "description": "False where none stood.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "type": "object"
+      },
       "Audience": {
         "description": "Whom a reading of an org brain is for.",
         "oneOf": [
@@ -3044,6 +3111,45 @@
         ],
         "type": "string"
       },
+      "Occurrence": {
+        "additionalProperties": false,
+        "description": "Something that happened, as a unit tells it.",
+        "properties": {
+          "agent": {
+            "description": "The agent that did it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "description": "When it happened, in milliseconds since the epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "event": {
+            "type": "string"
+          },
+          "id": {
+            "description": "Names it, so one told twice counts once.",
+            "type": "string"
+          },
+          "subjects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "subjects",
+          "at"
+        ],
+        "type": "object"
+      },
       "On": {
         "additionalProperties": false,
         "description": "A turn on `event` with its `subjects`, or once every one of `all` has happened.",
@@ -5321,6 +5427,18 @@
         ],
         "type": "object"
       },
+      "SignalTaken": {
+        "properties": {
+          "new": {
+            "description": "False where one of its id was taken before.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "new"
+        ],
+        "type": "object"
+      },
       "Similar": {
         "description": "The likes of a candidate memory, and the nodes near it that it may be tied to.",
         "properties": {
@@ -5694,13 +5812,26 @@
             "format": "int64",
             "type": "integer"
           },
+          "failure": {
+            "description": "Why the last attempt to deliver it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "missed": {
+            "description": "The turns passed over while the brain could not tell them, counted with this one.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "nth": {
             "description": "0 for the first telling of the turn, each repeat the next.",
             "format": "int32",
             "type": "integer"
           },
           "toldAt": {
-            "description": "When it was delivered; none while it is still owed.",
+            "description": "When it was delivered; none while it is owed, or where it was let go of.",
             "format": "int64",
             "type": [
               "integer",
@@ -5716,7 +5847,9 @@
           "turn",
           "nth",
           "at",
-          "toldAt"
+          "missed",
+          "toldAt",
+          "failure"
         ],
         "type": "object"
       },
@@ -6506,6 +6639,130 @@
         ],
         "x-codes": [
           "bad-request",
+          "unauthorized",
+          "forbidden"
+        ],
+        "x-console": "closed"
+      }
+    },
+    "/anchors/{unit}/{key}": {
+      "delete": {
+        "operationId": "removeAnchor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unit",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorRemoved"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "Remove a unit's anchor.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden"
+        ],
+        "x-console": "closed"
+      },
+      "put": {
+        "operationId": "keepAnchor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "unit",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnchorBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Anchor"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "A time a unit keeps, which a promise may stand before or after; a key writes under its own unit alone.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "holidays-unknown",
           "unauthorized",
           "forbidden"
         ],
@@ -12018,6 +12275,52 @@
           "not-found"
         ],
         "x-console": "screen"
+      }
+    },
+    "/signals": {
+      "post": {
+        "operationId": "takeSignal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Occurrence"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignalTaken"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "Something that happened, for the promises that wait for it; one of an id already taken changes nothing.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden"
+        ],
+        "x-console": "closed"
       }
     }
   },

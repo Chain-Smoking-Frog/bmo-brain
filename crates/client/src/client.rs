@@ -10,15 +10,16 @@ use serde::de::DeserializeOwned;
 use crate::tending::Tending;
 use crate::wire::{Event, EventsQuery, Health, Page, RecallReport, RecallReportQuery, WireError};
 use crate::{
-  Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState, Declaration,
-  Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery,
-  Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
-  MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
-  NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PersonJoin, PersonJoined, PersonaQuery,
-  Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove,
-  RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, Similar,
-  SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery,
-  UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
+  Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery,
+  ConsolidationState, Declaration, Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold,
+  Folded, Hits, Holder, HoldersQuery, Injected, Layer, LayerChange, LayersQuery, Learned, Learning,
+  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain,
+  NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, Occurrence, OrgTopic, OrgTopicsQuery,
+  OrgUnitQuery, PairsApart, PersonJoin, PersonJoined, PersonaQuery, Phrasing, PhrasingQuery, Recall,
+  RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove, RoomMoved, SearchMiss,
+  SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, SignalTaken, Similar, SimilarAsk,
+  Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode,
+  UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
 };
 use crate::{
   Cursor, HolidayYear, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory,
@@ -470,6 +471,21 @@ impl BrainClient {
   pub async fn holidays_put(&self, country: &str, year: i32, body: &TabledHolidays) -> Answer<HolidayYear> {
     let path = ["holidays", country, &year.to_string()];
     self.answered(self.send(Method::PUT, &path, body)).await
+  }
+
+  /// `POST /signals`
+  pub async fn signal(&self, body: &Occurrence) -> Answer<SignalTaken> {
+    self.answered(self.send(Method::POST, &["signals"], body)).await
+  }
+
+  /// `PUT /anchors/{unit}/{key}`
+  pub async fn anchor_put(&self, unit: &str, key: &str, body: &AnchorBody) -> Answer<Anchor> {
+    self.answered(self.send(Method::PUT, &["anchors", unit, key], body)).await
+  }
+
+  /// `DELETE /anchors/{unit}/{key}`
+  pub async fn anchor_delete(&self, unit: &str, key: &str) -> Answer<AnchorRemoved> {
+    self.answered(self.request(Method::DELETE, &["anchors", unit, key])).await
   }
 
   /// `POST /brains/{brainId}/memories/{memoryId}/restorations`

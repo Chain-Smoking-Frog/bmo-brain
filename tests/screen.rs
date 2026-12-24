@@ -808,6 +808,10 @@ async fn the_consoles_token_reaches_the_screens_routes_with_the_administrators_r
   let (status, body) =
     relayed(&served, reqwest::Method::PUT, "/holidays/KR/2090", Some("administrator")).await;
   assert_eq!((status, code(&body)), (403, "forbidden".to_owned()));
+  let posted = reqwest::Method::POST;
+  assert_eq!(relayed(&served, posted, "/signals", Some("administrator")).await.0, 403);
+  let removed = reqwest::Method::DELETE;
+  assert_eq!(relayed(&served, removed, "/anchors/unit-a/one", Some("administrator")).await.0, 403);
   let (status, body) = relayed(&served, get.clone(), "/discipline", Some("administrator")).await;
   assert_eq!((status, code(&body)), (403, "forbidden".to_owned()));
   // With no bundle built, the manifest is not found, so a console leaves the brain out.
