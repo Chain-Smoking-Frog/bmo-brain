@@ -285,29 +285,57 @@ async fn the_asks_past_those_read_at_once_wait_and_are_all_read() {
   assert_eq!(chat.asked(), 4);
 }
 
-#[tokio::test]
-async fn an_ask_past_the_line_or_too_long_in_it_is_given_up() {
-  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+/// A service reading one ask at a time, holding the car's row, its chat model answering nothing yet.
+async fn one_at_a_time(gateway: &Gateway, chat: &Chat, rules: Rules) -> (Served, i64) {
   let rules = Rules {
     reads_at_once: 1,
-    reads_waiting: 1,
-    read_keep_ms: 60_000,
-    ..rules(10)
+    ..rules
   };
   let served = Served::reading(gateway.config("stand-in"), chat.config(), rules).await;
   let brain = brain_of(&served.client).await;
   added(&served, brain, "fact", "The car is in the shed.").await;
-
   chat.hold();
   recalled(&served.client, brain, &turn("a", "one car")).await;
   until(|| chat.asked() == 1).await;
+  (served, brain)
+}
+
+#[tokio::test]
+async fn the_oldest_ask_past_the_line_is_given_up() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let rules = Rules {
+    reads_waiting: 1,
+    ..rules(10)
+  };
+  let (served, brain) = one_at_a_time(&gateway, &chat, rules).await;
   recalled(&served.client, brain, &turn("b", "two cars")).await;
   recalled(&served.client, brain, &turn("c", "red car")).await;
-  assert_eq!(readings(&served), (0, 1), "the oldest in line is given up");
-  later(61).await;
+  assert_eq!(readings(&served), (0, 1));
   chat.release();
   readings_ended(&served, 3).await;
 
-  assert_eq!(readings(&served), (1, 2));
+  assert_eq!(readings(&served), (2, 1));
+  assert_eq!(chat.asked(), 2);
+  let unread: Vec<String> = sqlx::query_scalar("SELECT words FROM asks WHERE waiting IS NULL")
+    .fetch_all(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(unread, ["two cars"]);
+}
+
+#[tokio::test]
+async fn an_ask_that_waited_too_long_in_line_is_given_up() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let rules = Rules {
+    read_keep_ms: 60_000,
+    ..rules(10)
+  };
+  let (served, brain) = one_at_a_time(&gateway, &chat, rules).await;
+  recalled(&served.client, brain, &turn("b", "two cars")).await;
+  later(61).await;
+  chat.release();
+  readings_ended(&served, 2).await;
+
+  assert_eq!(readings(&served), (1, 1));
   assert_eq!(chat.asked(), 1);
 }
