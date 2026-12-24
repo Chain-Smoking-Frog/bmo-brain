@@ -1,5 +1,7 @@
 //! What the schedule tests read a schedule against: a world of holidays, signals and others' turns.
 
+use std::collections::BTreeMap;
+
 use bmo_brain::schedule::{
   Context, DayHoliday, Defaults, Due, Heard, Next, SourceTurn, Told, instant, local, next, settle,
 };
@@ -19,8 +21,9 @@ pub struct World {
   pub source: Vec<i64>,
   /// Whether the source may still give turns once `source` runs out.
   pub source_open: bool,
-  pub told: Told,
-  pub done: Option<i64>,
+  /// What was told and done, by the rule's place.
+  pub told: BTreeMap<usize, Told>,
+  pub done: BTreeMap<usize, i64>,
 }
 
 impl Context for World {
@@ -49,12 +52,12 @@ impl Context for World {
     }
   }
 
-  fn told(&self) -> Told {
-    self.told
+  fn told(&self, rule: usize) -> Told {
+    self.told.get(&rule).copied().unwrap_or_default()
   }
 
-  fn done(&self) -> Option<i64> {
-    self.done
+  fn done(&self, rule: usize) -> Option<i64> {
+    self.done.get(&rule).copied()
   }
 }
 

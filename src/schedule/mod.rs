@@ -7,7 +7,7 @@ mod days;
 mod rules;
 mod times;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use bmo_brain_client::{Edge, NearSource, Rule, Schedule, Shift, Signal};
@@ -49,8 +49,17 @@ pub struct Due {
   pub name: Name,
   /// When it rings, in milliseconds since the epoch.
   pub at: i64,
+  /// The rules that gave it, by their place in the schedule; none for a turn `also` added.
+  pub rules: BTreeSet<usize>,
   /// Whether it rests on a year of public holidays nobody confirmed.
   pub unconfirmed: bool,
+}
+
+/// The turns that ring at one moment, as one.
+struct Ringing {
+  name: Name,
+  rules: BTreeSet<usize>,
+  unconfirmed: bool,
 }
 
 /// What stands after a moment.
@@ -91,7 +100,7 @@ pub enum SourceTurn {
   Ended,
 }
 
-/// How often a schedule was told, and when last.
+/// How often the turns of a rule were told, and when last.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Told {
   pub last: Option<i64>,
@@ -107,9 +116,10 @@ pub trait Context {
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard>;
   /// The first turn after `after` of another's `edge`.
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn;
-  fn told(&self) -> Told;
-  /// When the last turn was said to be done.
-  fn done(&self) -> Option<i64>;
+  /// The tellings of the turns the rule at `rule` gave.
+  fn told(&self, rule: usize) -> Told;
+  /// When a turn of the rule at `rule` was last said to be done.
+  fn done(&self, rule: usize) -> Option<i64>;
 }
 
 /// The farthest past `after` a turn is looked for.
@@ -134,18 +144,19 @@ impl Scan<'_> {
     rule.zone.as_deref().and_then(|name| name.parse().ok()).unwrap_or(self.zone)
   }
 
-  /// Where a rule's turn rings once `except` and `shift` have acted; none where `except` drops it.
+  /// Where a rule's turn rings once `except` and `shift` have acted on its date; none where `except` drops
+  /// it.
   fn placed(&self, turn: &Turn) -> Option<(i64, bool)> {
     let holidays = Holidays::new(self.context, self.country());
-    let shown = times::local(turn.zone, turn.at);
-    if days::any(&self.schedule.except, shown.date(), &holidays) {
+    if days::any(&self.schedule.except, turn.date, &holidays) {
       return None;
     }
 
     let at = match self.schedule.shift {
-      Some(shift) if holidays.is_off(shown.date()) => {
-        let date = days::working_day(shown.date(), shift == Shift::After, &holidays);
-        times::instant(turn.zone, date.and_time(shown.time()))
+      Some(shift) if holidays.is_off(turn.date) => {
+        let shown = times::local(turn.zone, turn.at);
+        let apart = days::working_day(turn.date, shift == Shift::After, &holidays) - turn.date;
+        times::instant(turn.zone, shown + apart)
       }
       _ => turn.at,
     };
@@ -161,9 +172,11 @@ impl Scan<'_> {
   fn set_by_hand(&self, after: i64) -> Option<Due> {
     let moved = self.schedule.changes.iter().filter_map(|change| {
       let at = times::instant(self.zone, change.to?.0);
-      (at > after && self.gives(change.turn)).then_some(Due {
+      let rules = self.giving(change.turn);
+      (at > after && !rules.is_empty()).then_some(Due {
         name: Name::At(change.turn),
         at,
+        rules,
         unconfirmed: false,
       })
     });
@@ -172,6 +185,7 @@ impl Scan<'_> {
       (at > after).then_some(Due {
         name: Name::At(at),
         at,
+        rules: BTreeSet::new(),
         unconfirmed: false,
       })
     });
@@ -181,15 +195,16 @@ impl Scan<'_> {
       .min_by(|one, other| (one.at, &one.name).cmp(&(other.at, &other.name)))
   }
 
-  /// Whether the rules give a turn of this name that `except` leaves.
-  fn gives(&self, turn: i64) -> bool {
+  /// The rules that give a turn of this name which `except` leaves.
+  fn giving(&self, turn: i64) -> BTreeSet<usize> {
     let mut found = Vec::new();
     for (index, rule) in self.schedule.rules.iter().enumerate() {
       let before = turn.saturating_sub(1);
       rules::read(self, index, rule, before, (before, turn), &mut found);
     }
 
-    found.iter().any(|found| found.name == Name::At(turn) && self.placed(found).is_some())
+    found.retain(|found| found.name == Name::At(turn) && self.placed(found).is_some());
+    found.into_iter().map(|found| found.rule).collect()
   }
 
   /// The first turn ringing after `after`, `unless` and a pause aside.
@@ -197,7 +212,7 @@ impl Scan<'_> {
     let margin = if self.schedule.shift.is_some() { SHIFT_REACH } else { 2 * DAY_MS };
     let by_hand = self.set_by_hand(after);
     // Turns by the moment they ring; those of one moment are one, under the least of their names.
-    let mut ringing: BTreeMap<i64, (Name, bool)> = BTreeMap::new();
+    let mut ringing: BTreeMap<i64, Ringing> = BTreeMap::new();
     let mut read_to = after.saturating_sub(margin);
     let mut width = margin + 2 * DAY_MS;
     let (found, reaches) = loop {
@@ -212,9 +227,14 @@ impl Scan<'_> {
         .collect();
       for turn in turns {
         let Some((at, unconfirmed)) = self.placed(&turn) else { continue };
-        let entry = ringing.entry(at).or_insert_with(|| (turn.name.clone(), unconfirmed));
-        entry.0 = entry.0.clone().min(turn.name);
-        entry.1 |= unconfirmed;
+        let entry = ringing.entry(at).or_insert_with(|| Ringing {
+          name: turn.name.clone(),
+          rules: BTreeSet::new(),
+          unconfirmed,
+        });
+        entry.name = entry.name.clone().min(turn.name);
+        entry.rules.insert(turn.rule);
+        entry.unconfirmed |= unconfirmed;
       }
 
       read_to = hi;
@@ -223,13 +243,13 @@ impl Scan<'_> {
       let settled = if more { hi.saturating_sub(margin) } else { i64::MAX };
       let found = ringing
         .iter()
-        .filter(|(at, (name, _))| **at > after && **at <= settled && !self.is_changed(name))
-        .map(|(at, (name, unconfirmed))| Due {
-          name: name.clone(),
+        .find(|(at, turn)| **at > after && **at <= settled && !self.is_changed(&turn.name))
+        .map(|(at, turn)| Due {
+          name: turn.name.clone(),
           at: *at,
-          unconfirmed: *unconfirmed,
-        })
-        .next();
+          rules: turn.rules.clone(),
+          unconfirmed: turn.unconfirmed,
+        });
       let beaten = by_hand.as_ref().is_some_and(|due| due.at <= settled);
       if found.is_some() || beaten || !more || hi.saturating_sub(after) > HORIZON {
         break (found, reaches);

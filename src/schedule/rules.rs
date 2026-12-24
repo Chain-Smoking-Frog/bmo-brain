@@ -12,6 +12,9 @@ use super::{Name, Scan, SourceTurn};
 pub(super) struct Turn {
   pub name: Name,
   pub at: i64,
+  /// The date it belongs to, which a window past midnight leaves behind.
+  pub date: NaiveDate,
+  pub rule: usize,
   pub zone: Tz,
   pub unconfirmed: bool,
 }
@@ -34,6 +37,7 @@ const WALK: usize = 500_000;
 /// One rule being read for the turns after `lo` up to `hi`.
 struct Reading<'a, 'b> {
   scan: &'a Scan<'b>,
+  index: usize,
   zone: Tz,
   seed: String,
   start: Option<i64>,
@@ -48,17 +52,21 @@ struct Reading<'a, 'b> {
 }
 
 impl Reading<'_, '_> {
-  /// Takes one turn of the rule, in order, and says whether the reading goes on.
-  fn take(&mut self, name: Name, at: i64, unconfirmed: bool) -> bool {
-    if self.start.is_some_and(|start| at < start) || self.until.is_some_and(|until| at > until) {
+  /// Takes one turn of the rule, in order, and says whether the reading goes on. A turn past `hi` is left for a
+  /// later reading and uses none of the count.
+  fn take(&mut self, name: Name, at: i64, date: NaiveDate, unconfirmed: bool) -> bool {
+    let outside = self.start.is_some_and(|start| at < start) || self.until.is_some_and(|until| at > until);
+    if outside || at > self.hi {
       return true;
     }
 
     self.left -= 1;
-    if at > self.lo && at <= self.hi {
+    if at > self.lo {
       self.out.push(Turn {
         name,
         at,
+        date,
+        rule: self.index,
         zone: self.zone,
         unconfirmed,
       });
@@ -67,8 +75,14 @@ impl Reading<'_, '_> {
     self.left > 0
   }
 
-  fn timed(&mut self, at: i64, unconfirmed: bool) -> bool {
-    self.take(Name::At(at), at, unconfirmed)
+  fn timed(&mut self, at: i64, date: NaiveDate, unconfirmed: bool) -> bool {
+    self.take(Name::At(at), at, date, unconfirmed)
+  }
+
+  /// A turn that belongs to the date it rings on.
+  fn moment(&mut self, name: Name, at: i64) -> bool {
+    let date = times::local(self.zone, at).date();
+    self.take(name, at, date, false)
   }
 
   /// What a rule bound to the clock may give past `hi`.
@@ -117,6 +131,7 @@ pub(super) fn read(
   let start = rule.start.map(|start| times::instant(zone, start.0));
   let mut reading = Reading {
     scan,
+    index,
     zone,
     seed: format!("{}/{index}", scan.context.lineage()),
     start,
@@ -150,7 +165,7 @@ fn listed(reading: &mut Reading, at: &[WallTime]) -> Reach {
   moments.sort_unstable();
   moments.dedup();
   for at in &moments {
-    if !reading.timed(*at, false) {
+    if !reading.moment(Name::At(*at), *at) {
       return Reach::Ended;
     }
   }
@@ -185,7 +200,7 @@ fn elapsed(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach 
       let closes = midnight(next).min(reading.hi.saturating_add(1));
       let mut at = origin + (opens - origin + step - 1).div_euclid(step) * step;
       while at < closes {
-        if !reading.timed(at, unconfirmed) || reading.out.len() > WALK {
+        if !reading.timed(at, date, unconfirmed) || reading.out.len() > WALK {
           return reading.reach();
         }
 
@@ -255,7 +270,7 @@ fn dated(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach {
     if takes {
       let unconfirmed = holidays.take_unconfirmed();
       for at in reading.moments(&times, date) {
-        if !reading.timed(at, unconfirmed) {
+        if !reading.timed(at, date, unconfirmed) {
           return Reach::Ended;
         }
       }
@@ -269,7 +284,7 @@ fn dated(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach {
 }
 
 /// The turn after `base`, `every` counted from it.
-fn after_done(reading: &Reading, every: &Every, base: i64) -> Option<(i64, bool)> {
+fn after_done(reading: &Reading, every: &Every, base: i64) -> Option<(i64, NaiveDate, bool)> {
   let from = times::local(reading.zone, base);
   let holidays = reading.holidays();
   let allows = |date: NaiveDate| every.days.is_empty() || days::any(&every.days, date, &holidays);
@@ -278,7 +293,7 @@ fn after_done(reading: &Reading, every: &Every, base: i64) -> Option<(i64, bool)
     let found = (1..=WALK as i64)
       .map(|n| base + n * step)
       .find(|at| allows(times::local(reading.zone, *at).date()));
-    return found.map(|at| (at, holidays.take_unconfirmed()));
+    return found.map(|at| (at, times::local(reading.zone, at).date(), holidays.take_unconfirmed()));
   }
 
   let n = i64::from(every.n);
@@ -293,7 +308,7 @@ fn after_done(reading: &Reading, every: &Every, base: i64) -> Option<(i64, bool)
     if allows(date)
       && let Some(at) = reading.moments(&times, date).into_iter().find(|at| *at > base)
     {
-      return Some((at, holidays.take_unconfirmed()));
+      return Some((at, date, holidays.take_unconfirmed()));
     }
 
     date = date.succ_opt()?;
@@ -304,7 +319,7 @@ fn after_done(reading: &Reading, every: &Every, base: i64) -> Option<(i64, bool)
 
 /// Counted from when the last turn was done, or told where that is later; from `start` before either.
 fn chained(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach {
-  let told = reading.scan.context.told();
+  let told = reading.scan.context.told(reading.index);
   if reading.left != u32::MAX {
     reading.left = reading.left.saturating_sub(told.count);
     if reading.left == 0 {
@@ -313,7 +328,7 @@ fn chained(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach 
   }
 
   let origin = times::instant(reading.zone, start);
-  let mut base = told.last.max(reading.scan.context.done());
+  let mut base = told.last.max(reading.scan.context.done(reading.index));
   if base.is_none() {
     let times = times_of(every, start);
     let holidays = reading.holidays();
@@ -321,11 +336,12 @@ fn chained(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach 
     let first = (0..WALK).find_map(|_| {
       let allowed = every.days.is_empty() || days::any(&every.days, date, &holidays);
       let found = allowed.then(|| reading.moments(&times, date).into_iter().find(|at| *at >= origin));
+      let taken = date;
       date = date.succ_opt()?;
-      found.flatten()
+      found.flatten().map(|at| (at, taken))
     });
-    let Some(first) = first else { return Reach::Unfound };
-    if !reading.timed(first, holidays.take_unconfirmed()) {
+    let Some((first, date)) = first else { return Reach::Unfound };
+    if !reading.timed(first, date, holidays.take_unconfirmed()) {
       return Reach::Ended;
     }
 
@@ -335,10 +351,10 @@ fn chained(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach 
   // The chain is its own count from the base, so `start` no longer holds its turns back.
   reading.start = None;
   while let Some(last) = base {
-    let Some((at, unconfirmed)) = after_done(reading, every, last) else {
+    let Some((at, date, unconfirmed)) = after_done(reading, every, last) else {
       return Reach::Unfound;
     };
-    if at > reading.hi || !reading.timed(at, unconfirmed) || reading.out.len() > WALK {
+    if at > reading.hi || !reading.timed(at, date, unconfirmed) || reading.out.len() > WALK {
       break;
     }
 
@@ -374,7 +390,7 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
           return reading.reach();
         }
 
-        if !reading.timed(at, false) {
+        if !reading.moment(Name::At(at), at) {
           return Reach::Ended;
         }
       }
@@ -441,7 +457,7 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   let fired = !turns.is_empty();
   let beyond = turns.iter().any(|(at, _)| *at > reading.hi);
   for (at, name) in turns {
-    if !reading.take(name, at, false) {
+    if !reading.moment(name, at) {
       return Reach::Ended;
     }
   }

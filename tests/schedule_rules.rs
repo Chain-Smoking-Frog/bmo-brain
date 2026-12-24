@@ -124,17 +124,21 @@ fn a_turn_counted_from_done_is_counted_again_once_it_is_done() {
   // Before anything is done each turn is counted from the one before it.
   assert_eq!(shown(&after, 5, &world), ["2026-12-27 10:00", "2026-12-30 10:00", "2027-01-02 10:00"]);
 
-  world.told = Told {
-    last: Some(at("2026-12-27 10:00")),
-    count: 1,
-  };
-  world.done = Some(at("2026-12-28 18:00"));
+  world.told = [(
+    0,
+    Told {
+      last: Some(at("2026-12-27 10:00")),
+      count: 1,
+    },
+  )]
+  .into();
+  world.done = [(0, at("2026-12-28 18:00"))].into();
   let Next::Due(due) = first(&after, at("2026-12-28 18:00"), &world) else {
     panic!("a turn")
   };
   assert_eq!(due.at, at("2026-12-31 18:00"));
 
-  world.told.count = 3;
+  world.told.entry(0).and_modify(|told| told.count = 3);
   assert_eq!(first(&after, at("2026-12-31 18:00"), &world), Next::Ended);
 }
 
@@ -147,6 +151,76 @@ fn a_counted_rule_rings_as_often_as_it_says() {
 
   let daily = ruled(json!({ "every": { "unit": "day" }, "count": 2 }));
   assert_eq!(shown(&daily, 5, &world), ["2026-12-25 10:00", "2026-12-26 10:00"]);
+}
+
+/// The count's last turn stands far past the first stretch a reading looks through.
+#[test]
+fn a_counted_turn_far_ahead_is_still_to_come() {
+  let world = World::default();
+  let spaced = ruled(json!({ "every": { "n": 5, "unit": "day" }, "count": 3 }));
+  assert_eq!(shown(&spaced, 5, &world), ["2026-12-29 10:00", "2027-01-03 10:00", "2027-01-08 10:00"]);
+  assert_eq!(first(&spaced, at("2027-01-08 10:00"), &world), Next::Ended);
+
+  let listed = ruled(json!({ "at": ["2027-08-01T09:00"], "count": 1 }));
+  assert_eq!(shown(&listed, 2, &world), ["2027-08-01 09:00"]);
+
+  let offset = ruled(json!({ "on": { "event": "deployed", "offset": { "days": 10 } }, "count": 1 }));
+  let world = World {
+    heard: vec![heard("deployed", "s1", "2026-12-25 09:00")],
+    ..World::default()
+  };
+  assert_eq!(shown(&offset, 2, &world), ["2027-01-04 09:00"]);
+}
+
+/// Another rule's tellings neither move a chain's base nor use up its count.
+#[test]
+fn a_chain_is_counted_from_its_own_turns_beside_another_rule() {
+  let both = settled(json!({ "rules": [
+    daily_at("09:00"),
+    { "every": { "n": 3, "unit": "day", "from": "done", "times": [{ "at": "18:00" }] }, "count": 2 }
+  ] }));
+  let mut world = World::default();
+  let found = turns(&both, written(), 3, &world);
+  assert_eq!(
+    found.iter().map(|due| due.at).collect::<Vec<_>>(),
+    [at("2026-12-25 09:00"), at("2026-12-26 09:00"), at("2026-12-27 09:00")]
+  );
+  assert_eq!(found[0].rules, [0].into());
+
+  world.told = [(
+    0,
+    Told {
+      last: Some(at("2026-12-27 09:00")),
+      count: 3,
+    },
+  )]
+  .into();
+  let Next::Due(due) = first(&both, at("2026-12-27 09:00"), &world) else {
+    panic!("a turn")
+  };
+  assert_eq!((due.at, due.rules), (at("2026-12-27 18:00"), [1].into()));
+}
+
+#[test]
+fn a_window_past_midnight_is_taken_out_and_moved_with_its_day() {
+  let nights = |acting: (&str, Value)| {
+    let mut schedule = json!({ "rules": [{ "every": {
+      "unit": "week",
+      "days": [{ "weekdays": ["friday"] }],
+      "times": [{ "each": { "from": "23:00", "to": "00:00", "minutes": 60 } }]
+    } }] });
+    schedule[acting.0] = acting.1;
+    settled(schedule)
+  };
+  let world = World {
+    holidays: vec![date("2026-12-25")],
+    ..World::default()
+  };
+
+  let excepted = nights(("except", json!([{ "dates": ["2026-12-25"] }])));
+  assert_eq!(shown(&excepted, 2, &world), ["2027-01-01 23:00", "2027-01-02 00:00"]);
+  let moved = nights(("shift", json!("before")));
+  assert_eq!(shown(&moved, 2, &world), ["2026-12-24 23:00", "2026-12-25 00:00"]);
 }
 
 #[test]

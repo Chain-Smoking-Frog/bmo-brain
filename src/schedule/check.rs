@@ -90,6 +90,11 @@ fn settle_start(rule: &mut Rule, zone: Tz, now: i64) {
     } = n;
     let due = times::moved(zone, times::instant(zone, written), step);
     rule.start = Some(WallTime(times::local(zone, due)));
+    let dated = !matches!(every.unit, Unit::Minute | Unit::Hour);
+    if dated && !every.times.is_empty() {
+      rule.start = rule.start.map(|start| WallTime(start.0.date().into()));
+    }
+
     return;
   }
 
