@@ -62,7 +62,8 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   `pending` with a `reason` holds a live `rule` or `situation` back until a person approves it in the console;
   `active` approves a row first written `pending`.
 - **A promise on something happening (`on`) rings as it is told of late,** where its `offset` has passed by then. In a
-  pause with an `until` it rings once as the pause ends; in one without, it does not ring.
+  pause with an `until` it rings once as the pause ends, or after its `offset` where that is later; in one without, only
+  where its `offset` ends after the resume.
 - **Settle orders that contradict:** `brain_conflicts` answers the pairs of the owner's orders that may, the one given
   first as `first` (`givenAt` and `wordings` say when; a `writtenAt` much later than its `at` is a wording dated back or
   brought by a brain file). Talking with the owner, hold back the older of two that do, tell them in that turn, then

@@ -1179,11 +1179,12 @@ a `pending` row does not ring, and an org brain takes none.
   `unless` told late stops no turn.
 - **A pause with an end** rings no turn that falls in it, save that of a signal told late in it. That one rings once as
   the pause ends, or after it where its offset runs on past the end, and those that meet at the end are one telling;
-  a pause lifted early rings it at once, a longer one at its new end. The promise's row keeps the signal's id until its
+  a pause lifted early rings it at once, or after its offset where that is later, and a longer one at its new end. A
+  change of the clock's turn at the same moment leaves it ringing. The promise's row keeps the signal's id until its
   turn has rung or was passed over, through every edit, version, merge and undoing of a merge, and the signal is kept
   as long. Rules written anew count its offset from when they were written. A `pending` or closed row lets go of it, and
-  a brain file carries none. In a pause without an end a signal told late does not ring, nor once the promise is
-  resumed; one held back already as the pause lost its end still does.
+  a brain file carries none. A signal told late in a pause without an end rings after the resume only where its offset
+  ends after it; one held back already as the pause lost its end rings all the same.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in

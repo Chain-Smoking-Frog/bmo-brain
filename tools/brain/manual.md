@@ -237,7 +237,7 @@ answers the memory's new `memoryId`: go on with that one.
 | `set` | `schedule` | replaces the whole schedule: start from the one `brain_list` shows |
 | `skip` | `turn` (default: the next) | that turn does not ring |
 | `move` | `to`, `turn` | that turn rings at `to` instead |
-| `pause` | `until` (default: until resumed) | holds every turn back; those that fall in it do not ring after it, save that something told late in a pause with an `until` rings once as it ends. Without an `until` that does not ring either |
+| `pause` | `until` (default: until resumed) | holds every turn back; those that fall in it do not ring after it, save that something told late in a pause with an `until` rings once as it ends, or after its `offset` where that is later. Without an `until` it rings only where its `offset` ends after the resume |
 | `resume` | | rings again |
 | `done` | | finishes the turn told; the promise goes on to its next |
 | `remove` | | takes the time off; the memory and its words stay |
