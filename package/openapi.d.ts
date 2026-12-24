@@ -1314,7 +1314,7 @@ export interface components {
              *     }
              */
             reranker: components["schemas"]["RerankerHealth"];
-            /** @description The numbers the brain reads by. */
+            /** @description The numbers the brain reads by. A client passes over a rule it does not know. */
             rules: components["schemas"]["Rules"];
             /**
              * @description Each asked brain's count of its asks by words and of its misses.
@@ -2308,19 +2308,6 @@ export interface components {
              * @default 0.5
              */
             condition_share: number;
-            /**
-             * Format: double
-             * @description The cosine at which two of the owner's orders about one person or room may contradict each other.
-             * @default 0.55
-             */
-            conflict_similarity: number;
-            /**
-             * Format: double
-             * @description The Jaccard overlap of their stems at which two of the owner's orders about one person or room may
-             *     contradict each other.
-             * @default 0.2
-             */
-            conflict_word_share: number;
             /**
              * Format: int64
              * @description The sum of importance of unconsolidated episodes that triggers a consolidation.

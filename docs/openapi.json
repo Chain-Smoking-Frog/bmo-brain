@@ -859,7 +859,7 @@
           },
           "rules": {
             "$ref": "#/components/schemas/Rules",
-            "description": "The numbers the brain reads by."
+            "description": "The numbers the brain reads by. A client passes over a rule it does not know."
           },
           "searches": {
             "default": [],
@@ -3260,18 +3260,6 @@
             "format": "double",
             "type": "number"
           },
-          "conflict_similarity": {
-            "default": 0.55,
-            "description": "The cosine at which two of the owner's orders about one person or room may contradict each other.",
-            "format": "double",
-            "type": "number"
-          },
-          "conflict_word_share": {
-            "default": 0.2,
-            "description": "The Jaccard overlap of their stems at which two of the owner's orders about one person or room may\ncontradict each other.",
-            "format": "double",
-            "type": "number"
-          },
           "consolidation_threshold": {
             "default": 150,
             "description": "The sum of importance of unconsolidated episodes that triggers a consolidation.",
@@ -3599,9 +3587,7 @@
           "rumor_fade_weight",
           "duplicate_similarity",
           "duplicate_word_share",
-          "duplicate_rows_per_subject",
-          "conflict_similarity",
-          "conflict_word_share"
+          "duplicate_rows_per_subject"
         ],
         "type": "object"
       },

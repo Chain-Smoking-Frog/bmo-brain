@@ -337,10 +337,13 @@ pub struct Rules {
   pub duplicate_word_share: f64,
   /// The newest rows of one subject compared for duplicate candidates.
   pub duplicate_rows_per_subject: i64,
-  /// The cosine at which two of the owner's orders about one person or room may contradict each other.
+  /// The cosine at which two of the owner's orders about one person or room may contradict each other. The
+  /// health answer leaves it and the next one out: a client from before them refuses a rule it does not know.
+  #[serde(skip_serializing)]
   pub conflict_similarity: f64,
   /// The Jaccard overlap of their stems at which two of the owner's orders about one person or room may
   /// contradict each other.
+  #[serde(skip_serializing)]
   pub conflict_word_share: f64,
 }
 

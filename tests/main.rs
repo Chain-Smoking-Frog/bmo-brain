@@ -12,6 +12,7 @@ mod consolidation;
 mod events;
 mod fallback;
 mod fixed;
+mod health;
 mod health_command;
 mod held;
 mod history;

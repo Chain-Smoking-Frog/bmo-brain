@@ -1,6 +1,7 @@
 //! What every route shares: the error shape and its codes, a page, a cursor, health and an event.
 
 use schemars::JsonSchema;
+use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -126,7 +127,8 @@ pub struct Health {
   /// Why it is not ready, or null.
   pub reason: Option<String>,
   pub version: String,
-  /// The numbers the brain reads by.
+  /// The numbers the brain reads by. A client passes over a rule it does not know.
+  #[serde(deserialize_with = "known_rules")]
   pub rules: crate::Rules,
   /// Each asked brain's count of its asks by words and of its misses.
   #[serde(default)]
@@ -140,6 +142,25 @@ pub struct Health {
   /// How the recalls of the last quarter hour went; null from a brain that does not say.
   #[serde(default)]
   pub recall: Option<RecallHealth>,
+}
+
+/// The rules of a service that may be newer than this client: the ones it knows, the others left out.
+fn known_rules<'de, D: Deserializer<'de>>(deserializer: D) -> Result<crate::Rules, D::Error> {
+  let mut given = Value::deserialize(deserializer)?;
+  let known = serde_json::to_value(crate::Rules::default()).map_err(D::Error::custom)?;
+  keep_known(&mut given, &known);
+  serde_json::from_value(given).map_err(D::Error::custom)
+}
+
+/// Drops from an object every key `known` lacks, and so within each object it holds.
+fn keep_known(given: &mut Value, known: &Value) {
+  let (Value::Object(given), Value::Object(known)) = (given, known) else {
+    return;
+  };
+  given.retain(|key, _| known.contains_key(key));
+  for (key, value) in given {
+    keep_known(value, &known[key.as_str()]);
+  }
 }
 
 /// What the recalls of the last quarter hour come to: the first of these that holds, `well` where none does or
