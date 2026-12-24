@@ -10,6 +10,7 @@ CREATE TABLE public.asks (
     brain_id bigint NOT NULL REFERENCES public.brains(id) ON DELETE CASCADE,
     at bigint NOT NULL,
     words text NOT NULL,
+    moment text DEFAULT 'step' NOT NULL,
     subject_ids bigint[] NOT NULL,
     only_part text,
     session_key text NOT NULL,
@@ -34,13 +35,14 @@ CREATE TABLE public.pair_verdicts (
 );
 CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id);
 
--- One tending of a brain: its counts, and the newest memory its comparison reached.
+-- One tending of a brain: its counts, the newest ask it checks, and the newest memory its comparison reached.
 CREATE TABLE public.tendings (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     brain_id bigint NOT NULL REFERENCES public.brains(id) ON DELETE CASCADE,
     started_at bigint NOT NULL,
     ended_at bigint,
     counts jsonb DEFAULT '{}' NOT NULL,
-    compared_through bigint
+    compared_through bigint,
+    through_ask bigint DEFAULT 0 NOT NULL
 );
 CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at);

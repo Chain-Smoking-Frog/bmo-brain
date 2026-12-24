@@ -1,7 +1,7 @@
 //! The move of standing memories onto nodes (docs/design.md, 「Moving memories onto nodes」): the classifier asked
-//! twenty rows at a time for the situations, matters and people each is about, and its answers kept in a
-//! proposal file, a line each, that `apply` reads. Nothing is written to the store here. The administrator's
-//! command; the service never runs it.
+//! twenty rows at a time for the situations, matters and people each is about, and its answers kept as a
+//! proposal that `apply` reads. Nothing is written to the store here. The administrator's command keeps the
+//! proposal in a file, a line each; a tending keeps it in memory.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -125,9 +125,10 @@ enum Line {
   },
 }
 
-/// A proposal file: what it holds, and the end it is appended at.
+/// A proposal's lines, and the file they are appended to where the run keeps one.
+#[derive(Default)]
 struct Journal {
-  file: File,
+  file: Option<File>,
   lines: Vec<Line>,
 }
 
@@ -157,17 +158,22 @@ impl Journal {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let file = options.open(path).map_err(failed)?;
     file.set_len(whole as u64).map_err(failed)?;
-    Ok(Self { file, lines })
+    Ok(Self {
+      file: Some(file),
+      lines,
+    })
   }
 
   /// Lines written together, so a run cut off keeps all of one ask's answer or a torn end.
   fn write(&mut self, lines: Vec<Line>) -> Result<(), String> {
-    let mut out = String::new();
-    for line in &lines {
-      out.push_str(&serde_json::to_string(line).map_err(|why| why.to_string())?);
-      out.push('\n');
+    if let Some(file) = &mut self.file {
+      let mut out = String::new();
+      for line in &lines {
+        out.push_str(&serde_json::to_string(line).map_err(|why| why.to_string())?);
+        out.push('\n');
+      }
+      file.write_all(out.as_bytes()).map_err(|why| format!("the proposal: {why}"))?;
     }
-    self.file.write_all(out.as_bytes()).map_err(|why| format!("the proposal: {why}"))?;
     self.lines.extend(lines);
     Ok(())
   }
@@ -184,19 +190,51 @@ impl Journal {
 pub fn read_proposal(path: &Path) -> Result<(String, Proposal), String> {
   let text = std::fs::read_to_string(path).map_err(|why| format!("{}: {why}", path.display()))?;
   let (lines, _) = read_lines(&text)?;
-  let mut run = None;
+  let run = lines.iter().find_map(|line| match line {
+    Line::Run { run } => Some(run.clone()),
+    _ => None,
+  });
+  let run = run.ok_or_else(|| format!("{}: names no run", path.display()))?;
+  Ok((run, proposal_of(lines)))
+}
+
+fn proposal_of(lines: Vec<Line>) -> Proposal {
   let mut proposal = Proposal::default();
   for line in lines {
     match line {
-      Line::Run { run: name } => run = Some(name),
       Line::Node(node) => proposal.nodes.push(node),
       Line::Row(row) => proposal.rows.push(row),
       Line::Same(same) => proposal.same.push(same),
       _ => {}
     }
   }
-  let run = run.ok_or_else(|| format!("{}: names no run", path.display()))?;
-  Ok((run, proposal))
+  proposal
+}
+
+/// The ties proposed for these rows of one brain, nothing kept in a file and no rows compared, with what failed.
+/// The situations that stand are the ones offered; they are framed from the rows where none stands.
+pub(crate) async fn ties_for(
+  store: &Store,
+  classifier: &ClassifierConfig,
+  brain: i64,
+  rows: &[Movable],
+) -> Result<(Proposal, Vec<String>), String> {
+  let mut proposer = Proposer {
+    store,
+    model: Model::new(classifier.clone(), PATIENCE)?,
+    journal: Journal::default(),
+    came: Came::default(),
+  };
+  let people = store.person_names(brain, &[]).await.map_err(|why| why.to_string())?;
+  let names = if people.self_unfound { Vec::new() } else { people.names };
+  let standing = store.standing_nodes(brain).await.map_err(|why| why.to_string())?;
+  if standing.iter().any(|node| node.kind == SITUATION) {
+    proposer.settle(brain, Vec::new()).await?;
+  } else {
+    proposer.frame(brain, rows).await?;
+  }
+  proposer.judge(brain, rows, &names).await?;
+  Ok((proposal_of(proposer.journal.lines), proposer.came.failures))
 }
 
 #[derive(Deserialize)]
@@ -838,7 +876,7 @@ impl Proposer<'_> {
 
 /// The rows judged the same, each group around the one kept: the longest of its first pair, another joining only
 /// by a pair with it.
-fn gathered(same: &[(i64, i64)], held: &HashMap<i64, &Movable>) -> BTreeMap<i64, Vec<i64>> {
+pub(crate) fn gathered(same: &[(i64, i64)], held: &HashMap<i64, &Movable>) -> BTreeMap<i64, Vec<i64>> {
   let mut groups: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
   let mut placed: HashSet<i64> = HashSet::new();
   for (a, b) in same {

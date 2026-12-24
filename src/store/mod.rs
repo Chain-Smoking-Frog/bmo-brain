@@ -38,6 +38,7 @@ pub mod sheets;
 pub mod spread;
 mod subjects;
 pub mod tallies;
+pub(crate) mod tending;
 mod types;
 mod uses;
 pub mod vectors;
@@ -116,6 +117,8 @@ pub struct Store {
   recalls: std::sync::Arc<recalls::Recalls>,
   readings: std::sync::Arc<readings::Readings>,
   experience: std::sync::Arc<experience::Experience>,
+  /// The brains a tending is running over.
+  pub(crate) tending: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<i64>>>,
   moved: watch::Sender<u64>,
 }
 
@@ -138,6 +141,7 @@ impl Store {
       recalls: std::sync::Arc::default(),
       readings: std::sync::Arc::default(),
       experience: std::sync::Arc::default(),
+      tending: std::sync::Arc::default(),
       moved: watch::Sender::new(0),
     }
   }

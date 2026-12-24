@@ -1,5 +1,6 @@
 //! The duplicate candidates a sleep reads (docs/design.md, 「Duplicate candidates」): the pairs of live rows about
-//! one subject that stand close in meaning or in words, each with its reasons. The brain judges none of them.
+//! one subject that stand close in meaning or in words, each with its reasons, after the pairs a tending left open
+//! and without those it judged apart.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,8 +16,13 @@ use super::{Held, Store, UNCOMPARED, limit_within, rows_of};
 const CANDIDATES: i64 = 50;
 const CANDIDATES_MOST: i64 = 500;
 
+/// A judged pair: its two ids, the verdict, and each row's stems.
+type Verdict = (i64, i64, String, Option<Vec<String>>, Option<Vec<String>>);
+
 /// A pair found: the two rows' ids, the older first, with the closeness that made it a candidate.
 struct Found {
+  /// Whether a tending left it for the agent to judge.
+  open: bool,
   first: i64,
   second: i64,
   subjects: Vec<i64>,
@@ -38,6 +44,7 @@ impl Store {
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
     let mut found = self.pairs(&mut tx, brain_id).await?;
+    self.apply_verdicts(&mut tx, brain_id, &mut found).await?;
     found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
 
     let wanted: Vec<i64> = found
@@ -64,6 +71,7 @@ impl Store {
             subject_ids: pair.subjects,
             vector_similarity: pair.vector,
             word_share: pair.words,
+            open: pair.open,
           })
         })
         .collect(),
@@ -77,6 +85,55 @@ impl Store {
     let found = self.pairs(&mut tx, brain_id).await?;
     self.commit(tx).await?;
     Ok(found.into_iter().map(|pair| (pair.first, pair.second)).collect())
+  }
+
+  /// The pairs a tending judged apart left out, and those it left open put first, whatever subjects they share.
+  async fn apply_verdicts(
+    &self,
+    conn: &mut PgConnection,
+    brain_id: i64,
+    found: &mut Vec<Found>,
+  ) -> Held<()> {
+    let verdicts: Vec<Verdict> = sqlx::query_as(
+      "SELECT v.first_id, v.second_id, v.verdict, a.words, b.words FROM pair_verdicts v \
+       JOIN memories a ON a.id = v.first_id JOIN memories b ON b.id = v.second_id \
+       WHERE a.brain_id = $1 AND a.status = 'active' AND b.status = 'active'",
+    )
+    .bind(brain_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let judged: BTreeSet<(i64, i64)> = verdicts.iter().map(|row| (row.0, row.1)).collect();
+    found.retain(|pair| !judged.contains(&(pair.first, pair.second)));
+    let open: Vec<_> = verdicts.into_iter().filter(|row| row.2 == "open").collect();
+    let ids: Vec<i64> = open.iter().flat_map(|row| [row.0, row.1]).collect();
+    let units = self.units_of(&ids);
+    let shared: Vec<(i64, i64)> = sqlx::query_as(
+      "SELECT memory_id, subject_id FROM memory_subjects WHERE memory_id = ANY($1) ORDER BY subject_id",
+    )
+    .bind(&ids)
+    .fetch_all(conn)
+    .await?;
+    let about = |id: i64| -> BTreeSet<i64> {
+      shared.iter().filter(|(memory, _)| *memory == id).map(|(_, subject)| *subject).collect()
+    };
+    let mut ahead: Vec<Found> = open
+      .into_iter()
+      .map(|(first, second, _, a, b)| {
+        let stems = |words: Option<Vec<String>>| words.unwrap_or_default().into_iter().collect();
+        Found {
+          open: true,
+          first,
+          second,
+          subjects: about(first).intersection(&about(second)).copied().collect(),
+          vector: units.get(&first).zip(units.get(&second)).map(|(a, b)| f64::from(dot(a, b))),
+          words: overlap(&stems(a), &stems(b)),
+        }
+      })
+      .collect();
+    ahead.sort_by(|a, b| b.closeness().total_cmp(&a.closeness()).then(a.first.cmp(&b.first)));
+    ahead.append(found);
+    *found = ahead;
+    Ok(())
   }
 
   async fn pairs(&self, conn: &mut PgConnection, brain_id: i64) -> Held<Vec<Found>> {
@@ -131,6 +188,7 @@ impl Store {
             pairs.insert(
               key,
               Found {
+                open: false,
                 first: key.0,
                 second: key.1,
                 subjects: vec![*subject],

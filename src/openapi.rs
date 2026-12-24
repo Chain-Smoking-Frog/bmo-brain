@@ -15,7 +15,7 @@ use bmo_brain_client::{
 use bmo_brain_client::{
   ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,
   DuplicatesQuery, Learned, Learning, MissesQuery, Restoration, SearchMiss, SharedRecallAsk,
-  SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery, Tally, UnconsolidatedEpisode,
+  SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery, Tally, Tending, UnconsolidatedEpisode,
   UnconsolidatedQuery,
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
@@ -879,6 +879,28 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters
       },
       answers: vec![(200, json_answer::<Vec<DuplicateCandidate>>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/brains/{brainId}/tending",
+      id: "startTending",
+      tag: "writing",
+      summary: "Start tending the brain behind the answer: ties, merges and the check of what past asks reach.",
+      parameters: brain(g),
+      answers: vec![(200, json_answer::<Tending>(g))],
+      codes: vec![BadRequest, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/brains/{brainId}/tending",
+      id: "readTending",
+      tag: "writing",
+      summary: "The latest tending of a brain, whether one is running, and what is left to do.",
+      parameters: brain(g),
+      answers: vec![(200, json_answer::<Tending>(g))],
       codes: vec![BadRequest, NotFound],
       ..Default::default()
     },

@@ -45,6 +45,11 @@ impl Readings {
     }
   }
 
+  /// The model named, if any.
+  pub(super) fn config(&self) -> Option<&ClassifierConfig> {
+    self.model.as_ref().map(|model| &model.config)
+  }
+
   /// A place among the asks read at once, given back when it is dropped; none where `most` are taken.
   fn slot(&self, most: i64) -> Option<Slot<'_>> {
     self
@@ -118,7 +123,7 @@ fn only_part(only: Option<Only>) -> Option<&'static str> {
 }
 
 /// The opening of a question: whose assistant reads, and the words as the moment they are.
-fn head(question: &Question, name: &str, speaker: Option<&str>) -> String {
+pub(super) fn head(question: &Question, name: &str, speaker: Option<&str>) -> String {
   let words = &question.words;
   match question.moment {
     Moment::Message => {
@@ -142,7 +147,7 @@ fn head(question: &Question, name: &str, speaker: Option<&str>) -> String {
 }
 
 /// One question over these rows, numbered from one.
-fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: usize) -> String {
+pub(super) fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: usize) -> String {
   let listed: Vec<String> = rows
     .iter()
     .enumerate()
@@ -188,8 +193,8 @@ impl Store {
   ) -> Held<i64> {
     Ok(
       sqlx::query_scalar(
-        "INSERT INTO asks (brain_id, at, words, subject_ids, only_part, session_key, handed) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        "INSERT INTO asks (brain_id, at, words, subject_ids, only_part, session_key, handed, moment) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
       )
       .bind(question.brain_id)
       .bind(at)
@@ -198,6 +203,10 @@ impl Store {
       .bind(only_part(likeness.only))
       .bind(session)
       .bind(handed)
+      .bind(match question.moment {
+        Moment::Message => "message",
+        Moment::Step => "step",
+      })
       .fetch_one(conn)
       .await?,
     )
@@ -339,7 +348,7 @@ impl Store {
   }
 
   /// The brain's name and the speaker's, as their `name` memories say it.
-  async fn names(&self, question: &Question) -> Held<(String, Option<String>)> {
+  pub(super) async fn names(&self, question: &Question) -> Held<(String, Option<String>)> {
     let mut conn = self.connection().await?;
     let name: String = sqlx::query_scalar("SELECT name FROM brains WHERE id = $1")
       .bind(question.brain_id)

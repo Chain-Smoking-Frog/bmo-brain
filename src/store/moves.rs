@@ -187,6 +187,34 @@ async fn record(conn: &mut PgConnection, run: &str, memory: i64, before: Value) 
   Ok(())
 }
 
+/// What is tied to a node and how it is said.
+async fn node_held(conn: &mut PgConnection, node: i64) -> Held<Value> {
+  Ok(
+    sqlx::query_scalar(
+      "SELECT jsonb_build_object( \
+         'links', (SELECT COALESCE(jsonb_agg(to_jsonb(l)), '[]') FROM memory_links l WHERE l.node_id = $1), \
+         'phrasings', (SELECT COALESCE(jsonb_agg(to_jsonb(p)), '[]') FROM node_phrasings p WHERE p.node_id = $1))",
+    )
+    .bind(node)
+    .fetch_one(conn)
+    .await?,
+  )
+}
+
+async fn node_given_back(conn: &mut PgConnection, node: i64, held: &Value) -> Held<()> {
+  for (table, part) in [("memory_links", "links"), ("node_phrasings", "phrasings")] {
+    sqlx::query(&format!(
+      "INSERT INTO {table} SELECT * FROM jsonb_populate_recordset(NULL::{table}, $1) \
+       WHERE node_id = $2 ON CONFLICT DO NOTHING"
+    ))
+    .bind(&held[part])
+    .bind(node)
+    .execute(&mut *conn)
+    .await?;
+  }
+  Ok(())
+}
+
 impl Store {
   /// The brains with a live memory, lowest id first.
   pub async fn movable_brains(&self) -> Held<Vec<i64>> {
@@ -203,19 +231,31 @@ impl Store {
   /// A brain's live memories tied to no node, in an order spread over its ids, at most `limit`.
   pub async fn movable(&self, brain_id: i64, limit: Option<usize>) -> Held<Vec<Movable>> {
     let limit = limit.map(|most| i64::try_from(most).unwrap_or(i64::MAX));
-    let rows: Vec<Read> = sqlx::query_as(
-      "SELECT m.id, m.type, m.text, m.recall_condition, m.release_condition, m.held_by IS NOT NULL AS held, \
-       ARRAY(SELECT s.type FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
-         WHERE ms.memory_id = m.id ORDER BY s.id) AS subject_types, \
-       ARRAY(SELECT s.key FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
-         WHERE ms.memory_id = m.id ORDER BY s.id) AS subject_keys \
-       FROM memories m WHERE m.brain_id = $1 AND m.status IN ('active', 'pending') AND NOT m.node \
+    let ids: Vec<i64> = sqlx::query_scalar(
+      "SELECT m.id FROM memories m WHERE m.brain_id = $1 AND m.status IN ('active', 'pending') AND NOT m.node \
        AND NOT (m.type = ANY($2)) AND NOT EXISTS (SELECT 1 FROM memory_links l WHERE l.memory_id = m.id) \
        ORDER BY md5(m.id::text) LIMIT $3",
     )
     .bind(brain_id)
     .bind(UNMOVED.map(str::to_owned).to_vec())
     .bind(limit)
+    .fetch_all(&self.pool)
+    .await?;
+    self.movable_of(brain_id, &ids).await
+  }
+
+  /// These memories of a brain as a proposal reads them, in the order named.
+  pub(crate) async fn movable_of(&self, brain_id: i64, ids: &[i64]) -> Held<Vec<Movable>> {
+    let rows: Vec<Read> = sqlx::query_as(
+      "SELECT m.id, m.type, m.text, m.recall_condition, m.release_condition, m.held_by IS NOT NULL AS held, \
+       ARRAY(SELECT s.type FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
+         WHERE ms.memory_id = m.id ORDER BY s.id) AS subject_types, \
+       ARRAY(SELECT s.key FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
+         WHERE ms.memory_id = m.id ORDER BY s.id) AS subject_keys \
+       FROM memories m WHERE m.brain_id = $1 AND m.id = ANY($2) ORDER BY array_position($2, m.id)",
+    )
+    .bind(brain_id)
+    .bind(ids)
     .fetch_all(&self.pool)
     .await?;
     Ok(
@@ -580,7 +620,7 @@ impl Store {
     Ok(())
   }
 
-  async fn move_same(&self, run: &str, same: &ProposedSame, came: &mut Applied) -> Held<()> {
+  pub(crate) async fn move_same(&self, run: &str, same: &ProposedSame, came: &mut Applied) -> Held<()> {
     let mut tx = self.begin().await?;
     if moved_already(&mut tx, run, same.keep, "merge").await? {
       came.done += 1;
@@ -594,7 +634,7 @@ impl Store {
         return Ok(());
       }
       // The fingerprint holds no type, and a proposal is a file that may name any row.
-      if UNMERGED.contains(&row.kind.as_str()) {
+      if !row.node && UNMERGED.contains(&row.kind.as_str()) {
         return Err(Fault::BadRequest(format!("memory {id} is a {}, which is never merged", row.kind)));
       }
       rows.push(row);
@@ -613,13 +653,19 @@ impl Store {
       actor_name: MOVER.to_owned(),
       ..Default::default()
     };
-    let merged = self.merge_in(&mut tx, same.brain, &body, now()).await?;
+    // A node merge moves its ties and phrasings to the new node, so each old node's are kept for the undo.
+    let mut held = Vec::with_capacity(rows.len());
     for row in &rows {
+      held.push(if row.node { Some(node_held(&mut tx, row.id).await?) } else { None });
+    }
+    let merged = self.merge_in(&mut tx, same.brain, &body, now()).await?;
+    for (row, held) in rows.iter().zip(held) {
       record(
         &mut tx,
         run,
         row.id,
-        json!({ "step": "merge", "merged": merged.id, "status": row.status, "validTo": row.valid_to }),
+        json!({ "step": "merge", "merged": merged.id, "status": row.status, "validTo": row.valid_to,
+          "node": held }),
       )
       .await?;
     }
@@ -688,6 +734,17 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         came.unmerged += 1;
+      }
+      if new.node {
+        for (old, before) in &olds {
+          node_given_back(&mut tx, *old, &before["node"]).await?;
+        }
+        for table in ["memory_links", "node_phrasings"] {
+          sqlx::query(&format!("DELETE FROM {table} WHERE node_id = $1"))
+            .bind(merged)
+            .execute(&mut *tx)
+            .await?;
+        }
       }
       for id in std::iter::once(merged).chain(olds.iter().map(|(old, _)| *old)) {
         let memory = self.member_of(&mut tx, brain, id).await?;

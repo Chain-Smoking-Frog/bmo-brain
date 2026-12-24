@@ -121,10 +121,10 @@ fn with_additions(laid: &str) -> String {
 }
 
 // The columns and indexes of the tables the asks migration makes, as `shape` writes them.
-const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
+const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.moment text NO 'step'::text, asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
 const PAIR_VERDICTS: &str =
   "pair_verdicts.first_id bigint NO , pair_verdicts.second_id bigint NO , pair_verdicts.verdict text NO ";
-const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , tendings.started_at bigint NO , tendings.ended_at bigint YES , tendings.counts jsonb NO '{}'::jsonb, tendings.compared_through bigint YES ";
+const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , tendings.started_at bigint NO , tendings.ended_at bigint YES , tendings.counts jsonb NO '{}'::jsonb, tendings.compared_through bigint YES , tendings.through_ask bigint NO 0";
 const ASKS_INDEXES: &str = "CREATE INDEX asks_by_session ON public.asks USING btree (brain_id, session_key), CREATE INDEX asks_by_time ON public.asks USING btree (brain_id, at), CREATE UNIQUE INDEX asks_pkey ON public.asks USING btree (id)";
 const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";

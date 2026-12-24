@@ -24,7 +24,8 @@ facts about them.
   discipline of a turn is a short text the brain ships and the agent's system prompt carries, and how each kind
   of memory is written is the brain tool's manual, handed with the tool's first call in a session. The brain supplies the
   judgement's material, the live memories like a candidate, and does the judgement's mechanics: a confirmation, a
-  version, a closed fact, a new row, in one call. The brain runs no model and calls no unit.
+  version, a closed fact, a new row, in one call. The brain calls no unit, and judges by itself only inside a
+  tending a caller asked for (「Tending」).
 - **Per turn it hands out a short block,** chosen by relevance to the turn under a token
   budget, never the whole store, and never anything that goes into a system prompt. The persona is the one
   exception: it is rendered on demand as the same bytes every time, so a prompt built on it keeps its cache.
@@ -128,7 +129,9 @@ The administrator's `nodes` command ties the memories that stand to nodes, never
 - **An apply keeps what each memory was** in `node_moves`, skips a memory whose words or condition changed, and
   merges through the ordinary merge, keeping one row's words. A rule or a situation row is never merged.
 - **A run is undone whole:** merged rows stand again, the ties, subjects and types it wrote are removed, and its
-  nodes are closed where nothing else is tied to them. No row is deleted.
+  nodes are closed where nothing else is tied to them. A merge of two nodes gives each back its ties and
+  phrasings. No row is deleted.
+- **A tending ties the same way** (「Tending」), its proposal held in memory and no file written.
 
 ### Layers
 
@@ -358,7 +361,8 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   (「Duplicate candidates」 below); the agent judges each pair and writes what it judges through the writes that
   already stand: a merge of rows that say one thing, a new version where one says the other more fully, and for
   a contradiction the newer or the better grounded row kept and the other invalidated. A pair it judges distinct
-  stays as it is.
+  stays as it is. A brain whose caller asks for a tending first leaves the sleep the pairs the tending could
+  not settle.
 - **It closes what has ended,** never deleting: a live row of the types `state`, `followup` or `promise` whose
   release condition the agent finds has come true is moved to `done`, with the moment it ended.
 - **It says what came of it** in one row: a `reflection` labelled `sleep` with the date the sleep ran for, in
@@ -376,8 +380,37 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
 - **Each pair is answered with its reasons:** the subjects they share, the cosine where both rows hold a vector of
   the current model, and the word overlap. Pairs stand closest first, by the greater of the two, then by the older
   row's id.
-- **A candidate is never a judgement.** The brain writes nothing for one; a pair of a fact and a name, or two
-  facts saying opposite things, is the agent's to read.
+- **A candidate is never a judgement.** Reading the candidates writes nothing; a pair of a fact and a name, or
+  two facts saying opposite things, is the agent's to read.
+- **A tending's verdicts stand in the list:** a pair it judged apart is answered no more, and one it left open
+  is answered first, marked `open`, whatever subjects the two share.
+
+## Tending
+
+A tending is the brain's own pass over one brain, run when a caller asks for it and at no other time: it ties
+what stands untied, merges what says one thing, and checks that past asks still reach what they need. It asks
+the configured chat model, so a service naming none, or no embedding model, refuses it.
+
+- **One run of a brain goes at a time, behind the answer,** and repeats its three steps while a pass does
+  something and leaves something. The state of the latest run is read at any time: whether it is going, its
+  counts, what is left and its last failure. Each result is kept as it comes, so a run cut off is gone on with
+  by the next ask.
+- **Ties.** A live memory tied to no node is tied as 「Moving memories onto nodes」 ties one. An instruction
+  (a rule, a situation row, a held row) is left on its road, a tie taking it off every turn; so are a sheet, a
+  name, a persona piece and an episode. A row judged to take no node is not asked about again.
+- **Merges.** Every row written since the last comparison is compared with every row, whatever their subjects,
+  a pair close at `duplicate_similarity`, and every node with the nodes of its kind at `node_merge_similarity`.
+  The model sorts each pair into the same, open (the same thing, told more fully, newer or otherwise) and
+  apart. Only a pair judged the same, about the same persons and rooms with the same marks and conditions, is
+  merged; else it is open. No rule, situation row, keyed row, fixed row or held row is compared. A verdict is
+  kept and the pair is not asked again.
+- **Reach.** The newest `check_asks` different asks not yet checked are each given every row they could need,
+  gathered apart from any ranking: what words, nodes and the walk bring, the `check_nearest` nearest under each
+  way of embedding the words, and what was handed. The model reads them twice in different companies; a row is
+  needed only where both readings say so, and is passed over where it was handed and neither does. The ask is
+  then asked again: a needed row it had not been handed that now stands among the first `read_rows` is mended,
+  and one that does not is unreached.
+- **One run is one run of moves:** its ties and merges are recorded as `tending-<id>` and are undone together.
 
 ## Use
 
@@ -968,7 +1001,8 @@ administrator reviews each candidate and decides it.
 
 - **Its clock:** the pruning of its event window, and nothing else.
 - **No call to another unit.** The models its configuration names are asked over the gateway, to embed, to
-  rerank and to read an answered ask's rows (「Recall」); what it holds is written by its callers. Two of its
+  rerank, to read an answered ask's rows (「Recall」) and, in a tending a caller asked for, to tie, merge and
+  check (「Tending」); what it holds is written by its callers and by that tending. Two of its
   commands reach out besides, each an act of its deployment or its administrator rather than of the service: the
   chain declaration (「The layers a reading takes」) and the candidates of the base (「Raising a memory to the
   base」).

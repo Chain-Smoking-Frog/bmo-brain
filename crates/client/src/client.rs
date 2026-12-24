@@ -7,6 +7,7 @@ use reqwest::{Client, Method, RequestBuilder, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::tending::Tending;
 use crate::wire::{Event, EventsQuery, Health, Page, WireError};
 use crate::{
   Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState, Declaration,
@@ -544,6 +545,20 @@ impl BrainClient {
   ) -> Answer<Vec<UnconsolidatedEpisode>> {
     self
       .answered(self.get(&["brains", &brain_id.to_string(), "unconsolidated"], query))
+      .await
+  }
+
+  /// `POST /brains/{brainId}/tending`
+  pub async fn tend(&self, brain_id: i64) -> Answer<Tending> {
+    self
+      .answered(self.request(Method::POST, &["brains", &brain_id.to_string(), "tending"]))
+      .await
+  }
+
+  /// `GET /brains/{brainId}/tending`
+  pub async fn tending(&self, brain_id: i64) -> Answer<Tending> {
+    self
+      .answered(self.request(Method::GET, &["brains", &brain_id.to_string(), "tending"]))
       .await
   }
 

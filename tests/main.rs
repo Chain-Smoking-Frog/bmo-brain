@@ -39,5 +39,6 @@ mod shared;
 mod sheets;
 mod sleep;
 mod spread;
+mod tending;
 mod uses;
 mod vectors;

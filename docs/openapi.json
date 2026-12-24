@@ -572,6 +572,11 @@
             "$ref": "#/components/schemas/Memory",
             "description": "The older row."
           },
+          "open": {
+            "default": false,
+            "description": "Whether a tending left the pair for the agent to judge.",
+            "type": "boolean"
+          },
           "second": {
             "$ref": "#/components/schemas/Memory",
             "description": "The newer row."
@@ -603,7 +608,8 @@
           "second",
           "subjectIds",
           "vectorSimilarity",
-          "wordShare"
+          "wordShare",
+          "open"
         ],
         "type": "object"
       },
@@ -3190,6 +3196,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "check_asks": {
+            "default": 150,
+            "description": "The most past asks one tending checks, the newest of those not yet checked.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "check_nearest": {
+            "default": 110,
+            "description": "The rows nearest a checked ask's words, under each way of embedding them, that are put to the model.",
+            "format": "int64",
+            "type": "integer"
+          },
           "common_stem_share": {
             "default": 0.05,
             "description": "The share of the brain's live rows above which a stem, held by more than three, is a common one.",
@@ -3265,6 +3283,12 @@
           "node_match": {
             "default": 0.66,
             "description": "The cosine at which a turn's piece and a node's phrasing match, so the rows tied to the node are reached.",
+            "format": "double",
+            "type": "number"
+          },
+          "node_merge_similarity": {
+            "default": 0.85,
+            "description": "The cosine of two nodes' phrasings from which a tending asks whether they are one.",
             "format": "double",
             "type": "number"
           },
@@ -3491,6 +3515,9 @@
           "past_floor",
           "past_scale",
           "past_close",
+          "check_asks",
+          "check_nearest",
+          "node_merge_similarity",
           "recall_ms",
           "bm25_k1",
           "bm25_b",
@@ -4139,6 +4166,150 @@
           "subject"
         ],
         "type": "string"
+      },
+      "Tending": {
+        "description": "The latest tending of a brain, and what stands to be done.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/TendingCounts"
+          },
+          "endedAt": {
+            "description": "When it ended; null while it goes, or where the service stopped under it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "The last failure of the latest run, where one failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "left": {
+            "$ref": "#/components/schemas/TendingLeft"
+          },
+          "running": {
+            "description": "Whether a run is going.",
+            "type": "boolean"
+          },
+          "startedAt": {
+            "description": "When the latest run started; null where the brain was never tended.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "running",
+          "startedAt",
+          "endedAt",
+          "counts",
+          "left",
+          "error"
+        ],
+        "type": "object"
+      },
+      "TendingCounts": {
+        "description": "What one run came to, counted as it goes.",
+        "properties": {
+          "apart": {
+            "default": 0,
+            "description": "Pairs judged to be about different things.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "checked": {
+            "default": 0,
+            "description": "Past asks checked for what they need.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "description": "Questions, rows and merges that failed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mended": {
+            "default": 0,
+            "description": "Of the needed rows an ask was not handed, those its words now bring within reach.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "merged": {
+            "default": 0,
+            "description": "Rows merged away into another.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "needed": {
+            "default": 0,
+            "description": "Rows the checked asks need, one counted for each ask needing it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "open": {
+            "default": 0,
+            "description": "Pairs left for the agent to judge.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tied": {
+            "default": 0,
+            "description": "Rows tied to a node.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unreached": {
+            "default": 0,
+            "description": "Of those, the ones its words still do not bring.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tied",
+          "merged",
+          "open",
+          "apart",
+          "checked",
+          "needed",
+          "mended",
+          "unreached",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "TendingLeft": {
+        "description": "What a run has still to do.",
+        "properties": {
+          "unchecked": {
+            "description": "Past asks of the latest run not yet checked.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "uncompared": {
+            "description": "Rows not yet compared with the rest.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "untied": {
+            "description": "Rows neither tied to a node nor judged to take none.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "untied",
+          "uncompared",
+          "unchecked"
+        ],
+        "type": "object"
       },
       "Trail": {
         "description": "How a row came to a turn.",
@@ -8549,6 +8720,110 @@
           "not-found"
         ],
         "x-console": "screen"
+      }
+    },
+    "/brains/{brainId}/tending": {
+      "get": {
+        "operationId": "readTending",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tending"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The latest tending of a brain, whether one is running, and what is left to do.",
+        "tags": [
+          "writing"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
+      },
+      "post": {
+        "operationId": "startTending",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tending"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Start tending the brain behind the answer: ties, merges and the check of what past asks reach.",
+        "tags": [
+          "writing"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "closed"
       }
     },
     "/brains/{brainId}/types": {

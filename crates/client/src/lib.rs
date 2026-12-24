@@ -8,6 +8,7 @@ mod holders;
 mod memories;
 mod nodes;
 mod recall;
+mod tending;
 mod wire;
 
 pub use brains::{
@@ -38,6 +39,7 @@ pub use recall::{
 };
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;
+pub use tending::{Tending, TendingCounts, TendingLeft};
 pub use wire::{
   ConsoleManifest, ConsoleWords, Cursor, EmbeddingHealth, ErrorCode, Event, EventsQuery, Health, Labels,
   Object, Page, RecallHealth, RecallState, RecallTimes, RerankerHealth, Role, SidebarSection, WireError,

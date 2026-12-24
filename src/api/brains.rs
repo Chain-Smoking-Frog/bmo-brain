@@ -14,8 +14,8 @@ use bmo_brain_client::{
   LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryVersion,
   MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery,
   Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, Restoration, SearchMiss,
-  SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount,
-  TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
+  SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, Tending,
+  TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
@@ -468,6 +468,14 @@ async fn duplicates(
   Ok(Json(brain.store.duplicates(id, query.limit).await?))
 }
 
+async fn tend(State(brain): State<Brain>, Key(id): Key<i64>) -> Answer<Json<Tending>> {
+  Ok(Json(crate::tending::start(&brain.store, id).await?))
+}
+
+async fn tending(State(brain): State<Brain>, Key(id): Key<i64>) -> Answer<Json<Tending>> {
+  Ok(Json(crate::tending::state(&brain.store, id).await?))
+}
+
 async fn misses(
   State(brain): State<Brain>,
   Key(id): Key<i64>,
@@ -576,6 +584,7 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/consolidation", get(consolidation))
     .route("/brains/{brainId}/consolidated", post(consolidated))
     .route("/brains/{brainId}/duplicates", get(duplicates))
+    .route("/brains/{brainId}/tending", get(tending).post(tend))
     .route("/brains/{brainId}/misses", get(misses))
     .route("/brains/{brainId}/persona", get(persona))
     .route("/brains/{brainId}/export", get(export))

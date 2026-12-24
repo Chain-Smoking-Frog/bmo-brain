@@ -644,6 +644,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/tending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest tending of a brain, whether one is running, and what is left to do. */
+        get: operations["readTending"];
+        put?: never;
+        /** Start tending the brain behind the answer: ties, merges and the check of what past asks reach. */
+        post: operations["startTending"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/types": {
         parameters: {
             query?: never;
@@ -1123,6 +1141,11 @@ export interface components {
         DuplicateCandidate: {
             /** @description The older row. */
             first: components["schemas"]["Memory"];
+            /**
+             * @description Whether a tending left the pair for the agent to judge.
+             * @default false
+             */
+            open: boolean;
             /** @description The newer row. */
             second: components["schemas"]["Memory"];
             /** @description The subjects the two share. */
@@ -2211,6 +2234,18 @@ export interface components {
              */
             budget_tokens: number;
             /**
+             * Format: int64
+             * @description The most past asks one tending checks, the newest of those not yet checked.
+             * @default 150
+             */
+            check_asks: number;
+            /**
+             * Format: int64
+             * @description The rows nearest a checked ask's words, under each way of embedding them, that are put to the model.
+             * @default 110
+             */
+            check_nearest: number;
+            /**
              * Format: double
              * @description The share of the brain's live rows above which a stem, held by more than three, is a common one.
              * @default 0.05
@@ -2289,6 +2324,12 @@ export interface components {
              * @default 0.66
              */
             node_match: number;
+            /**
+             * Format: double
+             * @description The cosine of two nodes' phrasings from which a tending asks whether they are one.
+             * @default 0.85
+             */
+            node_merge_similarity: number;
             /**
              * Format: double
              * @description The cosine at which a node's words and another's are near enough to be asked about before a second node is
@@ -2758,6 +2799,100 @@ export interface components {
          * @enum {string}
          */
         TallyBy: "status" | "type" | "layer" | "subject";
+        /** @description The latest tending of a brain, and what stands to be done. */
+        Tending: {
+            counts: components["schemas"]["TendingCounts"];
+            /**
+             * Format: int64
+             * @description When it ended; null while it goes, or where the service stopped under it.
+             */
+            endedAt: number | null;
+            /** @description The last failure of the latest run, where one failed. */
+            error: string | null;
+            left: components["schemas"]["TendingLeft"];
+            /** @description Whether a run is going. */
+            running: boolean;
+            /**
+             * Format: int64
+             * @description When the latest run started; null where the brain was never tended.
+             */
+            startedAt: number | null;
+        };
+        /** @description What one run came to, counted as it goes. */
+        TendingCounts: {
+            /**
+             * Format: int64
+             * @description Pairs judged to be about different things.
+             * @default 0
+             */
+            apart: number;
+            /**
+             * Format: int64
+             * @description Past asks checked for what they need.
+             * @default 0
+             */
+            checked: number;
+            /**
+             * Format: int64
+             * @description Questions, rows and merges that failed.
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Of the needed rows an ask was not handed, those its words now bring within reach.
+             * @default 0
+             */
+            mended: number;
+            /**
+             * Format: int64
+             * @description Rows merged away into another.
+             * @default 0
+             */
+            merged: number;
+            /**
+             * Format: int64
+             * @description Rows the checked asks need, one counted for each ask needing it.
+             * @default 0
+             */
+            needed: number;
+            /**
+             * Format: int64
+             * @description Pairs left for the agent to judge.
+             * @default 0
+             */
+            open: number;
+            /**
+             * Format: int64
+             * @description Rows tied to a node.
+             * @default 0
+             */
+            tied: number;
+            /**
+             * Format: int64
+             * @description Of those, the ones its words still do not bring.
+             * @default 0
+             */
+            unreached: number;
+        };
+        /** @description What a run has still to do. */
+        TendingLeft: {
+            /**
+             * Format: int64
+             * @description Past asks of the latest run not yet checked.
+             */
+            unchecked: number;
+            /**
+             * Format: int64
+             * @description Rows not yet compared with the rest.
+             */
+            uncompared: number;
+            /**
+             * Format: int64
+             * @description Rows neither tied to a node nor judged to take none.
+             */
+            untied: number;
+        };
         /** @description How a row came to a turn. */
         Trail: {
             /**
@@ -4618,6 +4753,59 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    readTending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tending"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    startTending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tending"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     listTypes: {

@@ -269,6 +269,12 @@ pub struct Rules {
   pub past_scale: f64,
   /// The cosine with a past ask from which a row it needed takes one of the `score_active` places first.
   pub past_close: f64,
+  /// The most past asks one tending checks, the newest of those not yet checked.
+  pub check_asks: i64,
+  /// The rows nearest a checked ask's words, under each way of embedding them, that are put to the model.
+  pub check_nearest: i64,
+  /// The cosine of two nodes' phrasings from which a tending asks whether they are one.
+  pub node_merge_similarity: f64,
   /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
   pub recall_ms: i64,
   /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
@@ -379,6 +385,9 @@ impl Default for Rules {
       past_floor: 0.45,
       past_scale: 5.0,
       past_close: 0.75,
+      check_asks: 150,
+      check_nearest: 110,
+      node_merge_similarity: 0.85,
       recall_ms: 1_000,
       bm25_k1: 1.2,
       bm25_b: 0.75,
@@ -686,6 +695,9 @@ pub struct DuplicateCandidate {
   pub vector_similarity: Option<f64>,
   /// The Jaccard overlap of their stems.
   pub word_share: f64,
+  /// Whether a tending left the pair for the agent to judge.
+  #[serde(default)]
+  pub open: bool,
 }
 
 /// Episodes a consolidation read.

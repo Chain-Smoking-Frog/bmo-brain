@@ -26,21 +26,70 @@ async fn chat(State(gate): State<Gate>, Json(ask): Json<Value>) -> (StatusCode, 
   gate.asked.fetch_add(1, Ordering::SeqCst);
   let mut open = gate.open.subscribe();
   open.wait_for(|open| *open).await.ok();
-  let words = ask["messages"][0]["content"].as_str().unwrap_or_default();
+  let system = (ask["messages"][0]["role"] == "system")
+    .then(|| ask["messages"][0]["content"].as_str().unwrap_or_default());
+  let words = ask["messages"][usize::from(system.is_some())]["content"].as_str().unwrap_or_default();
   if gate.refused.lock().unwrap().is_some_and(|word| words.contains(word)) {
     return (StatusCode::BAD_REQUEST, Json(json!({ "error": "refused" })));
   }
-  let needed = gate.needed.lock().unwrap().clone();
-  let picked: Vec<usize> = words
-    .lines()
-    .filter(|line| needed.iter().any(|word| line.contains(word)))
-    .filter_map(|line| line.split_once(". (").and_then(|(number, _)| number.parse().ok()))
-    .collect();
-  let content = json!({ "needed": picked }).to_string();
+  let content = match system {
+    Some(system) if system.contains("Sort every pair") => sorted(words),
+    Some(system)
+      if system.contains("situations those notes happen in")
+        || system.contains("candidate situation frames") =>
+    {
+      json!({ "frames": [] })
+    }
+    Some(_) => tied(words),
+    None => {
+      let needed = gate.needed.lock().unwrap().clone();
+      let picked: Vec<usize> = words
+        .lines()
+        .filter(|line| needed.iter().any(|word| line.contains(word)))
+        .filter_map(|line| line.split_once(". (").and_then(|(number, _)| number.parse().ok()))
+        .collect();
+      json!({ "needed": picked })
+    }
+  }
+  .to_string();
   (
     StatusCode::OK,
     Json(json!({ "choices": [{ "message": { "content": content }, "finish_reason": "stop" }] })),
   )
+}
+
+/// Each pair sorted by its words: one saying `newer` is left open, one saying `another` apart, the rest the
+/// same.
+fn sorted(words: &str) -> Value {
+  let lines: Vec<&str> = words.lines().collect();
+  let (mut same, mut open) = (Vec::new(), Vec::new());
+  for pair in lines.chunks(3) {
+    let [number, first, second] = pair else {
+      continue;
+    };
+    let number: usize = number.parse().unwrap();
+    let says = |word: &str| first.contains(word) || second.contains(word);
+    if says("newer") {
+      open.push(number);
+    } else if !says("another") {
+      same.push(number);
+    }
+  }
+  json!({ "same": same, "open": open })
+}
+
+/// Every memory offered tied to one matter, but one saying `nowhere` to none.
+fn tied(words: &str) -> Value {
+  let rows: Vec<Value> = words
+    .lines()
+    .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    .map(|row| {
+      let nowhere = row["memory"].as_str().unwrap_or_default().contains("nowhere");
+      let matters: &[&str] = if nowhere { &[] } else { &["m1"] };
+      json!({ "id": row["id"], "matters": matters })
+    })
+    .collect();
+  json!({ "new_matters": [{ "id": "m1", "text": "Fence painting" }], "rows": rows })
 }
 
 /// The stand-in answering on a port of its own until the guard goes.
