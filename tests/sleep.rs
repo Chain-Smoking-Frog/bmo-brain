@@ -9,7 +9,7 @@ use bmo_brain_client::{
   ExportQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
   NewNode, PairsApart, Recall, RecallAsk, RecallPart, Restoration, SubjectKey,
 };
-use support::{Served, brain_for, brain_of, labels, refused, subject};
+use support::{Account, Served, brain_for, brain_of, console, labels, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -371,7 +371,8 @@ async fn a_live_rule_held_back_keeps_its_reason_and_is_recalled_again_once_appro
   assert_eq!((held_back.valid_to, held_back.superseded_at), (None, None));
   assert!(!recalled().await);
 
-  let approved = client.memory_move(brain, rule.id, &moved_to(MemoryStatus::Active, None)).await.unwrap();
+  let approval = moved_to(MemoryStatus::Active, None);
+  let approved = console(&served).memory_move(brain, rule.id, &approval).await.unwrap();
 
   assert_eq!((approved.status, approved.pending_by), (MemoryStatus::Active, None));
   assert!(recalled().await);
@@ -427,7 +428,10 @@ async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_until_
   let held_back = moved_to(MemoryStatus::Pending, Some("contradicts a later rule"));
   client.memory_move(brain, older, &held_back).await.unwrap();
   assert!(conflicts().await.is_empty());
-  client.memory_move(brain, older, &moved_to(MemoryStatus::Active, None)).await.unwrap();
+  console(&served)
+    .memory_move(brain, older, &moved_to(MemoryStatus::Active, None))
+    .await
+    .unwrap();
   assert_eq!(conflicts().await, [(older, newer)]);
 
   let apart = PairsApart {
@@ -571,6 +575,40 @@ async fn a_held_back_order_keeps_who_held_it_and_why_through_a_version_a_close_a
   assert_eq!(hold_of(&retracted), (MemoryStatus::Retracted, Some("writer-a"), Some(WHY)));
   let instead = client.memory(brain, retracted.superseded_by.unwrap()).await.unwrap();
   assert_eq!(hold_of(&instead), HELD);
+}
+
+#[tokio::test]
+async fn a_held_back_order_is_approved_by_the_consoles_caller_alone() {
+  let account = Account::new().await;
+  let served = Served::keyed(&account.address).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let editor = format!("editor brain/brain:{brain}");
+  account.knows("key-a", "unit-a", &[&editor]);
+  account.knows("key-web", "web", &[&editor, "viewer brain/console:bundle"]);
+  let approval = moved_to(MemoryStatus::Active, None);
+  let order = held_order(client, brain, verse_rule()).await;
+
+  for caller in [client, &served.with_token("key-a")] {
+    let answer = caller.memory_move(brain, order.id, &approval).await;
+    assert_eq!(refused(answer), (403, "forbidden".to_owned()));
+    assert_eq!(hold_of(&client.memory(brain, order.id).await.unwrap()), HELD);
+  }
+
+  for person in [&console(&served), &served.with_token("key-web")] {
+    let order = held_order(client, brain, verse_rule()).await;
+    let approved = person.memory_move(brain, order.id, &approval).await.unwrap();
+    assert_eq!(hold_of(&approved), (MemoryStatus::Active, None, None));
+  }
+
+  // A row first written as a proposal is no held-back one: a key of the brain's own approves it still.
+  let proposed = NewMemory {
+    status: Some(MemoryStatus::Pending),
+    ..verse_rule()
+  };
+  let proposed = client.memory_add(brain, &proposed).await.unwrap();
+  let approved = served.with_token("key-a").memory_move(brain, proposed.id, &approval).await.unwrap();
+  assert_eq!(approved.status, MemoryStatus::Active);
 }
 
 #[tokio::test]

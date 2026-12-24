@@ -9,7 +9,7 @@ use bmo_brain_client::{
   MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewBrain,
   NewMemory, RecallAsk, Source, Standing,
 };
-use support::{Account, CONSOLE_TOKEN, Served, labels, refused};
+use support::{Account, CONSOLE_TOKEN, Served, console, labels, refused};
 
 fn memory(text: &str) -> NewMemory {
   NewMemory {
@@ -83,14 +83,6 @@ fn by(standing: Option<Standing>) -> MemoryFix {
     actor_name: "writer-a".to_owned(),
     standing,
   }
-}
-
-/// A client calling as the console relays an administrator's screen: the console's token and the role.
-fn console(served: &Served) -> BrainClient {
-  let mut headers = reqwest::header::HeaderMap::new();
-  headers.insert("Owner-Role", reqwest::header::HeaderValue::from_static("administrator"));
-  let http = reqwest::Client::builder().default_headers(headers).build().unwrap();
-  served.with_token(CONSOLE_TOKEN).with_http(http)
 }
 
 async fn marked(served: &Served) -> usize {

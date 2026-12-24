@@ -893,13 +893,25 @@ impl Store {
   }
 
   /// A memory's status moved by a caller's word; a move to `done` with the words it ended on writes them as a
-  /// version first and moves that version.
-  pub async fn memory_move(&self, brain_id: i64, id: i64, body: &MemoryMove) -> Held<Memory> {
+  /// version first and moves that version. A held-back row is approved only `by_person`, a person at the console.
+  pub async fn memory_move(
+    &self,
+    brain_id: i64,
+    id: i64,
+    body: &MemoryMove,
+    by_person: bool,
+  ) -> Held<Memory> {
     let mut tx = self.begin().await?;
     let brain = brain_of(&mut tx, brain_id).await?;
     let row = self.row_of(&mut tx, brain_id, id, true).await?;
     let about = about_row(&mut tx, &row).await?;
     heads_only(&brain, judged(body.standing, &[&about]), "move")?;
+    let approves = row.status()? == MemoryStatus::Pending && body.status == MemoryStatus::Active;
+    if approves && row.pending_by.is_some() && !by_person {
+      return Err(Fault::Forbidden(format!(
+        "Memory {id} was held back; a person at the console alone approves it."
+      )));
+    }
     let memory = match &body.text {
       None => self.move_in(&mut tx, brain_id, id, body).await?,
       Some(words) if body.status == MemoryStatus::Retracted => {

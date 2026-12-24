@@ -9,7 +9,7 @@ mod events;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, MatchedPath, Request, State};
 use axum::http::request::Parts;
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
@@ -181,15 +181,19 @@ fn path_refused(rejection: &PathRejection) -> ApiError {
   ApiError::new(ErrorCode::BadRequest, format!("The path does not read: {}", rejection.body_text()))
 }
 
-// Every route needs a bearer: the service's token, the console's where the brain serves one, or the key of a unit
-// the account service says holds the relation the route asks. An empty bearer lets nobody in.
-async fn authorised(State(brain): State<Brain>, mut request: Request, next: Next) -> Response {
-  let presented = request
-    .headers()
+// The bearer a request presents; an empty one is none.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+  headers
     .get(header::AUTHORIZATION)
     .and_then(|value| value.to_str().ok())
     .and_then(|value| value.strip_prefix("Bearer "))
-    .filter(|token| !token.is_empty());
+    .filter(|token| !token.is_empty())
+}
+
+// Every route needs a bearer: the service's token, the console's where the brain serves one, or the key of a unit
+// the account service says holds the relation the route asks. An empty bearer lets nobody in.
+async fn authorised(State(brain): State<Brain>, mut request: Request, next: Next) -> Response {
+  let presented = bearer(request.headers());
   let console = brain.console.as_ref().map(|console| console.token.as_str());
   let caller = match presented {
     Some(token) if token == brain.token => Caller::Service,
@@ -221,6 +225,23 @@ async fn keyed(brain: &Brain, key: &str, asked: callers::Asked) -> Result<Caller
   match verdict.caller {
     Some(unit) if verdict.holds => Ok(Caller::Key(unit)),
     _ => Err(ApiError::new(ErrorCode::Forbidden, "The key does not hold what this route asks.")),
+  }
+}
+
+// Whether a person at the console makes the call: the console's token does, the service's never, and a key where
+// the account service says it holds what the console alone holds.
+async fn by_person(brain: &Brain, caller: &Caller, headers: &HeaderMap) -> Result<bool, ApiError> {
+  match caller {
+    Caller::Console => Ok(true),
+    Caller::Service => Ok(false),
+    Caller::Key(_) => {
+      let key = bearer(headers).unwrap_or_default();
+      match keyed(brain, key, callers::console_alone()).await {
+        Ok(_) => Ok(true),
+        Err(refusal) if refusal.code == ErrorCode::Forbidden => Ok(false),
+        Err(failure) => Err(failure),
+      }
+    }
   }
 }
 

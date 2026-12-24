@@ -415,7 +415,7 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_contradicting_order_is_shown_as_it_is_learned_held_back_at_a_sleep_and_left_alone_once_approved()
+async fn a_contradicting_order_is_shown_as_it_is_learned_and_held_back_at_a_sleep_for_a_person_to_approve()
 {
   let served = Served::new().await;
   let brain = served
@@ -466,8 +466,13 @@ async fn a_contradicting_order_is_shown_as_it_is_learned_held_back_at_a_sleep_an
   let kept = served.client.memory(brain.id, older.as_i64().unwrap()).await.unwrap();
   assert_eq!(kept.reason, Some(why));
 
-  call("brain_apart", json!({ "pairs": [[older, newer]] }));
-  call("brain_move", json!({ "memory_id": older, "status": "active" }));
+  let approval = json!({ "memory_id": older, "status": "active" });
+  let refused = called_under(&served, "brain_move", approval, session.clone());
+  assert_eq!(refused["isError"], json!(true), "{refused}");
+  assert!(
+    refused["content"][0]["text"].as_str().unwrap().contains("person at the console"),
+    "{refused}"
+  );
   assert_eq!(call("brain_conflicts", json!({}))["pairs"], json!([]));
 }
 

@@ -16,16 +16,21 @@ fn relation(method: &Method) -> &'static str {
   if method == Method::GET || method == Method::HEAD { "viewer" } else { "editor" }
 }
 
+/// What the console alone holds, so a key holding it is a person's at the console and never a tool's.
+pub fn console_alone() -> Asked {
+  Asked {
+    relation: "viewer",
+    object: "brain/console:bundle".to_owned(),
+  }
+}
+
 /// What the call at this method and path asks of the account service. A brain's own routes name it, the other kinds
 /// of route stand for their whole kind.
 pub fn asked(method: &Method, path: &str) -> Asked {
   // A person at the console lifts a memory's fix, so a key is asked for what the console's own alone holds.
   let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
   if method == Method::DELETE && matches!(segments[..], ["brains", _, "memories", _, "fixed"]) {
-    return Asked {
-      relation: "viewer",
-      object: "brain/console:bundle".to_owned(),
-    };
+    return console_alone();
   }
   let mut parts = segments.into_iter();
   let object = match (parts.next(), parts.next()) {

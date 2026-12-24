@@ -5,25 +5,25 @@ use axum::Extension;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{delete, get, post, put};
 use bmo_brain_client::{
   Brain as BrainMember, BrainsQuery, Confirmations, ConflictsQuery, Consolidated, ConsolidationQuery,
   ConsolidationState, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected,
   Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge, MemoryMove,
-  MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic,
-  OrgTopicsQuery, Page, PairsApart, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded,
-  Restoration, SearchMiss, SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery,
-  TalliesQuery, Tally, Tending, TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery,
-  UnlinkQuery,
+  MemoryStatus, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
+  NodeLinking, OrgTopic, OrgTopicsQuery, Page, PairsApart, PersonaQuery, Phrasing, PhrasingQuery, Recall,
+  RecallAsk, Recorded, Restoration, SearchMiss, SheetQuery, Similar, SimilarAsk, Subject, SubjectChange,
+  SubjectsQuery, TalliesQuery, Tally, Tending, TypeCount, TypesQuery, UnconsolidatedEpisode,
+  UnconsolidatedQuery, UnlinkQuery,
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{ErrorCode, MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
 use bmo_brain_client::{SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk};
 
-use super::{Answer, ApiError, Body, Brain, Caller, Key, Query};
+use super::{Answer, ApiError, Body, Brain, Caller, Key, Query, by_person};
 
 type Created<T> = (StatusCode, Json<T>);
 
@@ -308,10 +308,14 @@ async fn memory_merge(
 
 async fn memory_move(
   State(brain): State<Brain>,
+  Extension(caller): Extension<Caller>,
+  headers: HeaderMap,
   Key((id, memory)): Key<(i64, i64)>,
   Body(body): Body<MemoryMove>,
 ) -> Answer<Json<Memory>> {
-  Ok(Json(brain.store.memory_move(id, memory, &body).await?))
+  // An approval alone turns on who makes it, so no other move asks the account service again.
+  let by_person = body.status == MemoryStatus::Active && by_person(&brain, &caller, &headers).await?;
+  Ok(Json(brain.store.memory_move(id, memory, &body, by_person).await?))
 }
 
 async fn memory_restore(

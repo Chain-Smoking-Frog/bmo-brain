@@ -261,6 +261,14 @@ impl Bare {
   }
 }
 
+/// A client calling as the console relays an administrator's screen: the console's token and the role.
+pub fn console(served: &Served) -> BrainClient {
+  let mut headers = reqwest::header::HeaderMap::new();
+  headers.insert("Owner-Role", reqwest::header::HeaderValue::from_static("administrator"));
+  let http = reqwest::Client::builder().default_headers(headers).build().unwrap();
+  served.with_token(CONSOLE_TOKEN).with_http(http)
+}
+
 /// The failure a call came to: its status and code.
 pub fn refused<T: std::fmt::Debug>(answer: bmo_brain_client::Answer<T>) -> (u16, String) {
   match answer {
