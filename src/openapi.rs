@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 
 use bmo_brain_client::{
   Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery,
-  ExportQuery, Fold, Folded, Health, Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery, Memory,
-  MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking,
-  Occurrence, OrgTopic, OrgTopicsQuery, Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk,
-  RecallReport, RecallReportQuery, Recorded, SheetQuery, SignalTaken, Similar, Subject, SubjectChange,
-  SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
+  ExportQuery, Fold, Folded, Health, Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery,
+  Memory, MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
+  NodeLinking, Occurrence, OrgTopic, OrgTopicsQuery, Page, PersonaQuery, Phrasing, PhrasingQuery, Recall,
+  RecallAsk, RecallReport, RecallReportQuery, Recorded, SheetQuery, SignalTaken, Similar, Subject,
+  SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
 };
 use bmo_brain_client::{
   ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,

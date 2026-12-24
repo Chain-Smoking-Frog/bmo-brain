@@ -1180,6 +1180,7 @@ impl Store {
         agent_key: String::new(),
         name: String::new(),
         created_at: at,
+        listed: false,
       },
     };
     let settled = self.settled(&mut tx, &brain, &body.schedule, None, at).await?;

@@ -1128,6 +1128,7 @@ async fn a_promise_is_refused_without_a_room_and_changed_by_each_action() {
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();

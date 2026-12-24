@@ -378,6 +378,7 @@ async fn an_organisations_memory_makes_no_promise() {
     agent_key: "unit-a".to_owned(),
     name: None,
     kind: Some(BrainKind::Org),
+    listed: None,
   };
   let org = served.client.brain_add(&org).await.unwrap().id;
   let answer = served.client.memory_add(org, &promise("Water the plants", daily())).await;
