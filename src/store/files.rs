@@ -507,8 +507,8 @@ async fn inject_nodes(
 /// The row of the brain that stands for a memory of the file.
 struct StandsFor {
   row: Option<i64>,
-  /// Whether the memory was passed over while the live row of its key says something else, so a promise that
-  /// follows that row here would be moved to another.
+  /// Whether a live promise near the memory may follow another row here: the memory was passed over and no live
+  /// row of its key says the same, or it is a promise added near such a one.
   elsewhere: bool,
 }
 
@@ -595,12 +595,14 @@ async fn inject_memory(
   let holds_no_order = hold.is_some() && !ORDER_TYPES.contains(&memory.kind.as_str());
   if (over_live && status == MemoryStatus::Pending) || holds_no_order || revives {
     injected.memories_passed_over += 1;
-    let elsewhere = holder.is_some() && !says_same;
     let row = match holder.filter(|_| says_same) {
       Some(old) => Some(old.id),
       None => held_saying(conn, brain.id, &words, &maps.orders).await?,
     };
-    return Ok(StandsFor { row, elsewhere });
+    return Ok(StandsFor {
+      row,
+      elsewhere: !says_same,
+    });
   }
   let fixed = memory.fixed && hold.is_none();
   let row = match &holder {
@@ -733,9 +735,10 @@ async fn inject_memory(
       id
     }
   };
+  // A promise added follows what the file's rules came to stand near, one written over what it followed before.
   Ok(StandsFor {
     row: Some(row),
-    elsewhere: false,
+    elsewhere: unfollowed && holder.is_none(),
   })
 }
 

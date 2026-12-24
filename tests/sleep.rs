@@ -1831,6 +1831,83 @@ async fn a_brain_file_moves_no_promise_from_the_live_order_it_follows_to_one_hel
 }
 
 #[tokio::test]
+async fn a_brain_file_moves_no_promise_from_an_order_without_a_key_to_one_held_back() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let order = NewMemory {
+    schedule: Some(schedule(serde_json::json!([{ "every": { "unit": "day" } }]))),
+    ..owners(VERSE, 1_000)
+  };
+  for (agent, reworded) in [("agent-b", false), ("agent-c", true)] {
+    let brain = brain_for(client, agent).await;
+    let followed = client.memory_add(brain, &order).await.unwrap();
+    let promise = lute(serde_json::json!([hour_before(followed.id)]));
+    let promise = client.memory_add(brain, &promise).await.unwrap();
+    held_order(client, brain, order.clone()).await;
+    let live = "DELETE FROM memories WHERE status = 'pending'";
+    let file = edited(&client.export(brain, &ExportQuery::default()).await.unwrap(), live);
+    if reworded {
+      client.memory_version(brain, followed.id, &worded(NEVER, 2_000)).await.unwrap();
+    }
+    let turn = client.schedule_status(brain, promise.id).await.unwrap().next_at;
+    assert!(turn.is_some());
+
+    assert_eq!(injected(client, brain, file).await, (0, 0, 1), "{agent}");
+    assert_eq!(lute_of(client, brain).await.id, promise.id, "{agent}");
+    assert_eq!(client.schedule_status(brain, promise.id).await.unwrap().next_at, turn, "{agent}");
+  }
+}
+
+#[tokio::test]
+async fn a_brain_file_leaves_a_promise_its_schedule_over_any_number_of_promises_to_the_order() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let daily = serde_json::json!([{ "every": { "unit": "day" } }]);
+  let order = |key: Option<&str>| NewMemory {
+    key: key.map(str::to_owned),
+    schedule: Some(schedule(daily.clone())),
+    ..owners(VERSE, 1_000)
+  };
+  // The promises between, and whether the file holds the order back, which here is approved and worded anew, or an
+  // order held back here says the words it had.
+  for (agent, between, held) in [("agent-b", 1, false), ("agent-c", 1, true), ("agent-d", 2, false)] {
+    let brain = brain_for(client, agent).await;
+    let key = Some("rules:verse");
+    let followed = if held {
+      held_order(client, brain, order(key)).await
+    } else {
+      client.memory_add(brain, &order(key)).await.unwrap()
+    };
+    let mut near = followed.id;
+    for n in 0..between {
+      let promise = NewMemory {
+        key: None,
+        text: format!("Light lantern {n}."),
+        ..lute(serde_json::json!([hour_before(near)]))
+      };
+      near = client.memory_add(brain, &promise).await.unwrap().id;
+    }
+    let promise = client.memory_add(brain, &lute(serde_json::json!([hour_before(near)]))).await.unwrap();
+    let file = client.export(brain, &ExportQuery::default()).await.unwrap();
+    if held {
+      let approval = moved_to(MemoryStatus::Active, None);
+      console(&served).memory_move(brain, followed.id, &approval).await.unwrap();
+    }
+    client.memory_version(brain, followed.id, &worded(NEVER, 2_000)).await.unwrap();
+    if !held {
+      held_order(client, brain, order(None)).await;
+    }
+    let turn = client.schedule_status(brain, promise.id).await.unwrap().next_at;
+    assert!(turn.is_some());
+
+    assert_eq!(injected(client, brain, file).await, (between, 0, 1), "{agent}");
+    let row = lute_of(client, brain).await;
+    assert_eq!((row.id, &row.schedule), (promise.id, &promise.schedule), "{agent}");
+    assert_eq!(client.schedule_status(brain, row.id).await.unwrap().next_at, turn, "{agent}");
+  }
+}
+
+#[tokio::test]
 async fn a_brain_file_whose_promise_would_lean_on_itself_here_is_read_in_and_the_promise_left_its_schedule()
 {
   let served = Served::new().await;
