@@ -510,3 +510,23 @@ async fn an_order_held_back_owes_no_telling_then_nor_once_approved() {
   assert!(owed.is_empty(), "{owed:?}");
   assert_eq!(world.status(order).await.standing, RunStanding::Due);
 }
+
+#[tokio::test]
+async fn a_promise_near_an_order_held_back_waits_for_its_approval_and_is_not_closed() {
+  let world = World::new().await;
+  let order = world.written("rule", "Open the shop", daily()).await;
+  let before = json!({ "rules": [{ "near": { "of": { "memory": order }, "offset": { "hours": -1 } } }] });
+  let promise = world.promise("Take the keys", before).await;
+  let eight = moment(1, "08:00");
+  world.pass(eight).await;
+  assert_eq!(world.said().len(), 1);
+
+  world.moved(order, MemoryStatus::Pending).await;
+  world.pass(eight).await;
+  assert_eq!(world.stands(promise).await.0, MemoryStatus::Active);
+  assert_eq!(world.status(promise).await.standing, RunStanding::Waiting);
+
+  world.moved(order, MemoryStatus::Active).await;
+  let status = world.status(promise).await;
+  assert_eq!((status.standing, status.next_at), (RunStanding::Due, Some(moment(2, "08:00"))));
+}

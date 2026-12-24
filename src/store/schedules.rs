@@ -149,6 +149,8 @@ struct Source {
   done: Vec<i64>,
   /// Whether it may still give turns or be done.
   live: bool,
+  /// Whether it waits for approval, its turns unknown until then.
+  pending: bool,
   /// The last moment a turn of it stands, where it was closed as done.
   ends: Option<i64>,
 }
@@ -196,6 +198,10 @@ impl Source {
         None if self.live => SourceTurn::Waiting,
         None => SourceTurn::Ended,
       };
+    }
+
+    if self.pending {
+      return SourceTurn::Waiting;
     }
 
     let Some(read) = &self.schedule else { return SourceTurn::Ended };
@@ -535,6 +541,7 @@ async fn source(
 
       let found = Source {
         live: row.live(),
+        pending: row.status == MemoryStatus::Pending.name(),
         schedule: row
           .schedule
           .filter(|_| row.status == MemoryStatus::Active.name() || ends.is_some())
