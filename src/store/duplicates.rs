@@ -19,8 +19,11 @@ const CANDIDATES_MOST: i64 = 500;
 /// A judged pair: its two ids, the verdict, and each row's stems.
 type Verdict = (i64, i64, String, Option<Vec<String>>, Option<Vec<String>>);
 
+/// A live row as one of its subjects lists it: the subject's id, the row's, and the row's stems.
+pub(super) type Listed = (i64, i64, Option<Vec<String>>);
+
 /// A pair found: the two rows' ids, the older first, with the closeness that made it a candidate.
-struct Found {
+pub(super) struct Found {
   /// Whether a tending left it for the agent to judge.
   open: bool,
   first: i64,
@@ -46,21 +49,26 @@ impl Store {
     let mut found = self.pairs(&mut tx, brain_id).await?;
     self.apply_verdicts(&mut tx, brain_id, &mut found).await?;
     found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    let candidates = self.candidates_of(&mut tx, found).await?;
+    self.commit(tx).await?;
+    Ok(candidates)
+  }
 
+  /// The pairs found as the candidates a reading answers, in their order.
+  pub(super) async fn candidates_of(
+    &self,
+    conn: &mut PgConnection,
+    found: Vec<Found>,
+  ) -> Held<Vec<DuplicateCandidate>> {
     let wanted: Vec<i64> = found
       .iter()
       .flat_map(|pair| [pair.first, pair.second])
       .collect::<BTreeSet<_>>()
       .into_iter()
       .collect();
-    let rows = rows_of(&mut tx, &wanted).await?;
-    let members: BTreeMap<i64, bmo_brain_client::Memory> = self
-      .members(&mut tx, rows)
-      .await?
-      .into_iter()
-      .map(|memory| (memory.id, memory))
-      .collect();
-    self.commit(tx).await?;
+    let rows = rows_of(&mut *conn, &wanted).await?;
+    let members: BTreeMap<i64, bmo_brain_client::Memory> =
+      self.members(conn, rows).await?.into_iter().map(|memory| (memory.id, memory)).collect();
     Ok(
       found
         .into_iter()
@@ -165,7 +173,7 @@ impl Store {
     index_words(&mut *conn, brain_id).await?;
 
     // Each subject's live rows, the newest first and at most the bound, with their stems.
-    let linked: Vec<(i64, i64, Option<Vec<String>>)> = sqlx::query_as(
+    let listed: Vec<Listed> = sqlx::query_as(
       "SELECT subject_id, id, words FROM ( \
          SELECT ms.subject_id, m.id, m.words, \
            ROW_NUMBER() OVER (PARTITION BY ms.subject_id ORDER BY m.id DESC) AS place \
@@ -176,11 +184,24 @@ impl Store {
     .bind(brain_id)
     .bind(UNCOMPARED.map(str::to_owned).to_vec())
     .bind(per_subject)
-    .fetch_all(&mut *conn)
+    .fetch_all(conn)
     .await?;
+    Ok(self.pairs_among(listed, |words, vector| {
+      words >= rules.duplicate_word_share
+        || vector.is_some_and(|cosine| cosine >= rules.duplicate_similarity)
+    }))
+  }
+
+  /// The pairs of the rows listed under one subject whose word overlap and cosine, none where either row has no
+  /// vector, are close, closest first.
+  pub(super) fn pairs_among(
+    &self,
+    listed: Vec<Listed>,
+    close: impl Fn(f64, Option<f64>) -> bool,
+  ) -> Vec<Found> {
     let mut by_subject: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
     let mut stems_of: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
-    for (subject, id, words) in linked {
+    for (subject, id, words) in listed {
       by_subject.entry(subject).or_default().push(id);
       stems_of.entry(id).or_insert_with(|| words.unwrap_or_default().into_iter().collect());
     }
@@ -205,9 +226,7 @@ impl Store {
             (Some(a), Some(b)) => Some(f64::from(dot(a, b))),
             _ => None,
           };
-          let close = words >= rules.duplicate_word_share
-            || vector.is_some_and(|cosine| cosine >= rules.duplicate_similarity);
-          if close {
+          if close(words, vector) {
             pairs.insert(
               key,
               Found {
@@ -231,6 +250,6 @@ impl Store {
         .then(a.first.cmp(&b.first))
         .then(a.second.cmp(&b.second))
     });
-    Ok(found)
+    found
   }
 }
