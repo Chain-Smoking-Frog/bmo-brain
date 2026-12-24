@@ -101,6 +101,17 @@ impl Config {
       return Err(format!("{}: rules.read_batch is at least 1.", path.display()));
     }
 
+    if !(rules.answer_reserve_ms >= 0
+      && rules.answer_before_ms >= 0
+      && rules.short_before_ms >= rules.answer_before_ms)
+    {
+      return Err(format!(
+        "{}: rules.answer_reserve_ms and rules.answer_before_ms are at least 0, and rules.short_before_ms at \
+         least rules.answer_before_ms.",
+        path.display()
+      ));
+    }
+
     if !(0.0..=1.0).contains(&rules.searched_share) {
       return Err(format!("{}: rules.searched_share is from 0 to 1.", path.display()));
     }

@@ -318,7 +318,8 @@ async fn a_long_failure_is_probed_at_the_same_pace_and_the_first_answer_ranks_ag
 async fn a_recall_with_too_little_of_its_time_left_does_not_ask_the_reranker() {
   let gateway = Reranking::new().await;
   let rules = Rules {
-    recall_ms: 150,
+    recall_ms: 60_000,
+    answer_reserve_ms: 60_000,
     ..Rules::default()
   };
   let served = Served::reranking(gateway.config(), rules).await;

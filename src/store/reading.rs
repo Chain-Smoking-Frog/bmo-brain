@@ -2,7 +2,7 @@
 //! 「Recall」): read whole once, then only the rows the store noted as changed since the last recall looked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use regex::Regex;
 use sqlx::PgConnection;
@@ -14,11 +14,25 @@ use super::{Held, Store};
 /// The brains held so far.
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
-  brains: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Option<Brain>>>>>,
+  brains: Mutex<HashMap<i64, Arc<Entry>>>,
+}
+
+#[derive(Debug, Default)]
+struct Entry {
+  /// Held while the brain is brought up to the store, one at a time.
+  turn: tokio::sync::Mutex<()>,
+  /// The brain as the last of those left it, read without waiting for the next.
+  last: Mutex<Option<Brain>>,
+}
+
+impl Entry {
+  fn last(&self) -> MutexGuard<'_, Option<Brain>> {
+    self.last.lock().unwrap_or_else(PoisonError::into_inner)
+  }
 }
 
 /// One brain as the last recall of it left it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Brain {
   /// The oldest transaction still running when the changes were last looked for: every change not seen then is
   /// noted under this one or a later one.
@@ -73,6 +87,15 @@ pub(crate) struct Reading {
 }
 
 impl Store {
+  /// A brain's live memories and nodes as last read, waiting for nothing; empty ones where it was never read.
+  pub(super) fn last_held(&self, brain_id: i64) -> (Arc<Reading>, Arc<Nodes>) {
+    let brains = self.reading.brains.lock().unwrap_or_else(PoisonError::into_inner);
+    let held = brains
+      .get(&brain_id)
+      .and_then(|entry| entry.last().as_ref().map(|brain| (brain.reading.clone(), brain.nodes.clone())));
+    held.unwrap_or_default()
+  }
+
   /// Every brain of the store held as it stands now, one after another, and the ones deleted let go.
   pub async fn hold_brains(&self) -> Held<usize> {
     let mut conn = self.connection().await?;
@@ -126,7 +149,8 @@ impl Store {
       let mut brains = self.reading.brains.lock().unwrap_or_else(PoisonError::into_inner);
       brains.entry(brain_id).or_default().clone()
     };
-    let mut held = entry.lock().await;
+    let _turn = entry.turn.lock().await;
+    let held = entry.last().clone();
     // Asked before any row is read, so a change committed in between is looked at again and never missed.
     let (since, transactions, rows): (String, Vec<String>, Vec<i64>) = sqlx::query_as(
       "SELECT pg_snapshot_xmin(pg_current_snapshot())::text, COALESCE(array_agg(xid::text), '{}'), \
@@ -154,7 +178,7 @@ impl Store {
         (Arc::new(reading), Arc::<Nodes>::default().after(conn, brain_id, model, None).await?)
       }
     };
-    *held = Some(Brain {
+    *entry.last() = Some(Brain {
       since,
       applied,
       reading: reading.clone(),

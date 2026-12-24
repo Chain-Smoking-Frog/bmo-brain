@@ -148,7 +148,7 @@ pub struct Health {
 #[serde(rename_all = "kebab-case")]
 pub enum RecallState {
   Well,
-  /// More than a fifth ran past `recall_ms`, a cut one's time being that up to the cut.
+  /// More than a fifth ran past `recall_ms` or were answered short, a cut one's time being that up to the cut.
   Late,
   /// More than half of those with rows to rerank were not reranked.
   Unranked,
@@ -162,7 +162,7 @@ pub enum RecallState {
 pub struct RecallHealth {
   pub state: RecallState,
   pub recalls: i64,
-  /// Those past `recall_ms`.
+  /// Those past `recall_ms` or answered short.
   pub late: i64,
   /// Those with rows a named reranker did not rank.
   pub unranked: i64,

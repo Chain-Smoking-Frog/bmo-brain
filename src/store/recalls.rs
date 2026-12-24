@@ -2,7 +2,7 @@
 //! as it ends, a cut one among them, with the time each of its stages took, and the state the health answer says.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bmo_brain_client::{RecallHealth, RecallState, RecallTimes};
@@ -15,7 +15,7 @@ const WINDOW: Duration = Duration::from_secs(15 * 60);
 const JUDGED_LEAST: usize = 5;
 
 /// What a recall spends its time on.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum Stage {
   Reading,
   /// The wait for the words' vector left once the brain is read.
@@ -30,6 +30,8 @@ struct Ended {
   took: Duration,
   stages: [Duration; 4],
   cut: bool,
+  /// Whether it was handed a short answer, its own not ready in time.
+  short: bool,
   /// Whether the reranker ranked its rows; none where there was nothing for one to rank.
   ranked: Option<bool>,
   /// Whether it searched by meaning; none where it was not to.
@@ -44,35 +46,79 @@ pub(crate) struct Recalls {
   readings: Mutex<VecDeque<(Instant, bool)>>,
 }
 
-/// One recall under way. It is counted as it goes: finished, failed, or cut where its future is dropped first.
-pub(crate) struct Watch<'a> {
-  recalls: &'a Recalls,
-  started: Instant,
+/// Where a recall under way stands.
+#[derive(Debug)]
+struct Marks {
   entered: Instant,
   stage: Stage,
   stages: [Duration; 4],
-  counted: bool,
-  cut: bool,
-  pub(crate) ranked: Option<bool>,
-  pub(crate) meant: Option<bool>,
+  ranked: Option<bool>,
+  meant: Option<bool>,
 }
 
-impl Watch<'_> {
+/// What a recall's own task says of it as it goes, read by its caller, which may answer before the task ends.
+#[derive(Debug, Clone)]
+pub(crate) struct Progress {
+  started: Instant,
+  marks: Arc<Mutex<Marks>>,
+}
+
+impl Progress {
+  /// When the recall started.
+  pub(crate) fn started(&self) -> Instant {
+    self.started
+  }
+
   /// The time since the recall started.
   pub(crate) fn elapsed(&self) -> Duration {
     self.started.elapsed()
   }
 
+  fn marks(&self) -> MutexGuard<'_, Marks> {
+    self.marks.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
   /// The stage under way closed and this one begun; a stage entered again adds to its time.
-  pub(crate) fn enter(&mut self, stage: Stage) {
+  pub(crate) fn enter(&self, stage: Stage) {
     let now = Instant::now();
-    self.stages[self.stage as usize] += now - self.entered;
-    (self.entered, self.stage) = (now, stage);
+    let mut marks = self.marks();
+    let (under, since) = (marks.stage as usize, marks.entered);
+    marks.stages[under] += now - since;
+    (marks.entered, marks.stage) = (now, stage);
+  }
+
+  pub(crate) fn ranked(&self, ranked: bool) {
+    self.marks().ranked = Some(ranked);
+  }
+
+  pub(crate) fn meant(&self, meant: bool) {
+    self.marks().meant = Some(meant);
+  }
+}
+
+/// One recall under way, held by its caller. It is counted as it goes: finished, failed, or cut where it is
+/// dropped first.
+pub(crate) struct Watch<'a> {
+  recalls: &'a Recalls,
+  progress: Progress,
+  counted: bool,
+  cut: bool,
+  short: bool,
+}
+
+impl Watch<'_> {
+  pub(crate) fn progress(&self) -> &Progress {
+    &self.progress
   }
 
   /// The recall came to an answer or a failure of its own.
   pub(crate) fn ended(&mut self) {
     self.cut = false;
+  }
+
+  /// The recall is handed a short answer.
+  pub(crate) fn short(&mut self) {
+    self.short = true;
   }
 
   /// The recall is not one to count: what it was asked was refused.
@@ -86,16 +132,20 @@ impl Drop for Watch<'_> {
     if !self.counted {
       return;
     }
-    self.enter(self.stage);
+    let now = Instant::now();
+    let marks = self.progress.marks();
+    let mut stages = marks.stages;
+    stages[marks.stage as usize] += now - marks.entered;
     let mut ended = self.recalls.ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     prune(&mut ended);
     ended.push_back(Ended {
-      at: self.entered,
-      took: self.entered - self.started,
-      stages: self.stages,
+      at: now,
+      took: now - self.progress.started,
+      stages,
       cut: self.cut,
-      ranked: self.ranked,
-      meant: self.meant,
+      short: self.short,
+      ranked: marks.ranked,
+      meant: marks.meant,
     });
   }
 }
@@ -116,16 +166,22 @@ impl Recalls {
   /// A recall starting now, counted where `counted` says so.
   pub(crate) fn watch(&self, counted: bool) -> Watch<'_> {
     let now = Instant::now();
-    Watch {
-      recalls: self,
-      started: now,
+    let marks = Marks {
       entered: now,
       stage: Stage::Reading,
       stages: [Duration::ZERO; 4],
-      counted,
-      cut: true,
       ranked: None,
       meant: None,
+    };
+    Watch {
+      recalls: self,
+      progress: Progress {
+        started: now,
+        marks: Arc::new(Mutex::new(marks)),
+      },
+      counted,
+      cut: true,
+      short: false,
     }
   }
 
@@ -136,12 +192,12 @@ impl Recalls {
     readings.push_back((Instant::now(), read));
   }
 
-  /// What the window's recalls came to, a recall being late where it ran past `kept_to`.
+  /// What the window's recalls came to, a recall being late where it ran past `kept_to` or was handed a short answer.
   pub(crate) fn health(&self, kept_to: Duration) -> RecallHealth {
     let mut ended = self.ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     prune(&mut ended);
     let count = |holds: &dyn Fn(&Ended) -> bool| ended.iter().filter(|recall| holds(recall)).count();
-    let late = count(&|recall| recall.took > kept_to);
+    let late = count(&|recall| recall.short || recall.took > kept_to);
     let to_rank = count(&|recall| recall.ranked.is_some());
     let unranked = count(&|recall| recall.ranked == Some(false));
     let to_mean = count(&|recall| recall.meant.is_some());

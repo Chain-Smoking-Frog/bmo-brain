@@ -2827,7 +2827,7 @@
         "description": "The turns' and steps' recalls that ended in the last quarter hour.",
         "properties": {
           "late": {
-            "description": "Those past `recall_ms`.",
+            "description": "Those past `recall_ms` or answered short.",
             "format": "int64",
             "type": "integer"
           },
@@ -2910,7 +2910,7 @@
           },
           {
             "const": "late",
-            "description": "More than a fifth ran past `recall_ms`, a cut one's time being that up to the cut.",
+            "description": "More than a fifth ran past `recall_ms` or were answered short, a cut one's time being that up to the cut.",
             "type": "string"
           },
           {
@@ -3429,12 +3429,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "recall_times_days": {
-            "default": 30,
-            "description": "How many days the times of a recall are kept.",
-            "format": "int64",
-            "type": "integer"
-          },
           "rerank_candidates": {
             "default": 40,
             "description": "The most rows past the threshold, the first of their order, the reranker is given.",
@@ -3575,7 +3569,6 @@
           "hit_times_kept",
           "same_session_ms",
           "misses_kept",
-          "recall_times_days",
           "previous_value_days",
           "condition_share",
           "node_similarity",

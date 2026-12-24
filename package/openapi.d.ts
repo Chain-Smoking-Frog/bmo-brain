@@ -2078,7 +2078,7 @@ export interface components {
         RecallHealth: {
             /**
              * Format: int64
-             * @description Those past `recall_ms`.
+             * @description Those past `recall_ms` or answered short.
              */
             late: number;
             /** @description The one that took the longest; null where none ended. */
@@ -2462,12 +2462,6 @@ export interface components {
              * @default 10
              */
             recall_rows: number;
-            /**
-             * Format: int64
-             * @description How many days the times of a recall are kept.
-             * @default 30
-             */
-            recall_times_days: number;
             /**
              * Format: int64
              * @description The most rows past the threshold, the first of their order, the reranker is given.

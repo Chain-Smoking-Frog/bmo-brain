@@ -556,6 +556,8 @@ impl Store {
     most: i64,
     gathering: bool,
   ) -> Result<(Vec<i64>, BTreeSet<i64>), String> {
+    // A check reads all a recall would reach, however long that takes.
+    rules.recall_ms = 60_000;
     rules.recall_floor = f64::MIN;
     rules.recall_rows = most;
     let mut store = self.clone();

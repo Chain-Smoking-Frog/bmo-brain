@@ -23,9 +23,6 @@ const PAUSE: Duration = Duration::from_secs(2);
 /// The words and the one document a probe asks with.
 const PROBE: &str = "ping";
 
-/// What a recall keeps of its time for what follows the reranker's answer.
-const KEPT_AFTER: Duration = Duration::from_millis(100);
-
 /// The least of a recall's time the reranker is asked in.
 const WAIT_LEAST: Duration = Duration::from_millis(100);
 
@@ -138,7 +135,6 @@ impl Reranker {
   /// are no words, too little time is left, or a pause stands.
   pub(crate) fn admit(&self, words: &str, left: Duration) -> Option<Turn> {
     let config = self.config.as_ref()?;
-    let left = left.saturating_sub(KEPT_AFTER);
     if words.trim().is_empty() || left < WAIT_LEAST || self.standing().paused {
       return None;
     }

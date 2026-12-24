@@ -308,8 +308,19 @@ pub struct Rules {
   pub same_session_ms: i64,
   /// The most misses of its searches by words a brain keeps, the newest.
   pub misses_kept: i64,
-  /// How many days the times of a recall are kept.
+  /// How many days the times of a recall are kept. This and the other numbers `/health` leaves out: a client of
+  /// an earlier release refuses a key it does not know.
+  #[serde(skip_serializing)]
   pub recall_times_days: i64,
+  /// How long before `recall_ms` the waits for the words' vector and the reranker end, in milliseconds.
+  #[serde(skip_serializing)]
+  pub answer_reserve_ms: i64,
+  /// How long before `recall_ms` a recall with no answer yet begins a short one, in milliseconds.
+  #[serde(skip_serializing)]
+  pub short_before_ms: i64,
+  /// How long before `recall_ms` what a recall has is sent, in milliseconds.
+  #[serde(skip_serializing)]
+  pub answer_before_ms: i64,
   /// For how long after a version was superseded a reading says what the previous value was.
   pub previous_value_days: i64,
   /// The share of a condition's words the turn must hold for the condition to match it.
@@ -407,6 +418,9 @@ impl Default for Rules {
       same_session_ms: 60 * 60 * 1_000,
       misses_kept: 5_000,
       recall_times_days: 30,
+      answer_reserve_ms: 300,
+      short_before_ms: 150,
+      answer_before_ms: 50,
       previous_value_days: 30,
       condition_share: 0.5,
       node_similarity: 0.8,

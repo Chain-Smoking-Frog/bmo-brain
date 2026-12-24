@@ -2,11 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use bmo_brain_client::{Explained, Fold, Memory, Moment, Only, Probed, Recall, RecallAsk, RecallHealth};
 use sqlx::{PgConnection, Postgres, Transaction};
-use tokio::task::JoinSet;
+use tokio::task::{JoinError, JoinSet};
+use tokio::time::{Instant, timeout_at};
 
 use super::block::{Block, compose};
 use super::brains::{brain_of, given};
@@ -17,7 +19,7 @@ use super::misses::Asked;
 use super::ranking::{DAY_MS, Weighed, active_before};
 use super::reading::{Offering, Reading};
 use super::readings::{Candidate, Likeness, Question, Waiting};
-use super::recalls::{Stage, Watch};
+use super::recalls::{Progress, Stage, Watch};
 use super::rules::Rules;
 use super::score::{Signals, score};
 use super::shared;
@@ -51,6 +53,92 @@ async fn held_rows(conn: &mut PgConnection, brain_id: i64) -> Held<Vec<MemoryRow
     .fetch_all(&mut *conn)
     .await?,
   )
+}
+
+/// The one place a recall's answer leaves by.
+#[derive(Default)]
+enum Slot {
+  #[default]
+  Open,
+  /// The recall's own answer, ready to leave while its record is written.
+  Answered(Box<Recall>),
+  /// The caller has taken what it sends.
+  Closed,
+}
+
+#[derive(Clone, Default)]
+struct Place(Arc<Mutex<Slot>>);
+
+impl Place {
+  fn slot(&self) -> std::sync::MutexGuard<'_, Slot> {
+    self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+  }
+
+  fn open(&self) -> bool {
+    matches!(*self.slot(), Slot::Open)
+  }
+
+  /// The recall's own answer put in place; false where another left already.
+  fn offer(&self, answer: &Recall) -> bool {
+    let mut slot = self.slot();
+    if matches!(*slot, Slot::Closed) {
+      return false;
+    }
+    *slot = Slot::Answered(Box::new(answer.clone()));
+    true
+  }
+
+  /// The place closed, with the recall's own answer where it was there.
+  fn close(&self) -> Option<Recall> {
+    match std::mem::replace(&mut *self.slot(), Slot::Closed) {
+      Slot::Answered(answer) => Some(*answer),
+      _ => None,
+    }
+  }
+}
+
+fn joined<T>(done: Option<Result<Held<T>, JoinError>>) -> Held<T> {
+  match done {
+    Some(Ok(answer)) => answer,
+    Some(Err(why)) => Err(Fault::Failed(why.to_string())),
+    None => Err(Fault::Failed("a recall's task is gone".to_owned())),
+  }
+}
+
+/// A task's answer, waited for until `by` where that is given; past it the task runs on by itself.
+async fn within<T: 'static>(by: Option<Instant>, set: &mut JoinSet<T>) -> Option<Result<T, JoinError>> {
+  let Some(by) = by else {
+    return set.join_next().await;
+  };
+  timeout_at(by, set.join_next()).await.unwrap_or_else(|_| {
+    set.detach_all();
+    None
+  })
+}
+
+/// An answer holding nothing.
+fn nothing(budget: i64) -> Recall {
+  Recall {
+    block: String::new(),
+    chosen: Vec::new(),
+    token_count: 0,
+    budget_tokens: budget,
+    unconsolidated_importance: 0,
+    consolidation_due: false,
+    ending: Vec::new(),
+    explain: None,
+  }
+}
+
+/// The rows a session was handed already, in these versions.
+async fn handed_to(conn: &mut PgConnection, brain_id: i64, session: &str) -> Held<BTreeSet<i64>> {
+  let ids: Vec<i64> =
+    sqlx::query_scalar("SELECT memory_id FROM handouts WHERE brain_id = $1 AND session_key = $2")
+      .bind(brain_id)
+      .bind(session)
+      .fetch_all(conn)
+      .await?;
+  Ok(ids.into_iter().collect())
 }
 
 /// What the stages of one recall read of its turn.
@@ -333,26 +421,14 @@ impl Store {
     Duration::from_millis(u64::try_from(self.rules.recall_ms).unwrap_or(0))
   }
 
-  /// A turn's and a step's recall are counted for the health answer, a probe handing no one anything.
-  async fn recall_for(&self, brain_id: i64, ask: &RecallAsk, purpose: Purpose) -> Held<Recall> {
-    let mut watch = self.recalls.watch(purpose != Purpose::Probe && ask.explain != Some(true));
-    let answer = self.recalled(&mut watch, brain_id, ask, purpose).await;
-    match &answer {
-      Err(Fault::BadRequest(_) | Fault::NotFound(_)) => watch.refused(),
-      _ => watch.ended(),
-    }
-    answer
+  /// How long before `recall_ms` a moment of a recall comes.
+  fn before_end(&self, ms: i64) -> Duration {
+    self.recall_time().saturating_sub(Duration::from_millis(u64::try_from(ms).unwrap_or(0)))
   }
 
-  /// A recall's stages in one transaction, committed early where the gateway is waited for: the core's rows, the
-  /// search, the choice and the record.
-  async fn recalled(
-    &self,
-    watch: &mut Watch<'_>,
-    brain_id: i64,
-    ask: &RecallAsk,
-    purpose: Purpose,
-  ) -> Held<Recall> {
+  /// A turn's and a step's recall are counted for the health answer, a probe handing no one anything, and are
+  /// answered within `recall_ms`; a probe and an explained ask are waited for as long as they take.
+  async fn recall_for(&self, brain_id: i64, ask: &RecallAsk, purpose: Purpose) -> Held<Recall> {
     if let Some(session) = &ask.session_key {
       given("sessionKey", session)?;
     }
@@ -367,6 +443,191 @@ impl Store {
     if explain && ask.record != Some(false) {
       return Err(Fault::BadRequest("explain is asked with record false.".to_owned()));
     }
+    let timed = purpose != Purpose::Probe && !explain;
+    let mut watch = self.recalls.watch(timed);
+    let answer = if timed {
+      self.raced(&mut watch, brain_id, ask, purpose, budget).await
+    } else {
+      self.recalled(watch.progress(), None, brain_id, ask, purpose, budget).await
+    };
+    match &answer {
+      Err(Fault::BadRequest(_) | Fault::NotFound(_)) => watch.refused(),
+      _ => watch.ended(),
+    }
+    answer
+  }
+
+  /// The recall on a task of its own, which ends with a caller that leaves, and what is sent where it has no
+  /// answer in time: its own answer where that is ready, else the short one, else nothing. An answer sent before
+  /// its task ended leaves the task to run on, to record it or, another having left, to roll back.
+  async fn raced(
+    &self,
+    watch: &mut Watch<'_>,
+    brain_id: i64,
+    ask: &RecallAsk,
+    purpose: Purpose,
+    budget: i64,
+  ) -> Held<Recall> {
+    let started = watch.progress().started();
+    let short_at = started + self.before_end(self.rules.short_before_ms);
+    let answer_at = started + self.before_end(self.rules.answer_before_ms);
+    let place = Place::default();
+    let mut whole = JoinSet::new();
+    {
+      let (store, progress, place, ask) =
+        (self.clone(), watch.progress().clone(), place.clone(), ask.clone());
+      whole.spawn(async move {
+        let answer = store.recalled(&progress, Some(&place), brain_id, &ask, purpose, budget).await;
+        // A failure past the answer's leaving has no caller to hear it.
+        if let Err(why) = &answer
+          && !place.open()
+        {
+          eprintln!("bmo-brain: a recall answered already failed: {why}");
+        }
+        answer
+      });
+    }
+    if let Ok(done) = timeout_at(short_at, whole.join_next()).await {
+      return joined(done);
+    }
+    let mut short = JoinSet::new();
+    if place.open() {
+      let (store, ask) = (self.clone(), ask.clone());
+      short.spawn(async move { store.short_recall(brain_id, &ask, purpose, budget).await });
+    }
+    let mut shortened = None;
+    let end = tokio::time::sleep_until(answer_at);
+    tokio::pin!(end);
+    loop {
+      tokio::select! {
+        done = whole.join_next() => return joined(done),
+        Some(done) = short.join_next() => shortened = Some(done),
+        () = &mut end => break,
+      }
+    }
+    let own = place.close();
+    whole.detach_all();
+    if let Some(answer) = own {
+      return Ok(answer);
+    }
+    let answer = match shortened.or_else(|| short.try_join_next()) {
+      Some(done) => joined(Some(done)),
+      None => Ok(nothing(budget)),
+    };
+    if answer.is_ok() {
+      watch.short();
+    }
+    answer
+  }
+
+  /// What a recall with no answer of its own in time is handed: of a turn the rows that stand before every turn,
+  /// the speakers' sheet heads and what is owed, of a step what is owed and not handed yet, of a shared reading
+  /// nothing. It reads what that takes, waits for no held brain and records nothing.
+  async fn short_recall(
+    &self,
+    brain_id: i64,
+    ask: &RecallAsk,
+    purpose: Purpose,
+    budget: i64,
+  ) -> Held<Recall> {
+    let mut conn = self.connection().await?;
+    brain_of(&mut conn, brain_id).await?;
+    if purpose.reader().is_some() {
+      return Ok(nothing(budget));
+    }
+    let situation = Situation::read(&mut conn, brain_id, ask).await?;
+    let (reading, nodes) = self.last_held(brain_id);
+    let turned = Turned {
+      stems: &situation.stems,
+      concepts: &ask.concepts,
+      people: situation.people.clone(),
+      others: situation.others.clone(),
+      declared: reading.declared(),
+      muted: reading.muted(),
+    };
+    let matched = self.matched(nodes, turned, &[]);
+    let turn = TurnRead {
+      brain_id,
+      ask,
+      purpose,
+      at: now(),
+      reading: &reading,
+      situation: &situation,
+      offering: Offering {
+        unsearched: &UNSEARCHED,
+        opened_at: ask.session_opened_at,
+        allowed: None,
+      },
+    };
+    let owed = self.owed(&mut conn, brain_id, turn.offering.opened_at, &situation.named).await?;
+    let mut core = self.instructions(&mut conn, &turn, &matched).await?;
+    core.retain(|memory| matched.standing(memory));
+    core.retain(|memory| memory.held_by.is_some() || !owed.iter().any(|owed| owed.id == memory.id));
+    let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
+    if purpose == Purpose::Step {
+      let rows = self.standing_rows(&mut conn, brain_id, situation.room).await?;
+      core_ids.extend(rows.into_iter().map(|row| row.id));
+    }
+    if ask.only != Some(Only::Instructions) {
+      let mut heads = self.sheet_heads(&mut conn, brain_id, &situation).await?;
+      heads.retain(|memory| !core_ids.contains(&memory.id));
+      core_ids.extend(heads.iter().map(|memory| memory.id));
+      if purpose == Purpose::Turn {
+        core.append(&mut heads);
+      }
+    }
+    core.retain(|memory| turn.takes(memory));
+    let marked: BTreeSet<i64> = match &ask.session_key {
+      Some(session) => handed_to(&mut conn, brain_id, session).await?,
+      None => BTreeSet::new(),
+    };
+    let cues = Cues::over(&reading, &situation.named, &situation.stems);
+    let weighed = |memory: Memory| self.weigh(memory, &reading, &cues, &situation.asked);
+    let mut must: Vec<Weighed> = owed
+      .into_iter()
+      .filter(|memory| {
+        !core_ids.contains(&memory.id)
+          && turn.takes(memory)
+          && (!instruction(memory) || matched.attaches(memory))
+      })
+      .map(weighed)
+      .collect();
+    must.sort_by(active_before);
+    if purpose == Purpose::Step {
+      core.retain(|memory| !marked.contains(&memory.id));
+      must.retain(|weighed| !marked.contains(&weighed.memory.id));
+    }
+    let core: Vec<Weighed> = core.into_iter().map(weighed).collect();
+    let block = compose(
+      &self.rules,
+      budget,
+      [&core, &must, &[], &[]],
+      &marked,
+      &Default::default(),
+      &BTreeSet::new(),
+    );
+    Ok(Recall {
+      block: block.lines.join("\n"),
+      token_count: block.spent,
+      chosen: block.chosen,
+      ..nothing(budget)
+    })
+  }
+
+  /// A recall's stages in one transaction, committed early where the gateway is waited for: the core's rows, the
+  /// search, the choice and the record. Where it races for `place`, an answer that lost takes nothing.
+  async fn recalled(
+    &self,
+    progress: &Progress,
+    place: Option<&Place>,
+    brain_id: i64,
+    ask: &RecallAsk,
+    purpose: Purpose,
+    budget: i64,
+  ) -> Held<Recall> {
+    let explain = ask.explain == Some(true);
+    // The moment the waits for the gateway end, leaving the rest of the recall its time.
+    let waits_end = place.map(|_| progress.started() + self.before_end(self.rules.answer_reserve_ms));
     // The turn's words embedded beside the reading of the brain, on a task of their own that ends with the recall.
     let mut embedding = Embedding {
       whole: JoinSet::new(),
@@ -420,7 +681,7 @@ impl Store {
         allowed: allowed.as_ref(),
       },
     };
-    let (mut tx, mut found) = self.search(tx, watch, embedding, nodes, &turn).await?;
+    let (mut tx, mut found) = self.search(tx, progress, waits_end, embedding, nodes, &turn).await?;
 
     // The reranker is waited for with nothing of the database held: what the recall has written so far, the rows
     // it released among it, is committed first.
@@ -430,30 +691,31 @@ impl Store {
         self.shortlist(&mut found.standing);
       }
       let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
-      match self.reranker.admit(&ask.words, self.recall_time().saturating_sub(watch.elapsed())) {
+      let left = self.before_end(self.rules.answer_reserve_ms).saturating_sub(progress.elapsed());
+      match self.reranker.admit(&ask.words, left) {
         Some(admitted) => {
           self.commit_recall(tx).await?;
-          watch.enter(Stage::Ranking);
+          progress.enter(Stage::Ranking);
           if found.query.is_some() {
             self.rerank_each(admitted, &ask.words, &mut found.standing).await;
           } else {
             self.rerank(admitted, &ask.words, &mut found.standing).await;
           }
           if to_rank {
-            watch.ranked = Some(found.standing.iter().any(|weighed| weighed.rerank.is_some()));
+            progress.ranked(found.standing.iter().any(|weighed| weighed.rerank.is_some()));
           }
-          watch.enter(Stage::Choosing);
+          progress.enter(Stage::Choosing);
           tx = self.begin_recall().await?;
         }
         None => {
           self.reranker.passed();
           if to_rank {
-            watch.ranked = Some(false);
+            progress.ranked(false);
           }
         }
       }
     }
-    watch.enter(Stage::Choosing);
+    progress.enter(Stage::Choosing);
     let mut candidates = Vec::new();
     if let Some(query) = &found.query {
       candidates = self.by_score(query, &situation, &found.recollection, at, &mut found.standing);
@@ -505,6 +767,29 @@ impl Store {
       }
     });
 
+    // Whether this brain's consolidation is due is its own agent's to hear.
+    let (unconsolidated_importance, consolidation_due) = match reader {
+      Some(_) => (0, false),
+      None => {
+        let importance = self.unconsolidated_importance(&mut tx, brain_id).await?;
+        (importance, importance >= self.rules.consolidation_threshold)
+      }
+    };
+    let answer = Recall {
+      block: block.lines.join("\n"),
+      ending: block.chosen.iter().map(|c| c.memory_id).filter(|id| ending.contains(id)).collect(),
+      explain: explained,
+      chosen: block.chosen.clone(),
+      token_count: block.spent,
+      budget_tokens: budget,
+      unconsolidated_importance,
+      consolidation_due,
+    };
+    // Another answer left: the transaction is dropped, and with it the claim of what waited.
+    if place.is_some_and(|place| !place.offer(&answer)) {
+      return Ok(answer);
+    }
+
     let mut kept = None;
     if ask.record.unwrap_or(true) {
       self.record(&mut tx, &turn, &block, found.any).await?;
@@ -518,28 +803,11 @@ impl Store {
         kept = Some((id, question, likeness));
       }
     }
-    // Whether this brain's consolidation is due is its own agent's to hear.
-    let (unconsolidated_importance, consolidation_due) = match reader {
-      Some(_) => (0, false),
-      None => {
-        let importance = self.unconsolidated_importance(&mut tx, brain_id).await?;
-        (importance, importance >= self.rules.consolidation_threshold)
-      }
-    };
     self.commit_recall(tx).await?;
     if let Some((id, question, likeness)) = kept {
       self.read_later(id, question, likeness, found.pieces);
     }
-    Ok(Recall {
-      block: block.lines.join("\n"),
-      ending: block.chosen.iter().map(|c| c.memory_id).filter(|id| ending.contains(id)).collect(),
-      explain: explained,
-      chosen: block.chosen,
-      token_count: block.spent,
-      budget_tokens: budget,
-      unconsolidated_importance,
-      consolidation_due,
-    })
+    Ok(answer)
   }
 
   /// What the reading after this answer is asked, where one is to be made: of an agent's own turn or step, with
@@ -651,7 +919,8 @@ impl Store {
   async fn search(
     &self,
     mut tx: Transaction<'static, Postgres>,
-    watch: &mut Watch<'_>,
+    progress: &Progress,
+    waits_end: Option<Instant>,
     mut embedding: Embedding,
     nodes: Arc<Nodes>,
     turn: &TurnRead<'_>,
@@ -677,21 +946,21 @@ impl Store {
     if answered.is_none() && !embedding.whole.is_empty() || pieces.is_none() && !embedding.pieces.is_empty()
     {
       self.commit_recall(tx).await?;
-      watch.enter(Stage::Embedding);
+      progress.enter(Stage::Embedding);
       if answered.is_none() {
-        answered = embedding.whole.join_next().await;
+        answered = within(waits_end, &mut embedding.whole).await;
       }
       if pieces.is_none() {
-        pieces = embedding.pieces.join_next().await;
+        pieces = within(waits_end, &mut embedding.pieces).await;
       }
-      watch.enter(Stage::Reading);
+      progress.enter(Stage::Reading);
       tx = self.begin_recall().await?;
     }
     let failed = |why: tokio::task::JoinError| Fault::Failed(why.to_string());
     let query = answered.transpose().map_err(failed)?.flatten();
     let pieces = pieces.transpose().map_err(failed)?.unwrap_or_default();
     if purpose != Purpose::Probe && self.vectors.configured() && !ask.words.trim().is_empty() {
-      watch.meant = Some(query.is_some());
+      progress.meant(query.is_some());
     }
     let turned = Turned {
       stems: &situation.stems,
@@ -1015,15 +1284,7 @@ impl Store {
 
     // The marks: what this session was handed before, in these versions.
     let marked: BTreeSet<i64> = match session {
-      Some(session) => {
-        sqlx::query_scalar("SELECT memory_id FROM handouts WHERE brain_id = $1 AND session_key = $2")
-          .bind(marks_of)
-          .bind(session)
-          .fetch_all(&mut *conn)
-          .await?
-          .into_iter()
-          .collect()
-      }
+      Some(session) => handed_to(conn, marks_of, session).await?,
       None => BTreeSet::new(),
     };
 

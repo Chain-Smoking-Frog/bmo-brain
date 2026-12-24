@@ -235,6 +235,7 @@ async fn a_shared_recall_hands_only_shared_rows_by_words_or_by_a_shared_subject(
   // No activation cut, so what is left out is left out by the sharing condition alone.
   let served = Served::ruled(Rules {
     actr_threshold: -100.0,
+    recall_ms: 60_000,
     ..Rules::default()
   })
   .await;

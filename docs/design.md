@@ -608,8 +608,18 @@ The brain answers a block and a list of what it chose.
   wait, no row carries a score of its own, and the health answer counts the recalls ranked and those
   not.
 - **The reranker is waited for within the recall's time:** its `timeout_ms`, or what is left of `recall_ms`
-  less 100 ms where that is shorter, and it is not asked where less than 100 ms is so left. The ask names its
-  wait to the gateway in `x-litellm-timeout`, in seconds.
+  less `answer_reserve_ms` where that is shorter, and it is not asked where less than 100 ms is so left. The ask
+  names its wait to the gateway in `x-litellm-timeout`, in seconds. The words' vector is waited for no later
+  than that moment either, past which the recall goes by words alone.
+- **A turn's, a step's and a shared reading's answer leaves within `recall_ms`.** The answer is sent once it is
+  recorded, or `answer_before_ms` before `recall_ms` where the record still runs, which then ends on its own.
+  Where there is no answer `short_before_ms` before `recall_ms`, a short one is read beside it: of a turn the
+  instructions that stand before every turn, the speakers' sheet heads and what is owed, of a step what is owed
+  and not handed yet, of a shared reading nothing. It waits for no model and no held brain, records nothing and
+  reports no consolidation due. At the deadline the recall's own answer is sent where it is ready, else the short
+  one, else an empty block; once another has left, the recall rolls back what it had not committed, so no mark,
+  use or waiting row is taken by an answer no one was given. A refused ask and a failing database are answered as
+  failures. A probe and an explained ask are waited for as long as they take.
 - **A failing reranker is paused** after 3 failed asks in a row, a failure counting only where its ask was sent
   after the last one counted and an answer starting the count again. While paused no recall asks or waits; a
   task of its own asks the reranker a fixed question with one document every 2 seconds, and its first answer
@@ -618,7 +628,7 @@ The brain answers a block and a list of what it chose.
   hour; a probe and a refused ask are not counted, and one whose caller left before its answer is counted as
   cut, with the time up to then. Beside them it counts the readings that ended in that time, `read` and
   `unread`. Its `state` is the first of these that holds, and `well` where none does or
-  fewer than five ended: `late`, more than a fifth ran past `recall_ms`; `unranked`, the reranker ranked none
+  fewer than five ended: `late`, more than a fifth ran past `recall_ms` or were answered short; `unranked`, the reranker ranked none
   of the rows of more than half of those that had rows for it; `words-only`, more than half of those to search
   by meaning searched by words alone. A brain naming no reranker is never `unranked`, and one naming no
   embedding model never `words-only`.
