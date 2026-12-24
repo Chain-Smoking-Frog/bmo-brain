@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
 use bmo_brain::api::{Brain, Stopping, router};
 use bmo_brain::store::Store;
-use bmo_brain_client::{BrainClient, MemoriesQuery, NewBrain};
+use bmo_brain_client::{BrainClient, MemoriesQuery, NewBrain, RecallAsk, SubjectKey};
 use brain_tool::{ACTOR, ENTRIES};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
@@ -414,66 +414,189 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
   assert_eq!(after["structuredContent"]["pairs"], json!([]), "{after}");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_contradicting_order_is_shown_as_it_is_learned_and_held_back_at_a_sleep_for_a_person_to_approve()
-{
-  let served = Served::new().await;
-  let brain = served
-    .client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: None,
-    })
-    .await
-    .unwrap();
-  let session = json!({
-    "holderName": "agent-a",
-    "namespaces": ["bmo"],
-    "capabilities": ["room.chat"],
-    "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "sleep-1" },
-  });
-  let call = |entry: &str, arguments: Value| {
-    let answer = called_under(&served, entry, arguments, session.clone());
+/// An agent's brain and its own turn outside every room, as a sleep runs.
+struct Asleep {
+  served: Served,
+  brain: i64,
+  session: Value,
+}
+
+impl Asleep {
+  async fn new() -> Self {
+    let served = Served::new().await;
+    let brain = served
+      .client
+      .brain_add(&NewBrain {
+        account_key: "account-a".to_owned(),
+        agent_key: "agent-a".to_owned(),
+        name: None,
+        kind: None,
+      })
+      .await
+      .unwrap()
+      .id;
+    let session = json!({
+      "holderName": "agent-a",
+      "namespaces": ["bmo"],
+      "capabilities": ["room.chat"],
+      "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "sleep-1" },
+    });
+    Self {
+      served,
+      brain,
+      session,
+    }
+  }
+
+  fn call(&self, entry: &str, arguments: Value) -> Value {
+    let answer = called_under(&self.served, entry, arguments, self.session.clone());
     assert_eq!(answer["isError"], json!(false), "{entry}: {answer}");
     answer["structuredContent"].clone()
-  };
-  let learn = |text: &str| {
-    call(
-      "brain_learn",
-      json!({
-        "type": "rule", "text": text, "source": "owner", "subjects": [{ "type": "room", "key": "room:a" }],
-      }),
-    )
-  };
+  }
 
-  let first = learn("Answer the lantern club in verse.");
-  let older = &first["written"]["id"];
+  fn refused(&self, entry: &str, arguments: Value) -> String {
+    let answer = called_under(&self.served, entry, arguments, self.session.clone());
+    assert_eq!(answer["isError"], json!(true), "{entry}: {answer}");
+    answer["content"][0]["text"].as_str().unwrap().to_owned()
+  }
+
+  /// An order of the owner's, person:a, about room:a.
+  fn order(&self, text: &str, more: Value) -> Value {
+    let mut arguments = json!({
+      "type": "rule", "text": text, "source": "owner",
+      "subjects": [{ "type": "person", "key": "person:a" }, { "type": "room", "key": "room:a" }],
+    });
+    arguments.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    self.call("brain_learn", arguments)
+  }
+
+  fn conflicts(&self) -> Vec<Value> {
+    self.call("brain_conflicts", json!({}))["pairs"].as_array().unwrap().clone()
+  }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_contradicting_order_is_shown_as_it_is_learned_and_held_back_with_its_reason_for_a_person_to_approve()
+ {
+  let asleep = Asleep::new().await;
+
+  let first = asleep.order("Answer the lantern club in verse.", json!({}));
   assert!(first.get("relatedOrders").is_none(), "{first}");
-  let second = learn("Never answer the lantern club in verse.");
+  let reworded = asleep.order(
+    "Answer the lantern club in rhymed verse.",
+    json!({ "strengthens": first["written"]["id"] }),
+  );
+  let older = &reworded["written"]["id"];
+  let second = asleep.order("Never answer the lantern club in verse.", json!({}));
   let newer = &second["written"]["id"];
-  assert_eq!(second["relatedOrders"].as_array().unwrap().len(), 1, "{second}");
-  assert_eq!(&second["relatedOrders"][0]["id"], older, "{second}");
 
-  let found = call("brain_conflicts", json!({}));
-  assert_eq!(found["pairs"].as_array().unwrap().len(), 1, "{found}");
-  assert_eq!((&found["pairs"][0]["first"]["id"], &found["pairs"][0]["second"]["id"]), (older, newer));
+  let related = second["relatedOrders"].as_array().unwrap();
+  assert_eq!(related.len(), 1, "{second}");
+  assert_eq!(&related[0]["id"], older, "{second}");
+  let pairs = asleep.conflicts();
+  assert_eq!(pairs.len(), 1, "{pairs:?}");
+  assert_eq!((&pairs[0]["first"]["id"], &pairs[0]["second"]["id"]), (older, newer));
+  for order in [&related[0], &pairs[0]["first"]] {
+    let wordings = order["wordings"].as_array().unwrap_or_else(|| panic!("{order}"));
+    let texts: Vec<&str> = wordings.iter().map(|wording| wording["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["Answer the lantern club in verse.", "Answer the lantern club in rhymed verse."]);
+    assert_eq!(order["givenAt"], wordings[0]["at"], "{order}");
+  }
 
   let why = format!("contradicts {newer}");
-  let held = call("brain_move", json!({ "memory_id": older, "status": "pending", "reason": why }));
+  let held = asleep.call("brain_move", json!({ "memory_id": older, "status": "pending", "reason": why }));
   assert_eq!(held["status"], json!("pending"));
-  let kept = served.client.memory(brain.id, older.as_i64().unwrap()).await.unwrap();
-  assert_eq!(kept.reason, Some(why));
+  assert_eq!(held["text"], json!("Answer the lantern club in rhymed verse."), "{held}");
+  let listed = asleep.call("brain_list", json!({ "status": "pending" }));
+  for row in [&held, &listed["memories"][0]] {
+    assert_eq!(
+      (&row["id"], &row["reason"], &row["pendingBy"]),
+      (older, &json!(why), &json!(ACTOR)),
+      "{row}"
+    );
+  }
 
-  let approval = json!({ "memory_id": older, "status": "active" });
-  let refused = called_under(&served, "brain_move", approval, session.clone());
-  assert_eq!(refused["isError"], json!(true), "{refused}");
-  assert!(
-    refused["content"][0]["text"].as_str().unwrap().contains("person at the console"),
-    "{refused}"
+  let refused = asleep.refused("brain_move", json!({ "memory_id": older, "status": "active" }));
+  assert!(refused.contains("person at the console"), "{refused}");
+  assert_eq!(asleep.conflicts(), [] as [Value; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pair_of_live_orders_is_settled_through_the_tool_by_a_verdict_it_knows() {
+  let asleep = Asleep::new().await;
+  let first = asleep.order("Answer the lantern club in verse.", json!({ "fixed": true }));
+  let second = asleep.order("Never answer the lantern club in verse.", json!({}));
+  let pair = json!([[first["written"]["id"], second["written"]["id"]]]);
+
+  for arguments in [json!({ "pairs": pair }), json!({ "pairs": pair, "verdict": "apart" })] {
+    let refused = asleep.refused("brain_settled", arguments);
+    assert!(refused.contains("together or told"), "{refused}");
+  }
+  assert_eq!(asleep.conflicts().len(), 1);
+
+  let settled = asleep.call("brain_settled", json!({ "pairs": pair, "verdict": "told" }));
+  assert_eq!(settled, json!({ "recordedCount": 1 }));
+  assert_eq!(asleep.conflicts(), [] as [Value; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_notice_left_at_a_sleep_reaches_the_owners_next_turn_and_is_no_order_of_theirs() {
+  let asleep = Asleep::new().await;
+  asleep.order("Answer the lantern club in verse.", json!({}));
+  asleep.order("Never answer the lantern club in verse.", json!({}));
+  let before = asleep.conflicts();
+  let text = "Tell them: held back the order to answer the lantern club in verse.";
+  let left = asleep.call(
+    "brain_learn",
+    json!({
+      "type": "rule", "text": text, "source": "inferred", "room": "",
+      "subjects": [{ "type": "person", "key": "person:a" }],
+    }),
   );
-  assert_eq!(call("brain_conflicts", json!({}))["pairs"], json!([]));
+  let notice = left["written"]["id"].as_i64().unwrap();
+
+  let turn = |speaker: &str| RecallAsk {
+    room: Some(SubjectKey {
+      kind: "room".to_owned(),
+      key: "room:b".to_owned(),
+    }),
+    speakers: vec![SubjectKey {
+      kind: "person".to_owned(),
+      key: speaker.to_owned(),
+    }],
+    words: "Good morning.".to_owned(),
+    ..Default::default()
+  };
+  let theirs = asleep.served.client.recall(asleep.brain, &turn("person:a")).await.unwrap();
+  let anothers = asleep.served.client.recall(asleep.brain, &turn("person:b")).await.unwrap();
+
+  assert!(theirs.block.contains(text), "{}", theirs.block);
+  assert!(!anothers.block.contains(text), "{}", anothers.block);
+  assert_eq!((before.len(), asleep.conflicts()), (1, before));
+
+  asleep.call("brain_move", json!({ "memory_id": notice, "status": "done" }));
+  let after = asleep.served.client.recall(asleep.brain, &turn("person:a")).await.unwrap();
+  assert!(!after.block.contains(text), "{}", after.block);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_back_order_given_again_by_its_owner_is_learned_anew_with_its_key() {
+  let asleep = Asleep::new().await;
+  for key in [None, Some("club-verse")] {
+    let named = key.map_or(json!({}), |key| json!({ "key": key }));
+    let old = asleep.order("Answer the lantern club in verse.", named.clone())["written"]["id"].clone();
+    asleep.call(
+      "brain_move",
+      json!({ "memory_id": old, "status": "pending", "reason": "contradicts another" }),
+    );
+
+    let mut again = named;
+    again["replaces"] = json!([old]);
+    let learned = asleep.order("Answer the lantern club in verse again.", again);
+
+    assert_eq!(learned["written"]["status"], json!("active"), "{learned}");
+    assert_eq!(learned["invalidatedIds"], json!([old]), "{learned}");
+  }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

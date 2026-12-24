@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "pairs",
+    "verdict"
+  ],
+  "properties": {
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "minItems": 2,
+        "maxItems": 2
+      },
+      "minItems": 1,
+      "description": "Each pair of orders judged alike, as its two memory ids."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "together",
+        "told"
+      ],
+      "description": "together: both can be kept. told: they contradict each other, and their owner was told or a notice was left for them."
+    }
+  }
+}

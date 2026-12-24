@@ -13,10 +13,10 @@ use bmo_brain_client::{
   SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
 };
 use bmo_brain_client::{
-  ConflictCandidate, ConflictsQuery, ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery,
-  ConsolidationState, DuplicateCandidate, DuplicatesQuery, Learned, Learning, MissesQuery, PairsApart,
-  Restoration, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery,
-  Tally, Tending, UnconsolidatedEpisode, UnconsolidatedQuery,
+  ConflictCandidate, ConflictsQuery, ConflictsSettled, ConsoleManifest, ConsoleWords, Consolidated,
+  ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, Learned, Learning,
+  MissesQuery, PairsApart, Restoration, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
+  SimilarAsk, TalliesQuery, Tally, Tending, UnconsolidatedEpisode, UnconsolidatedQuery,
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
@@ -883,6 +883,18 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       ..Default::default()
     },
     Route {
+      method: "post",
+      path: "/brains/{brainId}/conflicts/settled",
+      id: "settleConflicts",
+      tag: "writing",
+      summary: "Record what the two orders of each pair were judged to be, so no later reading offers them while neither changes.",
+      parameters: brain(g),
+      body: body::<ConflictsSettled>(g),
+      answers: vec![(200, json_answer::<Recorded>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
       method: "get",
       path: "/brains/{brainId}/duplicates",
       id: "listDuplicates",
@@ -902,7 +914,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       path: "/brains/{brainId}/duplicates/apart",
       id: "setDuplicatesApart",
       tag: "writing",
-      summary: "Record that the two rows of each pair say different things, so no later reading offers them.",
+      summary: "Record that the two rows of each pair say different things, so no later reading of the duplicates offers them.",
       parameters: brain(g),
       body: body::<PairsApart>(g),
       answers: vec![(200, json_answer::<Recorded>(g))],

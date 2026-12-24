@@ -31,7 +31,7 @@
         "null"
       ],
       "maxLength": 2000,
-      "description": "Why it moves, kept on the memory: for one held back as pending, the id of the order it contradicts."
+      "description": "Why it moves, kept on the memory. Required for pending: the id of the order it contradicts."
     }
   }
 }

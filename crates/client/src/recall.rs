@@ -759,6 +759,10 @@ pub enum OrderVerdict {
 }
 
 impl OrderVerdict {
+  pub fn named(name: &str) -> Option<Self> {
+    [Self::Together, Self::Told].into_iter().find(|verdict| verdict.name() == name)
+  }
+
   pub fn name(self) -> &'static str {
     match self {
       Self::Together => "together",

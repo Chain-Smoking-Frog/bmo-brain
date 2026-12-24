@@ -16,7 +16,7 @@
         "maxItems": 2
       },
       "minItems": 1,
-      "description": "Each pair of duplicate or order conflict candidates that is judged, as its two memory ids."
+      "description": "Each pair of duplicate candidates that say different things, as its two memory ids."
     }
   }
 }

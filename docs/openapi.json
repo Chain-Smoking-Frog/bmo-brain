@@ -267,6 +267,32 @@
         ],
         "type": "object"
       },
+      "ConflictsSettled": {
+        "description": "Pairs of orders judged alike, so that no later reading offers them while neither order changes.",
+        "properties": {
+          "pairs": {
+            "description": "Each pair as its two memory ids.",
+            "items": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/OrderVerdict"
+          }
+        },
+        "required": [
+          "pairs",
+          "verdict"
+        ],
+        "type": "object"
+      },
       "ConsoleManifest": {
         "description": "The console bundle's manifest, in the shape bmo-ui's `console-manifest` module states.",
         "properties": {
@@ -2735,6 +2761,21 @@
           "wordings"
         ],
         "type": "object"
+      },
+      "OrderVerdict": {
+        "description": "What two orders that may contradict each other were judged to be.",
+        "oneOf": [
+          {
+            "const": "together",
+            "description": "Both can be kept.",
+            "type": "string"
+          },
+          {
+            "const": "told",
+            "description": "They contradict each other, and their owner was told.",
+            "type": "string"
+          }
+        ]
       },
       "OrgTopic": {
         "description": "One topic as it stands for a member: the memories of the one unit whose word on it holds.",
@@ -5543,6 +5584,67 @@
         "x-console": "closed"
       }
     },
+    "/brains/{brainId}/conflicts/settled": {
+      "post": {
+        "operationId": "settleConflicts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConflictsSettled"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recorded"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "Record what the two orders of each pair were judged to be, so no later reading offers them while neither changes.",
+        "tags": [
+          "writing"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
+      }
+    },
     "/brains/{brainId}/consolidated": {
       "post": {
         "operationId": "markConsolidated",
@@ -5785,7 +5887,7 @@
             "$ref": "#/components/responses/NotFound"
           }
         },
-        "summary": "Record that the two rows of each pair say different things, so no later reading offers them.",
+        "summary": "Record that the two rows of each pair say different things, so no later reading of the duplicates offers them.",
         "tags": [
           "writing"
         ],
@@ -12210,7 +12312,7 @@
       "route": "POST /brains/{brainId}/consolidated"
     },
     {
-      "description": "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, and hold the older of two that do.",
+      "description": "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, hold back the one given first of two that do and tell the owner.",
       "input": {
         "description": "A brain and what a route of it takes.",
         "properties": {
@@ -12240,6 +12342,45 @@
         "type": "array"
       },
       "route": "GET /brains/{brainId}/conflicts"
+    },
+    {
+      "description": "Record what pairs of the owner's orders were judged to be, together where both can be kept or told where they contradict and the owner was told, so no later reading offers them while neither changes.",
+      "input": {
+        "description": "A brain and what a route of it takes.",
+        "properties": {
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pairs": {
+            "description": "Each pair as its two memory ids.",
+            "items": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/OrderVerdict"
+          }
+        },
+        "required": [
+          "brainId",
+          "pairs",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "name": "brain_conflicts_settled",
+      "output": {
+        "$ref": "#/components/schemas/Recorded"
+      },
+      "route": "POST /brains/{brainId}/conflicts/settled"
     },
     {
       "description": "The pairs of live memories about one subject close in meaning or words: judge each and merge, version or close.",

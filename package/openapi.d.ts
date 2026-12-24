@@ -108,6 +108,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/conflicts/settled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record what the two orders of each pair were judged to be, so no later reading offers them while neither changes. */
+        post: operations["settleConflicts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/consolidated": {
         parameters: {
             query?: never;
@@ -168,7 +185,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record that the two rows of each pair say different things, so no later reading offers them. */
+        /** Record that the two rows of each pair say different things, so no later reading of the duplicates offers them. */
         post: operations["setDuplicatesApart"];
         delete?: never;
         options?: never;
@@ -1034,6 +1051,12 @@ export interface components {
              * @description The Jaccard overlap of their stems.
              */
             wordShare: number;
+        };
+        /** @description Pairs of orders judged alike, so that no later reading offers them while neither order changes. */
+        ConflictsSettled: {
+            /** @description Each pair as its two memory ids. */
+            pairs: number[][];
+            verdict: components["schemas"]["OrderVerdict"];
         };
         /** @description The console bundle's manifest, in the shape bmo-ui's `console-manifest` module states. */
         ConsoleManifest: {
@@ -2090,6 +2113,8 @@ export interface components {
             /** @description Its wordings, oldest first: the first and the newest nine of the others. */
             wordings: components["schemas"]["Wording"][];
         };
+        /** @description What two orders that may contradict each other were judged to be. */
+        OrderVerdict: "together" | "told";
         /** @description One topic as it stands for a member: the memories of the one unit whose word on it holds. */
         OrgTopic: {
             /**
@@ -3607,6 +3632,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConflictCandidate"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    settleConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConflictsSettled"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recorded"];
                 };
             };
             400: components["responses"]["BadRequest"];

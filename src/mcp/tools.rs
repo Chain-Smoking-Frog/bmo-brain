@@ -11,7 +11,8 @@ use bmo_brain_client::{
   PersonaQuery, Phrasing, RecallAsk, SheetQuery, SubjectsQuery, TypesQuery, UnlinkQuery,
 };
 use bmo_brain_client::{
-  ConflictsQuery, Consolidated, DuplicatesQuery, Learning, MemoryFix, SimilarAsk, UnconsolidatedQuery,
+  ConflictsQuery, ConflictsSettled, Consolidated, DuplicatesQuery, Learning, MemoryFix, SimilarAsk,
+  UnconsolidatedQuery,
 };
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema};
@@ -447,10 +448,18 @@ pub fn tools() -> Vec<BrainTool> {
     ),
     tool(
       "brain_conflicts",
-      "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, and hold the older of two that do.",
+      "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, hold back the one given first of two that do and tell the owner.",
       "GET /brains/{brainId}/conflicts",
       |client, Within { brain_id, body }: Within<ConflictsQuery>| async move {
         client.conflicts(brain_id, &body).await
+      },
+    ),
+    tool(
+      "brain_conflicts_settled",
+      "Record what pairs of the owner's orders were judged to be, together where both can be kept or told where they contradict and the owner was told, so no later reading offers them while neither changes.",
+      "POST /brains/{brainId}/conflicts/settled",
+      |client, Within { brain_id, body }: Within<ConflictsSettled>| async move {
+        client.conflicts_settled(brain_id, &body).await
       },
     ),
     tool(

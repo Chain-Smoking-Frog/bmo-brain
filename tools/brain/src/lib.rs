@@ -7,9 +7,10 @@ mod agency;
 
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictCandidate, ConflictsQuery,
-  Consolidated, DuplicateCandidate, DuplicatesQuery, Fold, Learning, MemoriesQuery, Memory, MemoryFix,
-  MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant, Only, PairsApart, Recall, RecallAsk,
-  SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
+  ConflictsSettled, Consolidated, DuplicateCandidate, DuplicatesQuery, Fold, Learning, MemoriesQuery,
+  Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant, Only, Order,
+  OrderVerdict, PairsApart, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
+  SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
@@ -42,7 +43,7 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 15] = [
+pub const ENTRIES: [&str; 16] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
@@ -55,6 +56,7 @@ pub const ENTRIES: [&str; 15] = [
   "brain_consolidated",
   "brain_fold",
   "brain_conflicts",
+  "brain_settled",
   "brain_duplicates",
   "brain_merge",
   "brain_apart",
@@ -134,12 +136,27 @@ fn handed_from_base(memory: &Memory, brain: i64) -> bool {
 }
 
 fn listed_memory(m: &Memory) -> Value {
-  json!({
+  let mut row = json!({
     "id": m.id, "type": m.kind, "text": m.text, "status": m.status, "importance": m.importance,
     "subjects": m.subjects, "validFrom": m.valid_from, "validTo": m.valid_to,
     "recallCondition": m.recall_condition, "releaseCondition": m.release_condition, "fixed": m.fixed,
     "lastConfirmedAt": m.last_confirmed_at,
-  })
+  });
+  if let Some(reason) = &m.reason {
+    row["reason"] = json!(reason);
+  }
+  if let Some(pending_by) = &m.pending_by {
+    row["pendingBy"] = json!(pending_by);
+  }
+  row
+}
+
+/// An order as a list shows it, with when it was first given and how it was worded.
+fn listed_order(order: &Order) -> Value {
+  let mut row = listed_memory(&order.memory);
+  row["givenAt"] = json!(order.given_at);
+  row["wordings"] = json!(order.wordings);
+  row
 }
 
 fn liked_memory(m: &Memory) -> Value {
@@ -573,8 +590,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             "probe": learned.probe,
           });
           if !learned.related_orders.is_empty() {
-            answered["relatedOrders"] =
-              learned.related_orders.iter().map(|order| listed_memory(&order.memory)).collect();
+            answered["relatedOrders"] = learned.related_orders.iter().map(listed_order).collect();
           }
           answered
         })
@@ -602,7 +618,16 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           },
         )
         .await
-        .map(|m| json!({ "id": m.id, "status": m.status, "validTo": m.valid_to }))
+        .map(|m| {
+          let mut moved = json!({ "id": m.id, "status": m.status, "validTo": m.valid_to });
+          // What the owner is told of an order held back.
+          if m.status == MemoryStatus::Pending {
+            moved["text"] = json!(m.text);
+            moved["reason"] = json!(m.reason);
+            moved["pendingBy"] = json!(m.pending_by);
+          }
+          moved
+        })
     }
     "brain_confirm" => {
       let memory_ids = integers(arguments, "memory_ids");
@@ -811,11 +836,21 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       )
       .await
       .map(|pairs| candidate_pairs(&pairs)),
+    "brain_settled" => {
+      let pairs = id_pairs(arguments);
+      if pairs.is_empty() {
+        return Ok(Answer::refusal("pairs is required, each two memory ids"));
+      }
+      let Some(verdict) = string(arguments, "verdict").as_deref().and_then(OrderVerdict::named) else {
+        return Ok(Answer::refusal("verdict is required; it is together or told"));
+      };
+      client
+        .conflicts_settled(brain, &ConflictsSettled { pairs, verdict })
+        .await
+        .map(|recorded| json!({ "recordedCount": recorded.recorded_count }))
+    }
     "brain_apart" => {
-      let pairs: Vec<[i64; 2]> = arguments
-        .get("pairs")
-        .and_then(|pairs| serde_json::from_value(pairs.clone()).ok())
-        .unwrap_or_default();
+      let pairs = id_pairs(arguments);
       if pairs.is_empty() {
         return Ok(Answer::refusal("pairs is required, each two memory ids"));
       }
@@ -864,11 +899,19 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
   })
 }
 
+/// The pairs of memory ids a call names; none where it names none that reads.
+fn id_pairs(arguments: &Value) -> Vec<[i64; 2]> {
+  arguments
+    .get("pairs")
+    .and_then(|pairs| serde_json::from_value(pairs.clone()).ok())
+    .unwrap_or_default()
+}
+
 /// The pairs of orders that may contradict each other as an entry answers them.
 fn conflict_pairs(pairs: &[ConflictCandidate]) -> Value {
   json!({
     "pairs": pairs.iter().map(|pair| json!({
-      "first": listed_memory(&pair.first.memory), "second": listed_memory(&pair.second.memory),
+      "first": listed_order(&pair.first), "second": listed_order(&pair.second),
       "subjectIds": pair.subject_ids, "vectorSimilarity": pair.vector_similarity,
       "wordShare": pair.word_share,
     })).collect::<Vec<_>>()
