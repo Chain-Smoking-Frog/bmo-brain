@@ -5,13 +5,13 @@ use crate::support;
 
 use bmo_brain::waker;
 use bmo_brain_client::{
-  AnchorBody, MemoryStatus, NewMemory, Occurrence, PersonJoin, RunStanding, Schedule, ScheduleAction,
-  ScheduleChange, ScheduleStatus,
+  AnchorBody, MemoryMove, MemoryStatus, NewMemory, Occurrence, PersonJoin, RunStanding, Schedule,
+  ScheduleAction, ScheduleChange, ScheduleStatus,
 };
 use chrono::DateTime;
 use serde_json::{Value, json};
 use support::receiver::{PRIVATE_ROOM, SILENT, StandIn};
-use support::{Served, brain_for, brain_of, refused, subject, until};
+use support::{Served, brain_for, brain_of, console, refused, subject, until};
 
 const MINUTE: i64 = 60 * 1000;
 const HOUR: i64 = 60 * MINUTE;
@@ -55,8 +55,12 @@ impl World {
   }
 
   async fn promise(&self, text: &str, value: Value) -> i64 {
+    self.written("fact", text, value).await
+  }
+
+  async fn written(&self, kind: &str, text: &str, value: Value) -> i64 {
     let body = NewMemory {
-      kind: "fact".to_owned(),
+      kind: kind.to_owned(),
       text: text.to_owned(),
       actor_name: "writer-a".to_owned(),
       schedule: Some(schedule(value)),
@@ -90,6 +94,19 @@ impl World {
       until: None,
     };
     self.served.client.schedule_change(self.brain, memory, &change).await.unwrap();
+  }
+
+  /// An order held back, or approved again by a person at the console.
+  async fn moved(&self, order: i64, status: MemoryStatus) {
+    let change = MemoryMove {
+      status,
+      at: None,
+      actor_name: "writer-a".to_owned(),
+      reason: Some("contradicts a later rule".to_owned()),
+      text: None,
+      standing: None,
+    };
+    console(&self.served).memory_move(self.brain, order, &change).await.unwrap();
   }
 
   /// The words of each instruction posted.
@@ -473,4 +490,23 @@ async fn a_told_turn_that_is_moved_is_told_again_under_another_kind() {
   let kinds: Vec<Value> = world.receiver.asked().iter().map(|body| body["kind"].clone()).collect();
   assert_eq!(kinds.len(), 2, "{kinds:?}");
   assert_ne!(kinds[0], kinds[1]);
+}
+
+#[tokio::test]
+async fn an_order_held_back_owes_no_telling_then_nor_once_approved() {
+  let world = World::new().await;
+  let order = world.written("rule", "Water the plants", daily()).await;
+  let store = &world.served.store;
+  let nine = moment(1, "09:00");
+  store.ring(nine).await.unwrap();
+  assert_eq!(store.owed_tellings(nine).await.unwrap().len(), 1);
+
+  world.moved(order, MemoryStatus::Pending).await;
+  waker::deliver(store, &world.receiver.receiver(), nine).await.unwrap();
+  assert_eq!(world.said(), Vec::<String>::new());
+
+  world.moved(order, MemoryStatus::Active).await;
+  let owed = store.owed_tellings(nine).await.unwrap();
+  assert!(owed.is_empty(), "{owed:?}");
+  assert_eq!(world.status(order).await.standing, RunStanding::Due);
 }

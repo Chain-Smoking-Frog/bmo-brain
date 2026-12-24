@@ -611,6 +611,19 @@ fn standing_named(name: &str) -> RunStanding {
   }
 }
 
+/// One lineage's state stopped: no turn or repeat of it falls due, and the tellings it owed are dropped.
+async fn stop(conn: &mut PgConnection, lineage: i64) -> Held<()> {
+  for stopping in [
+    "UPDATE schedules SET standing = 'stopped', next_at = NULL, next_turn = NULL, open = NULL, again_at = NULL \
+     WHERE lineage_id = $1",
+    "UPDATE schedule_tellings SET state = 'dropped' WHERE lineage_id = $1 AND state = 'owed'",
+  ] {
+    sqlx::query(stopping).bind(lineage).execute(&mut *conn).await?;
+  }
+
+  Ok(())
+}
+
 /// One lineage's state made what its rows now say: running where its live row is an active one carrying a
 /// schedule, stopped otherwise. A schedule that changed, or one starting again, is read from `at`; one that
 /// stands as it was goes on from where it was, its counts kept while its rules are.
@@ -618,14 +631,7 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   let row = stands(conn, brain_id, lineage).await?.filter(Stands::live);
   let mut state = state_of(conn, lineage).await?;
   let Some((status, Json(schedule))) = row.and_then(|row| Some((row.status, row.schedule?))) else {
-    for stopping in [
-      "UPDATE schedules SET standing = 'stopped', next_at = NULL, next_turn = NULL, open = NULL, again_at = NULL \
-       WHERE lineage_id = $1",
-      "UPDATE schedule_tellings SET state = 'dropped' WHERE lineage_id = $1 AND state = 'owed'",
-    ] {
-      sqlx::query(stopping).bind(lineage).execute(&mut *conn).await?;
-    }
-    return Ok(());
+    return stop(conn, lineage).await;
   };
 
   // What fell due under the schedule that stood rings before the new one is read.
@@ -684,7 +690,11 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   .bind(started.read_at)
   .execute(&mut *conn)
   .await?;
-  // A promise held back or whose turn is gone is told no more.
+  if standing == RunStanding::Stopped {
+    return stop(conn, lineage).await;
+  }
+
+  // A paused promise or one whose turn is gone is told no more.
   if started.open.is_none() || standing == RunStanding::Paused {
     sqlx::query("UPDATE schedules SET again_at = NULL WHERE lineage_id = $1")
       .bind(lineage)
