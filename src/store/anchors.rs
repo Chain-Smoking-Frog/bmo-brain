@@ -5,6 +5,7 @@ use bmo_brain_client::{Anchor, AnchorBody, AnchorRemoved, Schedule, Span};
 use sqlx::PgConnection;
 use sqlx::types::Json;
 
+use super::nodes::hold_each_brain;
 use super::schedules::{anchors, refresh_schedule};
 use super::{Fault, Held, Store, key, now};
 use crate::schedule;
@@ -99,10 +100,14 @@ async fn refresh_leaning(conn: &mut PgConnection, unit: &str, name: &str, at: i6
   )
   .fetch_all(&mut *conn)
   .await?;
-  for (brain_id, lineage, schedule) in running {
-    if anchors(&schedule.0).any(|leaned| leaned == (unit, name)) {
-      refresh_schedule(conn, brain_id, lineage, at).await?;
-    }
+  let leaning: Vec<(i64, i64)> = running
+    .into_iter()
+    .filter(|(_, _, schedule)| anchors(&schedule.0).any(|leaned| leaned == (unit, name)))
+    .map(|(brain_id, lineage, _)| (brain_id, lineage))
+    .collect();
+  hold_each_brain(conn, leaning.iter().map(|(brain_id, _)| *brain_id)).await?;
+  for (brain_id, lineage) in leaning {
+    refresh_schedule(conn, brain_id, lineage, at).await?;
   }
 
   Ok(())

@@ -15,7 +15,7 @@ use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection};
 
 use super::brains::brain_of;
-use super::nodes::hold_brain;
+use super::nodes::{hold_brain, hold_each_brain};
 use super::orgs::PERSON;
 use super::versions::MemoryRow;
 use super::waking::ring_state;
@@ -1253,6 +1253,7 @@ impl Store {
     .bind(&country)
     .fetch_all(&mut *tx)
     .await?;
+    hold_each_brain(&mut tx, reading.iter().map(|(brain_id, _)| *brain_id)).await?;
     for (brain_id, lineage) in reading {
       refresh_schedule(&mut tx, brain_id, lineage, at).await?;
     }

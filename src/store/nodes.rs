@@ -171,6 +171,18 @@ pub(crate) async fn hold_brain(conn: &mut PgConnection, brain_id: i64) -> Held<(
   Ok(())
 }
 
+/// Several brains held as `hold_brain` holds one, in the order of their ids, so two such writers never wait on
+/// each other.
+pub(crate) async fn hold_each_brain(
+  conn: &mut PgConnection,
+  brain_ids: impl IntoIterator<Item = i64>,
+) -> Held<()> {
+  for brain_id in brain_ids.into_iter().collect::<BTreeSet<_>>() {
+    hold_brain(&mut *conn, brain_id).await?;
+  }
+  Ok(())
+}
+
 pub(crate) async fn phrasings_of(conn: &mut PgConnection, node_id: i64) -> Held<Vec<String>> {
   Ok(
     sqlx::query_scalar("SELECT text FROM node_phrasings WHERE node_id = $1 ORDER BY text")

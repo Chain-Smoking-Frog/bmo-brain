@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use bmo_brain_client::{RoomMove, RoomRows};
 use sqlx::PgConnection;
 
+use super::nodes::hold_each_brain;
 use super::schedules::move_scheduled_room;
 use super::subjects::{merge_subjects, publish_changed};
 use super::{Fault, Held, Store, count};
@@ -114,6 +115,8 @@ impl Store {
   pub async fn room_move(&self, body: &RoomMove) -> Held<RoomRows> {
     let moving = Move::of(body)?;
     let mut tx = self.begin().await?;
+    let brains: Vec<i64> = sqlx::query_scalar("SELECT id FROM brains").fetch_all(&mut *tx).await?;
+    hold_each_brain(&mut tx, brains).await?;
     let (mut standing, merged, subject_links) = moving.merge(&mut tx).await?;
     let renamed = moving.rename(&mut tx).await?;
     let subjects = merged + i64::try_from(renamed.len()).unwrap_or(i64::MAX);
