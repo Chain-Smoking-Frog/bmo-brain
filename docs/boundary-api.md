@@ -684,7 +684,7 @@ host's call protocol states.
   `brain_recall` without `explain`, and `brain_learn` without `room`, `grounds`, `validFrom` or `fixed`, since such a run stands in no room,
   keeps no episode of its own and fixes no row.
 - **A chat agent's sleep is a turn of the chat agent's own** (`docs/design.md`, 「Sleep」), outside every room: it
-  reads and writes through the same entries, `brain_duplicates` and `brain_merge` among them, and since it
+  reads and writes through the same entries, `brain_conflicts`, `brain_duplicates` and `brain_merge` among them, and since it
   stands in no room a learning links none unless it names one.
 
 - **It finds the brain** by `BRAIN_ADDRESS` and `BRAIN_TOKEN` in its own environment, else in `env/brain.env`
@@ -730,14 +730,15 @@ host's call protocol states.
   (`PATCH …/memories/{memoryId}`), `brain_confirm` (`POST …/confirmations`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
   (`GET …/memories`, recording no use where `order` is `lastConfirmedAt`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
   (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
-  has none), `brain_duplicates` (`GET …/duplicates`), `brain_merge` (`POST …/merges`) and `brain_apart`
+  has none), `brain_conflicts` (`GET …/conflicts`), `brain_duplicates` (`GET …/duplicates`), `brain_merge` (`POST …/merges`) and `brain_apart`
   (`POST …/duplicates/apart`). It writes as
-  `agent-session`.
+  `agent-session`. `brain_learn` answers `relatedOrders` only where there are any, and `brain_move` takes the
+  `reason` a memory is moved for.
 - **The recall of each step has a switch:** where the record's `BMO_BRAIN_LOOP_RECALL` is `off`, a
   `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
 - **Its manual, `tools/brain/manual.md`, is how the entries are used:** reading the recall and looking up what
   it does not hold, keeping episodes, judging a candidate against its likes and learning it, promises, checks,
-  follow-ups and states, nodes and checking what still holds, lessons, names, consolidation, duplicates and merges, the
+  follow-ups and states, nodes and checking what still holds, lessons, names, consolidation, orders that contradict, duplicates and merges, the
   language of a memory, and each refusal with what to do next. Every entry names it, so the tool host's
   describe answers it and the session is handed it with its first call of one; the deployment places it beside
   the manifest.

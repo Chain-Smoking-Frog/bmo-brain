@@ -6,10 +6,10 @@
 mod agency;
 
 use bmo_brain_client::{
-  BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, Consolidated, DuplicatesQuery, Fold,
-  Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory,
-  NodeWant, Only, PairsApart, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
-  SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
+  BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictsQuery, Consolidated,
+  DuplicateCandidate, DuplicatesQuery, Fold, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge,
+  MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant, Only, PairsApart, Recall, RecallAsk,
+  SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
@@ -42,7 +42,7 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 14] = [
+pub const ENTRIES: [&str; 15] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
@@ -54,6 +54,7 @@ pub const ENTRIES: [&str; 14] = [
   "brain_unconsolidated",
   "brain_consolidated",
   "brain_fold",
+  "brain_conflicts",
   "brain_duplicates",
   "brain_merge",
   "brain_apart",
@@ -562,7 +563,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         )
         .await
         .map(|learned| {
-          json!({
+          let mut answered = json!({
             "confirmedCount": learned.confirmed_count,
             "invalidatedIds": learned.invalidated_ids,
             "versioned": learned.versioned,
@@ -570,7 +571,11 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
               "id": m.id, "type": m.kind, "status": m.status, "lineageId": m.lineage_id, "nodes": m.nodes,
             })),
             "probe": learned.probe,
-          })
+          });
+          if !learned.related_orders.is_empty() {
+            answered["relatedOrders"] = learned.related_orders.iter().map(listed_memory).collect();
+          }
+          answered
         })
     }
     "brain_move" => {
@@ -578,7 +583,9 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         return Ok(Answer::refusal("memory_id and status are required"));
       };
       let Some(status) = MemoryStatus::named(&status) else {
-        return Ok(Answer::refusal(format!("status is {status:?}; it is active, done or invalidated")));
+        return Ok(Answer::refusal(format!(
+          "status is {status:?}; it is active, pending, done or invalidated"
+        )));
       };
       client
         .memory_move(
@@ -588,7 +595,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             status,
             at: integer(arguments, "at"),
             actor_name: ACTOR.to_owned(),
-            reason: None,
+            reason: string(arguments, "reason"),
             text: None,
             standing: None,
           },
@@ -785,6 +792,15 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         .await
         .map(|folded| json!({ "clearedCount": folded.cleared_count }))
     }
+    "brain_conflicts" => client
+      .conflicts(
+        brain,
+        &ConflictsQuery {
+          limit: integer(arguments, "limit"),
+        },
+      )
+      .await
+      .map(|pairs| candidate_pairs(&pairs)),
     "brain_duplicates" => client
       .duplicates(
         brain,
@@ -793,15 +809,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         },
       )
       .await
-      .map(|pairs| {
-        json!({
-          "pairs": pairs.iter().map(|pair| json!({
-            "first": listed_memory(&pair.first), "second": listed_memory(&pair.second),
-            "subjectIds": pair.subject_ids, "vectorSimilarity": pair.vector_similarity,
-            "wordShare": pair.word_share, "open": pair.open,
-          })).collect::<Vec<_>>()
-        })
-      }),
+      .map(|pairs| candidate_pairs(&pairs)),
     "brain_apart" => {
       let pairs: Vec<[i64; 2]> = arguments
         .get("pairs")
@@ -852,6 +860,17 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
   Ok(match answered {
     Ok(value) => Answer::structured(value),
     Err(why) => Answer::refusal(failed(why)),
+  })
+}
+
+/// The candidate pairs as an entry answers them.
+fn candidate_pairs(pairs: &[DuplicateCandidate]) -> Value {
+  json!({
+    "pairs": pairs.iter().map(|pair| json!({
+      "first": listed_memory(&pair.first), "second": listed_memory(&pair.second),
+      "subjectIds": pair.subject_ids, "vectorSimilarity": pair.vector_similarity,
+      "wordShare": pair.word_share, "open": pair.open,
+    })).collect::<Vec<_>>()
   })
 }
 

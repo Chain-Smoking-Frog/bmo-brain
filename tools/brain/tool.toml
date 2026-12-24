@@ -57,7 +57,7 @@ shown = ["type", "text", "subjects", "importance", "source", "confirms", "streng
 namespace = "bmo"
 name = "brain_move"
 title = "Move a memory"
-description = "Move a memory's status: done for a promise kept, invalidated for a fact that stopped holding, active to approve a pending one."
+description = "Move a memory's status: done for a promise kept, invalidated for a fact that stopped holding, pending to hold one back until a person approves it, active to approve a pending one."
 input = "brain_move.json"
 manual = "manual.md"
 hints = { idempotent = true }
@@ -149,6 +149,17 @@ unbounded = true
 
 [[entry]]
 namespace = "bmo"
+name = "brain_conflicts"
+title = "Order conflict candidates"
+description = "Pairs of the owner's live orders about one person or room that may contradict each other, closest first; read before the duplicates."
+input = "brain_conflicts.json"
+manual = "manual.md"
+hints = { read_only = true }
+capabilities = ["room.chat"]
+unbounded = true
+
+[[entry]]
+namespace = "bmo"
 name = "brain_duplicates"
 title = "Duplicate candidates"
 description = "Pairs of your live memories about one subject that are close in meaning or words, closest first."
@@ -173,7 +184,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_apart"
 title = "Set pairs apart"
-description = "Record that two duplicate candidates say different things, so brain_duplicates offers the pair no more."
+description = "Record that a pair of candidates is judged, so neither brain_duplicates nor brain_conflicts offers it again."
 input = "brain_apart.json"
 manual = "manual.md"
 hints = { idempotent = true }

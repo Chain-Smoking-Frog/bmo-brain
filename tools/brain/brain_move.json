@@ -13,6 +13,7 @@
       "type": "string",
       "enum": [
         "active",
+        "pending",
         "done",
         "invalidated"
       ]
@@ -23,6 +24,14 @@
         "null"
       ],
       "description": "When it stopped holding, epoch milliseconds; now where none is given."
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2000,
+      "description": "Why it moves, kept on the memory: for one held back as pending, the id of the order it contradicts."
     }
   }
 }

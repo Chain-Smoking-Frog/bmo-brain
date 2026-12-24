@@ -360,12 +360,15 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   through the write judgement and marked consolidated as a turn's consolidation is, under the token budget its
   caller gives the run rather than a turn's cap.
 - **It settles the owner's orders that contradict each other.** The brain answers the pairs that may
-  (「Order conflict candidates」 below); the agent judges each, and of two that do it holds the older back as
-  `pending` (「Versions」).
+  (「Order conflict candidates」 below), and the agent reads them before the duplicates, since a pair set apart
+  leaves both lists. Of two that contradict it holds the older back as `pending` (「Versions」), the reason naming
+  the newer, and sets the pair apart, so an older order approved again is not held back again. A pair that holds
+  together is set apart as well. Where the older is fixed, both stay as they are and the owner is told.
 - **It folds duplicates together.** The brain answers the pairs of live rows that are candidates for one
   (「Duplicate candidates」 below); the agent judges each pair and writes what it judges through the writes that
   already stand: a merge of rows that say one thing, a new version where one says the other more fully, and for
-  a contradiction the newer or the better grounded row kept and the other invalidated. A pair it judges distinct
+  a contradiction the newer or the better grounded row kept and the other invalidated, but for two of the owner's
+  orders, settled as above. A pair it judges distinct
   is set apart and is no candidate again. A brain whose caller asks for a tending first leaves the sleep the pairs the tending could
   not settle.
 - **It closes what has ended,** never deleting: a live row of the types `state`, `followup` or `promise` whose

@@ -415,6 +415,63 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_contradicting_order_is_shown_as_it_is_learned_held_back_at_a_sleep_and_left_alone_once_approved()
+{
+  let served = Served::new().await;
+  let brain = served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+  let session = json!({
+    "holderName": "agent-a",
+    "namespaces": ["bmo"],
+    "capabilities": ["room.chat"],
+    "variables": { "BMO_RUN_AGENT": "agent-a", "BMO_RUN_NAME": "sleep-1" },
+  });
+  let call = |entry: &str, arguments: Value| {
+    let answer = called_under(&served, entry, arguments, session.clone());
+    assert_eq!(answer["isError"], json!(false), "{entry}: {answer}");
+    answer["structuredContent"].clone()
+  };
+  let learn = |text: &str| {
+    call(
+      "brain_learn",
+      json!({
+        "type": "rule", "text": text, "source": "owner", "subjects": [{ "type": "room", "key": "room:a" }],
+      }),
+    )
+  };
+
+  let first = learn("Answer the lantern club in verse.");
+  let older = &first["written"]["id"];
+  assert!(first.get("relatedOrders").is_none(), "{first}");
+  let second = learn("Never answer the lantern club in verse.");
+  let newer = &second["written"]["id"];
+  assert_eq!(second["relatedOrders"].as_array().unwrap().len(), 1, "{second}");
+  assert_eq!(&second["relatedOrders"][0]["id"], older, "{second}");
+
+  let found = call("brain_conflicts", json!({}));
+  assert_eq!(found["pairs"].as_array().unwrap().len(), 1, "{found}");
+  assert_eq!((&found["pairs"][0]["first"]["id"], &found["pairs"][0]["second"]["id"]), (older, newer));
+
+  let why = format!("contradicts {newer}");
+  let held = call("brain_move", json!({ "memory_id": older, "status": "pending", "reason": why }));
+  assert_eq!(held["status"], json!("pending"));
+  let kept = served.client.memory(brain.id, older.as_i64().unwrap()).await.unwrap();
+  assert_eq!(kept.reason, Some(why));
+
+  call("brain_apart", json!({ "pairs": [[older, newer]] }));
+  call("brain_move", json!({ "memory_id": older, "status": "active" }));
+  assert_eq!(call("brain_conflicts", json!({}))["pairs"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rule_written_or_fixed_through_the_tool_is_marked_and_refuses_to_be_overwritten() {
   let served = Served::new().await;
 

@@ -98,6 +98,11 @@ its situation alone.
 - It answers `confirmedCount`, `invalidatedIds`, `versioned`, `written` (`id`, `type`, `status`, `lineageId`;
   `nodes`; null when it only confirms) and `probe` (`found`, `rank`; null where none was asked or nothing was written). A
   `probe.error` says the row is written and only its probe failed: do not write it again.
+- `relatedOrders` comes with it when you learn an order of the owner's (type `rule` or `situation`, source `owner`)
+  and other live orders about the same person or room are on its topic, shaped as `bmo/brain_list` rows. Read them
+  in the same turn. Name under `replaces` what the new order overturns where you know it before you write; one you
+  meet only here you close with `bmo/brain_move`: `invalidated` where the owner said outright that it ends, else
+  held back as "Orders that contradict" says.
 - `source`: `own` for what someone says of themselves, `owner` only for what the owner states or instructs, `told`
   for what someone says of another, `inferred` for your own conclusion. `told` and `inferred` are written as
   rumors and close nothing.
@@ -114,7 +119,7 @@ its situation alone.
 ## Fixed memories
 
 A fixed memory (`fixed` true) may not be overwritten: it takes no `strengthens`, `replaces`, `bmo/brain_merge` or
-`bmo/brain_move` to `done` or `invalidated`. Naming it under `confirms` and
+`bmo/brain_move` to `done`, `invalidated` or `pending`. Naming it under `confirms` and
 approving a `pending` one with `bmo/brain_move` to `active` still work.
 
 - Write a rule that must not change, such as a rule of using the service, with `"fixed": true`, or fix a live
@@ -142,8 +147,9 @@ approving a `pending` one with `bmo/brain_move` to `active` still work.
 - Work owed after an item's job ends is a `followup` linked to the item: subject
   `{"type": "item", "key": "<number>"}`. The supervisor who ordered the item is handed it as the job ends, the
   item closes and its change goes live, until it is moved `done`.
-- `bmo/brain_move` closes or approves one: `memory_id` and `status` (required; `done`, `invalidated`, or `active`
-  for a `pending` one), `at` (epoch milliseconds; default: now). It answers `id`, `status`, `validTo`.
+- `bmo/brain_move` closes, holds back or approves one: `memory_id` and `status` (required; `done`, `invalidated`,
+  `pending` to hold a live one back until a person approves it, or `active` for a `pending` one), `reason` (kept on
+  the memory), `at` (epoch milliseconds; default: now). A `pending` one is not recalled. It answers `id`, `status`, `validTo`.
 - A fault is never answered with a promise to act otherwise, and a memory alone is no prevention of it: mend it in
   this turn, or file the item that does and name it.
 - A way of working asked of you for an item is a note on it (and a rewrite of its brief when every launch must
@@ -187,6 +193,17 @@ every page you will judge before you confirm any, since confirming moves a row t
 has ended with `bmo/brain_move`, naming what shows it; record what still holds with `bmo/brain_confirm`
 (`memory_ids`; it answers `recordedCount`); leave what you cannot check.
 
+## Orders that contradict
+
+In a sleep, read `bmo/brain_conflicts` before `bmo/brain_duplicates`: a pair set apart leaves both lists.
+
+- `bmo/brain_conflicts` (`limit` 1 to 500; default: 50) answers `pairs` in the shape of `bmo/brain_duplicates`: two
+  of the owner's live orders about one person or room, on one topic. Whether they contradict is yours to judge.
+- Two that contradict: move the older to `pending` with `bmo/brain_move`, its `reason` naming the newer one's id,
+  then set the pair apart with `bmo/brain_apart`, so an older order the owner approves again is not held back again.
+- Two that hold together: set the pair apart.
+- Where the older is fixed, leave both as they stand and tell the owner.
+
 ## Duplicates and merges
 
 - `bmo/brain_duplicates` (`limit` 1 to 500; default: 50) answers `pairs`, closest first: `first` and `second`
@@ -196,9 +213,10 @@ has ended with `bmo/brain_move`, naming what shows it; record what still holds w
   repeats or contradicts the fixed one, invalidate that other row.
 - Per pair: merge two that say one thing with `bmo/brain_merge`; write a fuller one with `bmo/brain_learn` and
   `strengthens`; invalidate the older or worse grounded of a contradiction with `bmo/brain_move`; set a distinct
-  pair apart.
-- `bmo/brain_apart` (`pairs`, each two memory ids) records that the two say different things, so no later reading
-  offers them; it answers `recordedCount`.
+  pair apart. Two of the owner's orders that contradict are neither invalidated nor only set apart: settle them as
+  "Orders that contradict" says.
+- `bmo/brain_apart` (`pairs`, each two memory ids) records that the pair is judged, so no later reading of the
+  duplicates or the conflicts offers it; it answers `recordedCount`.
 - `bmo/brain_merge`: `memory_ids` (required, two or more live ids), `type` and `text` (required, holding what each
   said), `importance` (default: the highest merged). Each merged row is superseded. It answers `id`, `type`, `status`, `supersedes`.
 
