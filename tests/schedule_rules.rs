@@ -1,0 +1,253 @@
+//! How a schedule's rules become turns: together, counted, taken out, moved, and waiting on something.
+
+use bmo_brain::schedule::{Defaults, Heard, Name, Next, Told, local, settle};
+use bmo_brain_client::Schedule;
+use serde_json::{Value, json};
+
+use crate::support::schedule::{SEOUL, World, at, date, first, ruled, settled, shown, turns, written};
+
+fn daily_at(time: &str) -> Value {
+  json!({ "every": { "unit": "day", "times": [{ "at": time }] } })
+}
+
+fn heard(event: &'static str, id: &str, shown: &str) -> (&'static str, Heard) {
+  (event, Heard { id: id.to_owned(), at: at(shown) })
+}
+
+#[test]
+fn rules_join_and_one_moment_rings_once() {
+  let both = settled(json!({
+    "rules": [daily_at("09:00"), { "at": ["2026-12-25T09:00", "2026-12-25T12:00"] }]
+  }));
+
+  assert_eq!(shown(&both, 3, &World::default()), ["2026-12-25 09:00", "2026-12-25 12:00", "2026-12-26 09:00"]);
+}
+
+#[test]
+fn a_count_includes_the_turns_taken_out_and_until_is_the_last_moment() {
+  let world = World::default();
+  let mut three = daily_at("09:00");
+  three["count"] = json!(3);
+  let counted = settled(json!({ "rules": [three], "except": [{ "dates": ["2026-12-26"] }] }));
+  assert_eq!(shown(&counted, 5, &world), ["2026-12-25 09:00", "2026-12-27 09:00"]);
+  assert_eq!(first(&counted, at("2026-12-27 09:00"), &world), Next::Ended);
+
+  let mut through = daily_at("09:00");
+  through["until"] = json!("2026-12-26T09:00");
+  assert_eq!(shown(&ruled(through), 5, &world), ["2026-12-25 09:00", "2026-12-26 09:00"]);
+}
+
+#[test]
+fn a_turn_on_a_day_off_moves_to_a_working_day() {
+  let world = World { holidays: vec![date("2027-01-01")], ..World::default() };
+  let on_the_first = |shift: &str| {
+    settled(json!({
+      "rules": [{ "every": { "unit": "month", "days": [{ "monthDays": [1] }], "times": [{ "at": "09:00" }] } }],
+      "shift": shift
+    }))
+  };
+
+  // The first of January is a holiday; the first of May 2027 a Saturday.
+  assert_eq!(shown(&on_the_first("before"), 2, &world), ["2026-12-31 09:00", "2027-02-01 09:00"]);
+  assert_eq!(shown(&on_the_first("after"), 2, &world), ["2027-01-04 09:00", "2027-02-01 09:00"]);
+}
+
+#[test]
+fn a_change_takes_out_or_moves_one_turn_wherever_it_goes() {
+  let world = World::default();
+  let changed = |changes: Value| settled(json!({ "rules": [daily_at("09:00")], "changes": changes }));
+  let turn = |day: &str| at(&format!("{day} 09:00"));
+
+  let skipped = changed(json!([{ "turn": turn("2026-12-26") }]));
+  assert_eq!(shown(&skipped, 2, &world), ["2026-12-25 09:00", "2026-12-27 09:00"]);
+
+  let earlier = changed(json!([{ "turn": turn("2027-03-01"), "to": "2026-12-25T07:00" }]));
+  let found = turns(&earlier, written(), 2, &world);
+  assert_eq!((found[0].at, &found[0].name), (at("2026-12-25 07:00"), &Name::At(turn("2027-03-01"))));
+  assert_eq!(found[1].at, turn("2026-12-25"));
+
+  let later = changed(json!([{ "turn": turn("2026-12-25"), "to": "2026-12-26T18:00" }]));
+  assert_eq!(shown(&later, 2, &world), ["2026-12-26 09:00", "2026-12-26 18:00"]);
+}
+
+#[test]
+fn added_turns_ring_beside_the_rules_and_after_them() {
+  let added = settled(json!({
+    "rules": [{ "at": ["2026-12-26T09:00"] }],
+    "also": ["2026-12-25T09:00", "2027-08-01T09:00"]
+  }));
+
+  assert_eq!(
+    shown(&added, 5, &World::default()),
+    ["2026-12-25 09:00", "2026-12-26 09:00", "2027-08-01 09:00"]
+  );
+}
+
+#[test]
+fn every_other_week_counts_whole_weeks() {
+  let fortnight = ruled(json!({ "every": {
+    "n": 2, "unit": "week", "days": [{ "weekdays": ["monday", "friday"] }], "times": [{ "at": "09:00" }]
+  } }));
+
+  assert_eq!(
+    shown(&fortnight, 3, &World::default()),
+    ["2026-12-25 09:00", "2027-01-04 09:00", "2027-01-08 09:00"]
+  );
+}
+
+#[test]
+fn minutes_are_elapsed_time_on_the_days_allowed() {
+  let often = ruled(json!({ "every": { "n": 90, "unit": "minute", "days": [{ "kinds": ["weekend"] }] } }));
+
+  assert_eq!(
+    shown(&often, 3, &World::default()),
+    ["2026-12-26 01:00", "2026-12-26 02:30", "2026-12-26 04:00"]
+  );
+}
+
+#[test]
+fn a_turn_counted_from_done_is_counted_again_once_it_is_done() {
+  let after = ruled(json!({ "every": { "n": 3, "unit": "day", "from": "done" }, "count": 3 }));
+  let mut world = World::default();
+  // Before anything is done each turn is counted from the one before it.
+  assert_eq!(shown(&after, 5, &world), ["2026-12-27 10:00", "2026-12-30 10:00", "2027-01-02 10:00"]);
+
+  world.told = Told { last: Some(at("2026-12-27 10:00")), count: 1 };
+  world.done = Some(at("2026-12-28 18:00"));
+  let Next::Due(due) = first(&after, at("2026-12-28 18:00"), &world) else { panic!("a turn") };
+  assert_eq!(due.at, at("2026-12-31 18:00"));
+
+  world.told.count = 3;
+  assert_eq!(first(&after, at("2026-12-31 18:00"), &world), Next::Ended);
+}
+
+/// Written now, neither the moment of writing nor a turn of the count is lost to it.
+#[test]
+fn a_counted_rule_rings_as_often_as_it_says() {
+  let world = World::default();
+  let hourly = ruled(json!({ "every": { "n": 3, "unit": "hour" }, "count": 3 }));
+  assert_eq!(shown(&hourly, 5, &world), ["2026-12-24 13:00", "2026-12-24 16:00", "2026-12-24 19:00"]);
+
+  let daily = ruled(json!({ "every": { "unit": "day" }, "count": 2 }));
+  assert_eq!(shown(&daily, 5, &world), ["2026-12-25 10:00", "2026-12-26 10:00"]);
+}
+
+#[test]
+fn a_turn_beside_another_follows_it_and_waits_while_it_may_still_come() {
+  let before = ruled(json!({ "near": { "of": { "memory": 7 }, "offset": { "hours": -1 } } }));
+  let mut world = World { source: vec![at("2026-12-28 15:00")], source_open: true, ..World::default() };
+  assert_eq!(shown(&before, 2, &world), ["2026-12-28 14:00"]);
+  assert_eq!(first(&before, at("2026-12-28 14:00"), &world), Next::Waiting);
+
+  world.source_open = false;
+  assert_eq!(first(&before, at("2026-12-28 14:00"), &world), Next::Ended);
+}
+
+#[test]
+fn a_signal_in_time_leaves_no_deadline() {
+  let either = ruled(json!({ "on": { "event": "spoken", "by": "2026-12-28T09:00" } }));
+  let mut world = World::default();
+  let deadline = turns(&either, written(), 3, &world);
+  assert_eq!(deadline.iter().map(|due| due.name.clone()).collect::<Vec<_>>(), [Name::Deadline(at("2026-12-28 09:00"))]);
+
+  world.heard = vec![heard("spoken", "s1", "2026-12-25 11:00")];
+  let found = turns(&either, written(), 3, &world);
+  assert_eq!((found.len(), &found[0].name), (1, &Name::Signal("s1".to_owned())));
+  assert_eq!(first(&either, found[0].at, &world), Next::Ended);
+}
+
+#[test]
+fn a_signal_is_waited_for_once_or_each_time() {
+  let mut world = World::default();
+  let once = ruled(json!({ "on": { "event": "deployed", "offset": { "minutes": 5 } } }));
+  let each = ruled(json!({ "on": { "event": "deployed", "each": true } }));
+  assert_eq!(first(&once, written(), &world), Next::Waiting);
+
+  // One heard before the promise was written is not its own.
+  world.heard = vec![
+    heard("deployed", "s0", "2026-12-24 09:00"),
+    heard("deployed", "s1", "2026-12-25 09:00"),
+    heard("deployed", "s2", "2026-12-26 09:00"),
+  ];
+  assert_eq!(shown(&once, 3, &world), ["2026-12-25 09:05"]);
+  assert_eq!(shown(&each, 3, &world), ["2026-12-25 09:00", "2026-12-26 09:00"]);
+  assert_eq!(first(&each, at("2026-12-26 09:00"), &world), Next::Waiting);
+}
+
+#[test]
+fn all_of_several_signals_ring_once_the_last_is_heard() {
+  let both = ruled(json!({ "on": { "all": [{ "event": "deployed" }, { "event": "job-ended" }] } }));
+  let mut world = World { heard: vec![heard("deployed", "s1", "2026-12-25 09:00")], ..World::default() };
+  assert_eq!(first(&both, written(), &world), Next::Waiting);
+
+  world.heard.push(heard("job-ended", "s2", "2026-12-27 09:00"));
+  assert_eq!(shown(&both, 3, &world), ["2026-12-27 09:00"]);
+}
+
+#[test]
+fn a_turn_is_passed_over_where_what_it_waits_against_happened() {
+  let unless = settled(json!({ "rules": [daily_at("09:00")], "unless": [{ "event": "spoken" }] }));
+  let world = World { heard: vec![heard("spoken", "s1", "2026-12-24 12:00")], ..World::default() };
+
+  assert_eq!(shown(&unless, 2, &world), ["2026-12-26 09:00", "2026-12-27 09:00"]);
+}
+
+#[test]
+fn a_pause_holds_turns_back_until_its_end() {
+  let paused = |pause: Value| settled(json!({ "rules": [daily_at("09:00")], "paused": pause }));
+  let world = World::default();
+
+  assert_eq!(first(&paused(json!({})), written(), &world), Next::Paused);
+  assert_eq!(shown(&paused(json!({ "until": "2027-01-05T09:00" })), 1, &world), ["2027-01-05 09:00"]);
+}
+
+#[test]
+fn a_year_of_holidays_nobody_confirmed_marks_the_turn() {
+  let world = World { unconfirmed: vec![2027], ..World::default() };
+  let working = ruled(json!({ "every": { "unit": "day", "days": [{ "kinds": ["workday"] }] } }));
+  let found = turns(&working, at("2026-12-30 10:00"), 2, &world);
+
+  assert_eq!(found.iter().map(|due| due.unconfirmed).collect::<Vec<_>>(), [false, true]);
+}
+
+#[test]
+fn a_schedule_nothing_can_meet_is_said_to_be_unfound_and_not_ended() {
+  let never = settled(json!({ "rules": [daily_at("09:00")], "except": [{ "range": { "from": "2000-01-01", "to": "2500-01-01" } }] }));
+
+  assert_eq!(first(&never, written(), &World::default()), Next::Unfound);
+}
+
+#[test]
+fn a_span_from_now_is_stored_as_its_moment() {
+  let soon = ruled(json!({ "in": { "days": 1, "hours": 2 } }));
+
+  assert_eq!(soon.rules[0].after, None);
+  assert_eq!(shown(&soon, 2, &World::default()), ["2026-12-25 12:00"]);
+
+  // The second 01:30 of the night the clocks go back has no name of its own on that zone's clocks.
+  let repeated = bmo_brain::schedule::instant(chrono_tz::UTC, "2027-11-07T06:30:00".parse().expect("a time"));
+  let written: Schedule = serde_json::from_value(json!({ "rules": [{ "in": { "hours": 1 } }] })).expect("the grammar");
+  let defaults = Defaults { zone: "America/New_York", country: None };
+  let settled = settle(written, repeated - 3_600_000, defaults).expect("a schedule");
+  assert_eq!(turns(&settled, 0, 1, &World::default())[0].at, repeated);
+  assert_eq!(local(SEOUL, repeated).to_string(), "2027-11-07 15:30:00");
+}
+
+#[test]
+fn what_the_grammar_cannot_read_is_refused() {
+  let parsed = |schedule: Value| serde_json::from_value::<Schedule>(schedule);
+  assert!(parsed(json!({ "rules": [{ "at": [], "untill": "2027-01-01T00:00" }] })).is_err());
+  assert!(parsed(json!({ "rules": [{ "every": { "unit": "day", "time": [] } }] })).is_err());
+
+  let refused = |schedule: Value| {
+    let defaults = Defaults { zone: "Asia/Seoul", country: None };
+    settle(parsed(schedule).expect("the grammar"), written(), defaults).expect_err("a refusal")
+  };
+  refused(json!({ "rules": [{}] }));
+  refused(json!({ "rules": [{ "at": ["2027-01-01T09:00"], "in": { "days": 1 } }] }));
+  refused(json!({ "rules": [{ "every": { "unit": "day" } }], "zone": "Mars/Olympus" }));
+  refused(json!({ "rules": [{ "every": { "n": 4, "unit": "minute" } }], "condition": "the build is green" }));
+  refused(json!({ "rules": [{ "every": { "unit": "day", "times": [{ "sun": { "event": "set" } }] } }] }));
+  // With no country, nothing can say which days are holidays.
+  refused(json!({ "rules": [{ "every": { "unit": "day", "days": [{ "kinds": ["off"] }] } }] }));
+}

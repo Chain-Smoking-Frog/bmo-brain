@@ -4,6 +4,7 @@
 mod account;
 mod classifier;
 mod reranker;
+pub mod schedule;
 mod scratch;
 
 pub use account::Account;

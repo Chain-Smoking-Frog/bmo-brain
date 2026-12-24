@@ -17,6 +17,7 @@ pub mod mcp;
 pub mod naming;
 pub mod nodes;
 pub mod openapi;
+pub mod schedule;
 pub mod store;
 pub mod tending;
 pub mod tool_env;

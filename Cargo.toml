@@ -19,8 +19,14 @@ bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 # The account service's relations and caller checks, as the base's chain client asks them.
 bmo-chain = { path = "../../base/chat/chain" }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+# The IANA time zones a schedule is written in.
+chrono-tz = "0.10.4"
 clap = { version = "4.5.40", features = ["derive", "env"] }
 futures-util = "0.3.34"
+# The machine's own time zone, for a schedule that names none.
+iana-time-zone = "0.1.65"
+# The Korean and Chinese lunisolar calendars.
+icu_calendar = "~2.3"
 regex = "1.12"
 reqwest = { version = "0.13.5", features = ["json", "query", "stream"] }
 rmcp = { version = "3.5.0", default-features = false, features = ["server", "transport-io"] }
@@ -30,6 +36,8 @@ schemars = "1.0.4"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.138"
 sha2 = "0.10.9"
+# Sunrise and sunset.
+sunrise = "3.0.0"
 sqlx = { version = "0.8.6", default-features = false, features = [
   "json",
   "macros",
@@ -63,8 +71,12 @@ bmo-brain-client.workspace = true
 bmo-app-transport = { workspace = true, features = ["serve"] }
 # What the account service says of the unit that called, and the relations the brain declares there.
 bmo-chain.workspace = true
-# The days a sheet and a recall line print.
+# The days a sheet and a recall line print, and the dates a schedule is computed on.
 chrono.workspace = true
+chrono-tz.workspace = true
+iana-time-zone.workspace = true
+icu_calendar.workspace = true
+sunrise.workspace = true
 # The binary's command line.
 clap.workspace = true
 # The event stream.

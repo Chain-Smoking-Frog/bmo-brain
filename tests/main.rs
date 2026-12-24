@@ -34,6 +34,8 @@ mod removals;
 mod rerank;
 mod road;
 mod rooms;
+mod schedule_days;
+mod schedule_rules;
 mod scoring;
 mod screen;
 mod shared;
