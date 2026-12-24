@@ -190,7 +190,8 @@ people is not a promise of yours.
   - `near`: `{"of": {"memory": <id>}, "edge": "start" | "end" | "done", "offset": {"hours": -1}}`, before or
     after another promise, or `{"anchor": {"unit": "...", "key": "..."}}` for a time a unit keeps;
   - `on`: something happening, `{"event": "...", "subjects": [...], "each": false, "offset": {}, "by": "..."}`,
-    or `{"all": [...]}` once all have happened;
+    or `{"all": [...]}` once all have happened. One you are told of late rings as it is told, where its `offset` has
+    passed by then;
 
   and may have `start`, `until`, `count` and its own `zone`.
 - `days`: sets of `weekdays` (`monday` …), `kinds` (`weekday`, `weekend`, `workday`, `off`), `holiday` (`[]`
@@ -236,7 +237,7 @@ answers the memory's new `memoryId`: go on with that one.
 | `set` | `schedule` | replaces the whole schedule: start from the one `brain_list` shows |
 | `skip` | `turn` (default: the next) | that turn does not ring |
 | `move` | `to`, `turn` | that turn rings at `to` instead |
-| `pause` | `until` (default: until resumed) | holds every turn back |
+| `pause` | `until` (default: until resumed) | holds every turn back; those that fall in it do not ring after it, save that something told late in a pause with an `until` rings once as it ends. Without an `until` that does not ring either |
 | `resume` | | rings again |
 | `done` | | finishes the turn told; the promise goes on to its next |
 | `remove` | | takes the time off; the memory and its words stay |

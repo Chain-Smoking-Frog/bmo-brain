@@ -1170,8 +1170,14 @@ a `pending` row does not ring, and an org brain takes none.
 - **A signal's turn** rings the rule's `offset` after the signal happened. One told late, its moment already read past,
   rings no sooner than it was told: at once where the offset has passed by then, never a whole offset after the
   telling, so a ring that comes in between tells of it too. Its `until` and `by` count it from the telling, and one of
-  `unless` told late stops no turn. A turn that falls in a pause with an end does not ring after it, one told late in
-  the pause neither.
+  `unless` told late stops no turn.
+- **A pause with an end** rings no turn that falls in it, save that of a signal told late in it. That one rings once as
+  the pause ends, or after it where its offset runs on past the end, and those that meet at the end are one telling;
+  a pause lifted early rings it at once, a longer one at its new end. The promise's row keeps the signal's id until its
+  turn has rung or was passed over, through every edit, version, merge and undoing of a merge, and the signal is kept
+  as long. Rules written anew count its offset from when they were written. A `pending` or closed row lets go of it, and
+  a brain file carries none. In a pause without an end a signal told late does not ring, nor once the promise is
+  resumed; one held back already as the pause lost its end still does.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in
@@ -1218,17 +1224,18 @@ brain counts」) are its own, let go with it, as are the times of its recalls.
   service rewrites that record to name the baseline alone, in one transaction, and touches no table and no
   row. A database whose record names only part of them is refused at start, with the version it stopped
   at; it is brought to the last release before 1.0.0 by that release first.
-- **A version from before the held back orders does not start on a database they ran on,** since the record names
-  a migration it does not hold. Going back takes four steps in order: stop the service, back the database up, run
-  `docs/held-back-orders-undo.sql`, start the earlier version. The SQL closes every order still held back as
-  `invalidated` with its reason kept, drops who held an order back and every verdict on a pair of orders, and
-  takes the migration out of the record; the later version runs the migration anew when it starts. The version
-  just before reads brain files of shape 1 to 8 and not shape 9, so the brain is exported again from it. The
-  schedules and their tables are an earlier migration's, and stay.
-- **The record's row is never deleted alone.** The earlier version then starts, but does not read who held an order
-  back, so a caller with the service token can approve one, and the later version fails to start, since the column
-  and the table it adds stand already. The same SQL mends such a database; an order approved meanwhile stays
-  approved.
+- **A version from before the held back orders does not start on a database they ran on,** since the record
+  names migrations it does not hold, theirs and that of the signals a pause holds back. Going back takes four
+  steps in order: stop the service, back the database up, run `docs/held-back-orders-undo.sql`, start the
+  earlier version. The SQL closes every order still held back as `invalidated` with its reason kept, drops who
+  held an order back, every verdict on a pair of orders and the signals a pause holds back, and takes both
+  migrations out of the record; the later version runs them anew when it starts. The version just before reads
+  brain files of shape 1 to 8 and not shape 9, so the brain is exported again from it. The schedules and their
+  tables are an earlier migration's, and stay but for that one column.
+- **The records' rows are never deleted alone.** The earlier version then starts, but does not read who held an
+  order back, so a caller with the service token can approve one, and the later version fails to start, since
+  the columns and the table it adds stand already. The same SQL mends such a database; an order approved
+  meanwhile stays approved.
 
 ## The screen
 

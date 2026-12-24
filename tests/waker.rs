@@ -787,7 +787,8 @@ async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
       .await
       .unwrap();
 
-    let asked = now() + 1;
+    // The second signal's moment, and the ring's, are later than the edit's own.
+    let asked = now() + MINUTE;
     let ring = async {
       if ringing {
         world.served.store.ring(asked).await.unwrap();
@@ -797,7 +798,7 @@ async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
       let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
       let before = if ringing { 2 } else { 1 };
       locked_out(&mut watching, before).await;
-      tokio::join!(world.changed(promise, ScheduleAction::Skip), async {
+      tokio::join!(world.changed_so(promise, ScheduleAction::Skip, Some(moment(1, "09:00")), None), async {
         locked_out(&mut watching, before + 1).await;
         sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
       })
@@ -808,11 +809,13 @@ async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
     };
     tokio::join!(world.signal("second", "deployed", vec![], asked, None), waiting);
 
-    world.pass(now() + MINUTE).await;
-    world.pass(now() + MINUTE).await;
+    // The ring tells of both signals as one; without it the edit rings the first, due by then, and the second
+    // comes in its time.
+    let told = world.told_by(&[2, 3, 4].map(|minutes| now() + minutes * MINUTE)).await;
     let said = world.said();
-    assert_eq!(said.len(), 1, "{ringing}: {said:?}");
-    assert!(said[0].contains("missed before it: 1"), "{ringing}: {said:?}");
+    assert_eq!(told[1..], if ringing { [1, 1] } else { [2, 2] }, "{ringing}: {said:?}");
+    let as_one = said.iter().filter(|said| said.contains("missed before it: 1")).count();
+    assert_eq!(as_one, usize::from(ringing), "{ringing}: {said:?}");
     assert_eq!(world.next_at(promise).await, Some(moment(2, "09:00")));
   }
 }
@@ -1104,6 +1107,14 @@ async fn a_pause_owes_nothing_for_a_signal_told_in_time_or_a_rule_that_rang() {
     world.signal("in time", "deployed", vec![], now - HOUR / 2, None).await;
     world.changed_so(promise, ScheduleAction::Skip, Some(moment(2, "09:00")), None).await;
     assert_eq!(world.told_by(&after).await, [0, 0], "each: {each}");
+
+    // One told late in a pause with no end is let go of as the promise is resumed.
+    let world = World::new().await;
+    let endless = json!({ "rules": [deployed(each)], "paused": {} });
+    let promise = world.promise("Look at the deployment", endless).await;
+    world.tell_late().await;
+    world.changed(promise, ScheduleAction::Resume).await;
+    assert_eq!(world.told_by(&after).await, [0, 0], "endless, each: {each}");
   }
 
   let world = World::new().await;
