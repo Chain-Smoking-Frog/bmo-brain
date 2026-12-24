@@ -401,6 +401,9 @@ impl Store {
   /// A memory written as a first version.
   pub async fn memory_add(&self, brain_id: i64, body: &NewMemory) -> Held<Memory> {
     let mut tx = self.begin().await?;
+    if body.schedule.is_some() {
+      hold_brain(&mut tx, brain_id).await?;
+    }
     let memory = self.add_in(&mut tx, brain_id, body, now()).await?;
     self.commit(tx).await?;
     Ok(memory)

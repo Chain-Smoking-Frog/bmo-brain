@@ -682,6 +682,13 @@ impl Store {
     Ok(())
   }
 
+  /// A row as it stands once its brain is held, locked with it; none where no such row is.
+  async fn held_row(&self, conn: &mut PgConnection, id: i64) -> Held<Option<MemoryRow>> {
+    let Some(row) = rows_of(&mut *conn, &[id]).await?.pop() else { return Ok(None) };
+    hold_brain(&mut *conn, row.brain_id).await?;
+    Ok(Some(self.row_of(conn, row.brain_id, id, true).await?))
+  }
+
   /// A run undone: its merges taken back, the ties, subjects and types it wrote removed, and the nodes it made
   /// closed where nothing else is tied to them. No row is deleted.
   pub async fn undo_moves(&self, run: &str) -> Held<Undone> {
@@ -707,8 +714,7 @@ impl Store {
     }
     for (merged, olds) in merges.into_iter().rev() {
       let mut tx = self.begin().await?;
-      let rows = rows_of(&mut tx, &[merged]).await?;
-      let Some(new) = rows.first() else {
+      let Some(new) = self.held_row(&mut tx, merged).await? else {
         continue;
       };
       // Already taken back by an undo that stopped midway.
@@ -770,7 +776,7 @@ impl Store {
 
     for (memory, before) in of("row") {
       let mut tx = self.begin().await?;
-      let Some(row) = rows_of(&mut tx, &[*memory]).await?.pop() else {
+      let Some(row) = self.held_row(&mut tx, *memory).await? else {
         continue;
       };
       if !row.status()?.is_live() {
@@ -808,13 +814,12 @@ impl Store {
 
     for (node, _) in of("node") {
       let mut tx = self.begin().await?;
-      let Some(row) = rows_of(&mut tx, &[*node]).await?.pop() else {
+      let Some(row) = self.held_row(&mut tx, *node).await? else {
         continue;
       };
       if !row.status()?.is_live() {
         continue;
       }
-      hold_brain(&mut tx, row.brain_id).await?;
       if unlinked(&mut tx, *node).await.is_err() {
         came.left += 1;
         continue;

@@ -259,10 +259,10 @@ impl Store {
     let embedded = self.embed_words(words.into_iter().collect()).await;
     let mut tx = self.begin().await?;
     let brain = brain_of(&mut tx, brain_id).await?;
-    // Held before anything is locked or published, the order every writer of a node or a standing row takes its
-    // locks in.
+    // Held before anything is locked or published, the order every writer of a node, a standing row or a schedule
+    // takes its locks in.
     let makes_nodes = wanted.iter().any(|(.., wants)| !wants.is_empty());
-    if makes_nodes || body.strengthens.is_some() || !body.replaces.is_empty() {
+    if makes_nodes || body.strengthens.is_some() || !body.replaces.is_empty() || body.schedule.is_some() {
       hold_brain(&mut tx, brain_id).await?;
     }
     let standing = judged_by_keys(&mut tx, brain_id, body.standing, &body.subjects, body.shared).await?;

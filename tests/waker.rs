@@ -5,13 +5,14 @@ use crate::support;
 
 use bmo_brain::waker;
 use bmo_brain_client::{
-  AnchorBody, MemoryMove, MemoryStatus, NewMemory, Occurrence, PersonJoin, RunStanding, Schedule,
-  ScheduleAction, ScheduleChange, ScheduleStatus,
+  AnchorBody, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Occurrence, PersonJoin, RunStanding,
+  Schedule, ScheduleAction, ScheduleChange, ScheduleStatus,
 };
 use chrono::DateTime;
 use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
 use support::receiver::{PRIVATE_ROOM, SILENT, StandIn};
-use support::{Served, brain_for, brain_of, console, refused, subject, until};
+use support::{Served, brain_for, brain_of, console, locked_out, refused, subject, until};
 
 const MINUTE: i64 = 60 * 1000;
 const HOUR: i64 = 60 * MINUTE;
@@ -529,4 +530,38 @@ async fn a_promise_near_an_order_held_back_waits_for_its_approval_and_is_not_clo
   world.moved(order, MemoryStatus::Active).await;
   let status = world.status(promise).await;
   assert_eq!((status.standing, status.next_at), (RunStanding::Due, Some(moment(2, "08:00"))));
+}
+
+#[tokio::test]
+async fn a_promise_worded_anew_as_it_rings_is_told_and_takes_its_new_words() {
+  let world = World::new().await;
+  let promise = world.promise("Water the plants", daily()).await;
+  let store = &world.served.store;
+  let nine = moment(1, "09:00");
+  let mut holding = PgConnection::connect(&world.served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; LOCK TABLE schedule_tellings IN SHARE MODE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  let anew = MemoryVersion {
+    text: Some("Water the ferns".to_owned()),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  // The ring is stopped at its telling before the new version comes.
+  let versioned = async {
+    locked_out(&mut watching, 1).await;
+    tokio::join!(world.served.client.memory_version(world.brain, promise, &anew), async {
+      locked_out(&mut watching, 2).await;
+      sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+    })
+  };
+  let (rung, (versioned, ())) = tokio::join!(store.ring(nine), versioned);
+
+  rung.unwrap();
+  versioned.unwrap();
+  let owed = store.owed_tellings(nine).await.unwrap();
+  assert_eq!(owed.iter().map(|owed| owed.text.as_str()).collect::<Vec<_>>(), ["Water the ferns"]);
 }

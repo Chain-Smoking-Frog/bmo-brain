@@ -15,6 +15,7 @@ use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection};
 
 use super::brains::brain_of;
+use super::nodes::hold_brain;
 use super::orgs::PERSON;
 use super::versions::MemoryRow;
 use super::waking::ring_state;
@@ -1060,6 +1061,7 @@ impl Store {
   /// One memory's promise and what it is doing.
   pub async fn schedule_status(&self, brain_id: i64, id: i64) -> Held<ScheduleStatus> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let status = self.status_in(&mut tx, brain_id, id).await?;
     self.commit(tx).await?;
     Ok(status)
@@ -1075,6 +1077,7 @@ impl Store {
     super::brains::given("actorName", &body.actor_name)?;
     let at = now();
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let (row, mut schedule) = self.promised(&mut tx, brain_id, id, true).await?;
     let written = match body.action {
       ScheduleAction::Done => {
@@ -1189,7 +1192,10 @@ impl Store {
     let at = now();
     let mut tx = self.begin().await?;
     let brain = match body.brain_id {
-      Some(id) => brain_of(&mut tx, id).await?,
+      Some(id) => {
+        hold_brain(&mut tx, id).await?;
+        brain_of(&mut tx, id).await?
+      }
       None => Brain {
         id: 0,
         kind: BrainKind::Agent,

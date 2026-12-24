@@ -9,12 +9,13 @@ use bmo_brain::base::ClassifierConfig;
 use bmo_brain::nodes::{Run, propose, read_proposal};
 use bmo_brain::store::moves::{Proposal, ProposedRow, ProposedSame};
 use bmo_brain_client::{
-  BrainClient, MemoriesQuery, MemoryMove, MemoryStatus, NewBrain, NewMemory, SubjectKey,
+  BrainClient, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewMemory, SubjectKey,
 };
 use serde_json::{Value, json};
 
 use crate::support;
-use support::{Served, brain_of, subject};
+use sqlx::{Connection, PgConnection};
+use support::{Served, brain_of, locked_out, subject};
 
 /// What the stand-in says of the memories of one ask: the fence's rows are tied, a situation row judged a rule or,
 /// where it says "stands", a state; every person offered to a row is taken; a row saying "nowhere" names a matter never offered, and one memory that was not asked about is answered too.
@@ -377,4 +378,51 @@ async fn a_proposal_ties_a_person_only_to_words_that_name_them_and_never_the_age
   tied.sort();
   assert_eq!(tied, expected);
   gateway.abort();
+}
+
+#[tokio::test]
+async fn an_undo_leaves_a_merged_row_worded_anew_as_it_began_alone_live() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let one = added(client, brain, "fact", "The fence paint is in the shed.", vec![]).await;
+  added(client, brain, "fact", "The fence paint is in the shed today.", vec![]).await;
+  let rows = served.store.movable(brain, None).await.unwrap();
+  let proposal = Proposal {
+    same: vec![ProposedSame {
+      brain,
+      keep: one,
+      memories: rows.iter().map(|row| (row.id, row.was())).collect(),
+    }],
+    ..Default::default()
+  };
+  let applied = served.store.apply_moves("run-a", &proposal).await.unwrap();
+  assert_eq!((applied.merged, applied.failures.len()), (2, 0), "{:?}", applied.failures);
+  let merged = standing(client, brain).await[0].0;
+  let mut holding = PgConnection::connect(&served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; LOCK TABLE order_verdicts IN SHARE MODE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  let anew = MemoryVersion {
+    text: Some("The fence paint is in the barn.".to_owned()),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  // The version is written and not yet kept as the undo reads the merged row.
+  let undone = async {
+    locked_out(&mut watching, 1).await;
+    tokio::join!(served.store.undo_moves("run-a"), async {
+      locked_out(&mut watching, 2).await;
+      sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+    })
+  };
+  let (versioned, (undone, ())) = tokio::join!(client.memory_version(brain, merged, &anew), undone);
+
+  let undone = undone.unwrap();
+  assert_eq!((undone.unmerged, undone.left), (0, 2));
+  let live: Vec<i64> = standing(client, brain).await.iter().map(|row| row.0).collect();
+  assert_eq!(live, [versioned.unwrap().id]);
 }

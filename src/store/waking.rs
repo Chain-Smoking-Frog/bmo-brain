@@ -7,6 +7,7 @@ use bmo_brain_client::{Edge, MemoryMove, MemoryStatus, NearSource, Schedule, Sch
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection};
 
+use super::nodes::hold_brain;
 use super::schedules::{
   Counted, Open, SCHEDULE_ENDED, State, facts, leaning_on, lineage_of, refresh_schedule, state_of,
 };
@@ -176,6 +177,7 @@ impl Store {
 
   async fn ring_one(&self, brain_id: i64, lineage: i64, at: i64) -> Held<()> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let Some(state) = state_of(&mut tx, lineage).await? else { return Ok(()) };
     if state.next_at.is_none_or(|due| due > at) {
       return Ok(());
@@ -189,6 +191,7 @@ impl Store {
   /// The open turn told once more, unless it is done with: paused, stopped, or its `until` heard.
   async fn ring_again(&self, brain_id: i64, lineage: i64) -> Held<()> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let Some(state) = state_of(&mut tx, lineage).await? else { return Ok(()) };
     let again_at: Option<i64> = sqlx::query_scalar("SELECT again_at FROM schedules WHERE lineage_id = $1")
       .bind(lineage)
@@ -239,6 +242,7 @@ impl Store {
         .await?;
     for (brain_id, lineage, memory) in ended {
       let mut tx = self.begin().await?;
+      hold_brain(&mut tx, brain_id).await?;
       if awaited_done(&mut tx, brain_id, lineage).await? {
         continue;
       }

@@ -8,10 +8,10 @@ use bmo_brain_client::{
   BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
   DuplicatesQuery, ExportQuery, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove,
   MemoryStatus, MemoryVersion, NewLayer, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall,
-  RecallAsk, RecallPart, Restoration, Schedule, SubjectKey,
+  RecallAsk, RecallPart, Restoration, Schedule, ScheduleAction, ScheduleChange, SubjectKey,
 };
 use sqlx::{Connection, PgConnection};
-use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, refused, subject};
+use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, locked_out, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -933,20 +933,7 @@ async fn both_orders_of_a_pair_told_of_are_worded_anew_at_once_and_stay_a_pair()
   let (good, not) = (worded("Answer the lantern club in good verse.", 3_000), worded(NOT, 4_000));
   // Neither goes on before both wait, so each holds what it locked first.
   let released = async {
-    let from = std::time::Instant::now();
-    loop {
-      let waiting: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-      )
-      .fetch_one(&mut watching)
-      .await
-      .unwrap();
-      if waiting == 2 {
-        break;
-      }
-      assert!(from.elapsed().as_secs() < 60, "{waiting} wait");
-      tokio::task::yield_now().await;
-    }
+    locked_out(&mut watching, 2).await;
     sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
   };
   let (good, not, ()) = tokio::join!(
@@ -959,6 +946,50 @@ async fn both_orders_of_a_pair_told_of_are_worded_anew_at_once_and_stay_a_pair()
   let approval = moved_to(MemoryStatus::Active, None);
   console(&served).memory_move(brain, good, &approval).await.unwrap();
   reopened_alone(client, brain, (good, not)).await;
+}
+
+#[tokio::test]
+async fn a_paused_order_and_the_other_of_a_pair_told_of_worded_anew_at_once_stay_a_pair() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let verse = held_order(client, brain, from_agent(owners(VERSE, 1_000))).await.id;
+  let never = NewMemory {
+    schedule: Some(schedule(serde_json::json!([{ "every": { "unit": "day" } }]))),
+    ..owners(NEVER, 2_000)
+  };
+  let never = client.memory_add(brain, &never).await.unwrap().id;
+  assert_eq!(settled(&served, brain, [verse, never], "told").await, (200, Some(1)));
+  let mut holding = PgConnection::connect(&served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; LOCK TABLE order_verdicts IN SHARE MODE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  let good = worded("Answer the lantern club in good verse.", 3_000);
+  let pause = ScheduleChange {
+    action: ScheduleAction::Pause,
+    actor_name: "writer-a".to_owned(),
+    turn: None,
+    to: None,
+    until: None,
+  };
+  let released = async {
+    locked_out(&mut watching, 2).await;
+    sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+  };
+  let (good, paused, ()) = tokio::join!(
+    client.memory_version(brain, verse, &good),
+    client.schedule_change(brain, never, &pause),
+    released,
+  );
+
+  let (good, paused) = (good.unwrap().id, paused.unwrap().memory_id);
+  assert_ne!(paused, never);
+  let approval = moved_to(MemoryStatus::Active, None);
+  console(&served).memory_move(brain, good, &approval).await.unwrap();
+  reopened_alone(client, brain, (good, paused)).await;
 }
 
 const WHY: &str = "contradicts a later rule";

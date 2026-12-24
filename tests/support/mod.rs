@@ -290,6 +290,24 @@ pub fn console(served: &Served) -> BrainClient {
   served.with_token(CONSOLE_TOKEN).with_http(http)
 }
 
+/// Waits until this many statements of the connection's database wait on a lock.
+pub async fn locked_out(watching: &mut PgConnection, count: i64) {
+  let from = std::time::Instant::now();
+  loop {
+    let waiting: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    )
+    .fetch_one(&mut *watching)
+    .await
+    .unwrap();
+    if waiting == count {
+      return;
+    }
+    assert!(from.elapsed().as_secs() < 60, "{waiting} wait");
+    tokio::task::yield_now().await;
+  }
+}
+
 /// The failure a call came to: its status and code.
 pub fn refused<T: std::fmt::Debug>(answer: bmo_brain_client::Answer<T>) -> (u16, String) {
   match answer {
