@@ -554,15 +554,16 @@ impl Store {
     .bind(&config.model)
     .fetch_all(&self.pool)
     .await?;
-    let mut index = self.vectors.index.write().unwrap_or_else(|poisoned| poisoned.into_inner());
-    index.clear();
-    for (memory_id, brain_id, vector) in rows {
-      if let Some(unit) = unit(&vector) {
-        index.insert(memory_id, Entry { brain_id, unit });
+    let count = {
+      let mut index = self.vectors.index.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+      index.clear();
+      for (memory_id, brain_id, vector) in rows {
+        if let Some(unit) = unit(&vector) {
+          index.insert(memory_id, Entry { brain_id, unit });
+        }
       }
-    }
-    let count = index.len();
-    drop(index);
+      index.len()
+    };
     self.load_experience().await?;
     Ok(count)
   }
