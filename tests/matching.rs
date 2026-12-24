@@ -21,6 +21,7 @@ fn rules() -> Rules {
     recall_nearest: 0,
     // The stand-in's cosines stand under the floor the default weights are made for.
     recall_floor: -1_000.0,
+    recall_ms: 60_000,
     ..Rules::default()
   }
 }

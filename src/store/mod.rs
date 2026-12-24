@@ -28,6 +28,7 @@ pub mod ranking;
 pub(crate) mod reading;
 mod readings;
 pub mod recall;
+mod recall_times;
 pub(crate) mod recalls;
 pub mod rerank;
 pub mod rooms;
@@ -195,6 +196,20 @@ impl Store {
 
   pub(crate) async fn begin(&self) -> Held<Transaction<'static, Postgres>> {
     Ok(self.pool.begin().await?)
+  }
+
+  /// A recall's transaction, whose commit waits for no write to disk: what it records is a use, a mark and a
+  /// count, lost at most with the database's own crash.
+  pub(crate) async fn begin_recall(&self) -> Held<Transaction<'static, Postgres>> {
+    let mut tx = self.begin().await?;
+    sqlx::query("SET LOCAL synchronous_commit = off").execute(&mut *tx).await?;
+    Ok(tx)
+  }
+
+  /// A recall's transaction committed. It publishes no event and writes nothing to embed, so no reader and no
+  /// embedder is told.
+  pub(crate) async fn commit_recall(&self, tx: Transaction<'static, Postgres>) -> Held<()> {
+    Ok(tx.commit().await?)
   }
 
   /// A transaction committed, and every waiting reader told.

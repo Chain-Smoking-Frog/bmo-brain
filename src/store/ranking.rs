@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bmo_brain_client::Memory;
 use sqlx::PgConnection;
@@ -17,6 +18,7 @@ use super::spread::Walk;
 use super::vectors::row_text;
 use super::words::{overlap, row_stems};
 use super::{Held, Store};
+use tokio::time::Instant;
 
 pub(super) const DAY_MS: f64 = 86_400_000.0;
 
@@ -340,25 +342,60 @@ impl Store {
     keep(standing, &places);
   }
 
-  /// Each of these rows given the reranker's score against the turn's words; none where it gave no scores.
-  pub(super) async fn rerank_each(&self, turn: Turn, words: &str, standing: &mut [Weighed]) {
-    let documents: Vec<String> = standing.iter().map(document).collect();
-    if let Some(scores) = self.reranker.scores(turn, words, &documents).await {
-      for (weighed, score) in standing.iter_mut().zip(scores) {
-        weighed.rerank = Some(score);
-      }
+  /// How many of these rows a recall asks the reranker about, of words with a vector or with none.
+  pub(super) fn to_rank(&self, standing: &[Weighed], vectored: bool) -> usize {
+    let most = |rows: i64| usize::try_from(rows.max(0)).unwrap_or(0);
+    if vectored {
+      most(self.rules.rank_rows).min(standing.len())
+    } else {
+      candidates(standing, most(self.rules.rerank_candidates)).len()
     }
   }
 
+  /// The first `rank_rows` of these rows, as they stand, given the reranker's score against the turn's words,
+  /// `rank_turn` to an ask and one ask after another; answers how many were scored. A further ask is made only
+  /// where `left` of the recall's time is no shorter than the last one took, and none after one that failed.
+  pub(super) async fn rerank_each(
+    &self,
+    first: Turn,
+    words: &str,
+    standing: &mut [Weighed],
+    left: impl Fn() -> Duration,
+  ) -> usize {
+    let most = self.to_rank(standing, true);
+    let size = usize::try_from(self.rules.rank_turn).unwrap_or(1).max(1);
+    let mut turn = Some(first);
+    let mut scored = 0;
+    for rows in standing[..most].chunks_mut(size) {
+      let Some(admitted) = turn.take() else {
+        break;
+      };
+      let documents: Vec<String> = rows.iter().map(document).collect();
+      let began = Instant::now();
+      let Some(scores) = self.reranker.scores(admitted, words, &documents).await else {
+        break;
+      };
+      for (weighed, score) in rows.iter_mut().zip(scores) {
+        weighed.rerank = Some(score);
+      }
+      scored += rows.len();
+      let left = left();
+      if left >= began.elapsed() {
+        turn = self.reranker.admit(words, left);
+      }
+    }
+    scored
+  }
+
   /// `rerank_candidates` of these rows (`candidates`), each group of them ordered again by the reranker's scores against the turn's words and cut before the largest drop between two neighbours of at
-  /// least `rerank_cliff`; every row as it stood where the reranker gave no scores.
-  pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) {
+  /// least `rerank_cliff`; every row as it stood where the reranker gave no scores. Answers how many it scored,
+  /// none where it gave no scores.
+  pub(super) async fn rerank(&self, turn: Turn, words: &str, standing: &mut Vec<Weighed>) -> Option<usize> {
     let most = usize::try_from(self.rules.rerank_candidates.max(0)).unwrap_or(0);
     let places = candidates(standing, most);
     let documents: Vec<String> = places.iter().map(|at| document(&standing[*at])).collect();
-    let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
-      return;
-    };
+    let scores = self.reranker.scores(turn, words, &documents).await?;
+    let scored = scores.len();
     keep(standing, &places);
     standing.truncate(scores.len());
     for (weighed, score) in standing.iter_mut().zip(scores) {
@@ -378,5 +415,6 @@ impl Store {
       kept.extend(group);
     }
     *standing = kept;
+    Some(scored)
   }
 }

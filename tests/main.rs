@@ -30,6 +30,7 @@ mod orgs;
 mod people;
 mod readings;
 mod recall;
+mod recall_times;
 mod removals;
 mod rerank;
 mod road;

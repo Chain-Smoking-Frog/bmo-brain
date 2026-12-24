@@ -3,6 +3,7 @@
 //! threshold alone stands.
 
 use crate::support;
+use crate::vectors::Gateway;
 
 use bmo_brain_client::{
   BrainClient, NewBrain, NewMemory, Recall, RecallAsk, RecallState, Rules, SubjectKey,
@@ -318,7 +319,8 @@ async fn a_long_failure_is_probed_at_the_same_pace_and_the_first_answer_ranks_ag
 async fn a_recall_with_too_little_of_its_time_left_does_not_ask_the_reranker() {
   let gateway = Reranking::new().await;
   let rules = Rules {
-    recall_ms: 150,
+    recall_ms: 60_000,
+    answer_reserve_ms: 60_000,
     ..Rules::default()
   };
   let served = Served::reranking(gateway.config(), rules).await;
@@ -363,4 +365,63 @@ async fn recalls_mostly_left_unranked_by_a_failing_reranker_say_so() {
     (RecallState::Unranked, 5, 0),
     "{health:?}"
   );
+}
+
+#[tokio::test]
+async fn a_later_ask_that_does_not_answer_leaves_the_ranks_of_the_ones_before() {
+  let (embedding, gateway) = (Gateway::new().await, Reranking::new().await);
+  gateway.hang_past(1);
+  let mut config = gateway.config();
+  config.timeout_ms = 5_000;
+  let ruled = Rules {
+    rank_turn: 1,
+    recall_floor: -1_000.0,
+    ..rules()
+  };
+  let served = Served::ranking_by_meaning(embedding.config("stand-in"), config, ruled).await;
+  let client = &served.client;
+  let (brain, _) = orchard(client).await;
+  served.store.embed_backlog().await.unwrap();
+
+  let question = ask(vec![]);
+  let (recall, ()) = tokio::join!(client.recall(brain, &question), async {
+    until(|| gateway.asked().len() == 2).await;
+    later(5).await;
+  });
+
+  let recall = recall.unwrap();
+  assert_eq!(recall.chosen.len(), 3, "{:?}", recall.chosen);
+  assert_eq!(recall.chosen.iter().filter(|c| c.rerank_score.is_some()).count(), 1);
+  assert_eq!(gateway.asked().len(), 2);
+  let health = client.health().await.unwrap().reranker;
+  assert_eq!((health.reranked_asks, health.unreranked_asks), (1, 0));
+}
+
+#[tokio::test]
+async fn asks_cut_by_the_recalls_own_time_do_not_pause_the_reranker() {
+  let gateway = Reranking::new().await;
+  gateway.hang();
+  let mut config = gateway.config();
+  config.timeout_ms = 60_000;
+  let ruled = Rules {
+    answer_reserve_ms: 30_000,
+    ..rules()
+  };
+  let served = Served::reranking(config, ruled).await;
+  let client = &served.client;
+  let (brain, _) = orchard(client).await;
+  let question = ask(vec![]);
+
+  for sent in 1..=3 {
+    let (recall, ()) = tokio::join!(client.recall(brain, &question), async {
+      until(|| gateway.asked().len() == sent).await;
+      later(31).await;
+    });
+    assert!(!ranked(&recall.unwrap()));
+  }
+  assert_eq!(client.health().await.unwrap().reranker.last_error, None);
+  gateway.mend();
+
+  assert!(ranked(&client.recall(brain, &question).await.unwrap()));
+  assert_eq!(gateway.asked().len(), 4);
 }

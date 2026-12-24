@@ -23,9 +23,6 @@ const PAUSE: Duration = Duration::from_secs(2);
 /// The words and the one document a probe asks with.
 const PROBE: &str = "ping";
 
-/// What a recall keeps of its time for what follows the reranker's answer.
-const KEPT_AFTER: Duration = Duration::from_millis(100);
-
 /// The least of a recall's time the reranker is asked in.
 const WAIT_LEAST: Duration = Duration::from_millis(100);
 
@@ -50,7 +47,7 @@ pub struct RerankerConfig {
   /// Where the words and each row's text are cut, by the conservative count of `estimated_tokens`.
   #[serde(default = "default_max_tokens")]
   pub max_tokens: usize,
-  /// The most a recall waits for the reranker's answer, in milliseconds.
+  /// The most one ask waits for the reranker's answer, in milliseconds.
   #[serde(default = "default_timeout_ms")]
   pub timeout_ms: u64,
 }
@@ -95,10 +92,12 @@ struct Standing {
   last_error: Option<String>,
 }
 
-/// One ask a recall was let make: how long it waits, and when it was let.
+/// One ask of the reranker that was let: how long it waits, and when it was let.
 #[derive(Debug)]
 pub(crate) struct Turn {
   patience: Duration,
+  /// Whether the time of who asks allows less than the reranker's own wait.
+  cut: bool,
   sent: Instant,
 }
 
@@ -110,6 +109,8 @@ pub struct Reranker {
   reranked_asks: AtomicI64,
   unreranked_asks: AtomicI64,
   standing: Mutex<Standing>,
+  /// Held by the one ask made past an answer.
+  behind: tokio::sync::Mutex<()>,
 }
 
 impl Reranker {
@@ -122,6 +123,7 @@ impl Reranker {
       reranked_asks: AtomicI64::new(0),
       unreranked_asks: AtomicI64::new(0),
       standing: Mutex::default(),
+      behind: tokio::sync::Mutex::default(),
     }
   }
 
@@ -134,21 +136,27 @@ impl Reranker {
     self.standing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 
-  /// The ask a recall of these words with `left` of its time may make; none where no reranker is named, there
+  /// The turn among the asks made past an answer, one at a time in the process.
+  pub(crate) async fn behind(&self) -> tokio::sync::MutexGuard<'_, ()> {
+    self.behind.lock().await
+  }
+
+  /// The ask of these words with `left` of the asker's time that may be made; none where no reranker is named, there
   /// are no words, too little time is left, or a pause stands.
   pub(crate) fn admit(&self, words: &str, left: Duration) -> Option<Turn> {
     let config = self.config.as_ref()?;
-    let left = left.saturating_sub(KEPT_AFTER);
     if words.trim().is_empty() || left < WAIT_LEAST || self.standing().paused {
       return None;
     }
+    let most = Duration::from_millis(config.timeout_ms);
     Some(Turn {
-      patience: left.min(Duration::from_millis(config.timeout_ms)),
+      patience: left.min(most),
+      cut: left < most,
       sent: Instant::now(),
     })
   }
 
-  /// A recall's failed ask, counted where it was sent since the last one counted; enough of them in a row open
+  /// A failed ask, counted where it was sent since the last one counted; enough of them in a row open
   /// the pause.
   fn failed(self: &Arc<Self>, sent: Instant, why: String) {
     let mut standing = self.standing();
@@ -191,13 +199,15 @@ impl Reranker {
     });
   }
 
-  /// A recall counted whose rows the reranker did not rank.
-  pub(crate) fn passed(&self) {
-    self.unreranked_asks.fetch_add(1, Ordering::Relaxed);
+  /// A recall counted as one whose rows the reranker ranked, or did not.
+  pub(crate) fn counted(&self, ranked: bool) {
+    let asks = if ranked { &self.reranked_asks } else { &self.unreranked_asks };
+    asks.fetch_add(1, Ordering::Relaxed);
   }
 
-  /// Each document's score against the words, in the documents' order, the recall counted as ranked; none where
-  /// the reranker refused, did not answer in time or answered otherwise than with a score for each.
+  /// Each document's score against the words, in the documents' order; none where the reranker refused, did not
+  /// answer in time or answered otherwise than with a score for each. An ask that ran out a wait shorter than the
+  /// reranker's own says nothing of the reranker.
   pub(crate) async fn scores(
     self: &Arc<Self>,
     turn: Turn,
@@ -212,12 +222,12 @@ impl Reranker {
           standing.failures = 0;
           standing.last_error = None;
         }
-        self.reranked_asks.fetch_add(1, Ordering::Relaxed);
         Some(scores)
       }
       Err(why) => {
-        self.failed(turn.sent, why);
-        self.passed();
+        if !(turn.cut && turn.sent.elapsed() >= turn.patience) {
+          self.failed(turn.sent, why);
+        }
         None
       }
     }

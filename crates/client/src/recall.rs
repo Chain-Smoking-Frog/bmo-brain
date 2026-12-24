@@ -259,10 +259,22 @@ pub struct Rules {
   pub read_batch: i64,
   /// The most characters of a row's text and recall condition a question carries.
   pub read_chars: i64,
-  /// The most a reading is waited for, in milliseconds.
+  /// The most an explained ask's reading is waited for, in milliseconds.
   pub read_ms: i64,
-  /// The most asks read at once; an ask past them is not read.
+  /// The most asks read at once; an ask past them waits in line.
   pub reads_at_once: i64,
+  /// The most asks in line, the oldest past it given up.
+  #[serde(skip_serializing)]
+  pub reads_waiting: i64,
+  /// How long, in milliseconds, an ask may wait in line and still be read.
+  #[serde(skip_serializing)]
+  pub read_keep_ms: i64,
+  /// The most one question of a reading from the line is waited for, in milliseconds.
+  #[serde(skip_serializing)]
+  pub read_wait_ms: i64,
+  /// How long, in milliseconds, after a question failed it is asked again.
+  #[serde(skip_serializing)]
+  pub read_retry_ms: i64,
   /// For how long, in milliseconds, an ask of the same words and subjects takes a whole reading's result.
   pub read_reuse_ms: i64,
   /// The newest asks read, of each brain, whose vectors are held for the asks like them.
@@ -299,6 +311,12 @@ pub struct Rules {
   pub actr_threshold: f64,
   /// The most rows past the threshold, the first of their order, the reranker is given.
   pub rerank_candidates: i64,
+  /// Of an ask with a vector: the most rows, first by score, the reranker is asked about within the recall.
+  #[serde(skip_serializing)]
+  pub rank_rows: i64,
+  /// The most rows of one ask of the reranker, the asks made one after another.
+  #[serde(skip_serializing)]
+  pub rank_turn: i64,
   /// The least drop between two neighbouring scores of the reranker at which the searched part is cut.
   pub rerank_cliff: f64,
   /// The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.
@@ -312,6 +330,19 @@ pub struct Rules {
   pub same_session_ms: i64,
   /// The most misses of its searches by words a brain keeps, the newest.
   pub misses_kept: i64,
+  /// How many days the times of a recall are kept. This and the other numbers `/health` leaves out: a client of
+  /// an earlier release refuses a key it does not know.
+  #[serde(skip_serializing)]
+  pub recall_times_days: i64,
+  /// How long before `recall_ms` the waits for the words' vector and the reranker end, in milliseconds.
+  #[serde(skip_serializing)]
+  pub answer_reserve_ms: i64,
+  /// How long before `recall_ms` a recall with no answer yet begins a short one, in milliseconds.
+  #[serde(skip_serializing)]
+  pub short_before_ms: i64,
+  /// How long before `recall_ms` what a recall has is sent, in milliseconds.
+  #[serde(skip_serializing)]
+  pub answer_before_ms: i64,
   /// For how long after a version was superseded a reading says what the previous value was.
   pub previous_value_days: i64,
   /// The share of a condition's words the turn must hold for the condition to match it.
@@ -392,6 +423,10 @@ impl Default for Rules {
       read_chars: 320,
       read_ms: 20_000,
       reads_at_once: 8,
+      reads_waiting: 3_000,
+      read_keep_ms: 12 * 60 * 60 * 1_000,
+      read_wait_ms: 900_000,
+      read_retry_ms: 2_000,
       read_reuse_ms: 24 * 60 * 60 * 1_000,
       asks_kept: 5_000,
       past_floor: 0.45,
@@ -410,12 +445,18 @@ impl Default for Rules {
       actr_decay: 0.5,
       actr_threshold: 0.0,
       rerank_candidates: 40,
+      rank_rows: 48,
+      rank_turn: 8,
       rerank_cliff: 0.3,
       mmr_lambda: 0.7,
       core_fact_cap: 8,
       hit_times_kept: 64,
       same_session_ms: 60 * 60 * 1_000,
       misses_kept: 5_000,
+      recall_times_days: 30,
+      answer_reserve_ms: 300,
+      short_before_ms: 150,
+      answer_before_ms: 50,
       previous_value_days: 30,
       condition_share: 0.5,
       node_similarity: 0.8,

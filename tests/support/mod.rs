@@ -128,6 +128,23 @@ impl Served {
     .await
   }
 
+  /// The service searching by meaning, reranking recall and reading each answered ask.
+  pub async fn ranking_and_reading(
+    embedding: EmbeddingConfig,
+    reranker: RerankerConfig,
+    classifier: ClassifierConfig,
+    rules: Rules,
+  ) -> Served {
+    Self::serving(Setup {
+      classifier: Some(classifier),
+      embedding: Some(embedding),
+      reranker: Some(reranker),
+      rules: Some(rules),
+      ..Setup::default()
+    })
+    .await
+  }
+
   /// The service serving the console bundle built into this folder, where it holds one.
   pub async fn with_bundle(folder: &std::path::Path) -> Served {
     Self::with_bundle_calling(folder, &[]).await
@@ -170,9 +187,11 @@ impl Served {
     let scratch = Scratch::copy().await;
     let pool = PgPoolOptions::new().max_connections(8).connect_with(scratch.options()).await.unwrap();
     let mut store = Store::over(pool).embedding(embedding).reranking(reranker).classifying(classifier);
-    if let Some(rules) = rules {
-      store = store.by(rules);
-    }
+    // A busy machine's recall is not cut short unless a test says when.
+    store = store.by(rules.unwrap_or_else(|| Rules {
+      recall_ms: 60_000,
+      ..Rules::default()
+    }));
     store.load_vectors().await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

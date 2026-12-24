@@ -501,6 +501,11 @@ spoke, the words of the turn, what else the situation is about (`subjects`, such
 and `concepts`, phrases naming what is being done), the session's key and the moment it opened, and the budget.
 The brain answers a block and a list of what it chose.
 
+- **A brain is held in the process.** Its live rows and nodes are read whole as the service starts, before it
+  answers; after that a recall and the clock read again only the rows the store's triggers noted as changed
+  since the last look, whichever connection changed them.
+- **A recall's commit waits for no disk** and wakes no reader of events and no embedder: it publishes nothing
+  and writes nothing to embed.
 - **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
   already: of the core only the instructions its words match are printed, and a row handed before is left out
   rather than marked, after the searched part's cut.
@@ -544,19 +549,24 @@ The brain answers a block and a list of what it chose.
 - **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **An answer is followed by a reading,** where the configuration names a `[classifier]`, of an agent's own turn
   or step that has a vector, a session and is recorded; no answer waits for it. The `read_rows` rows first by
-  score, whether the floor cut them or not, are put to the model in questions of `read_batch` rows asked at once,
-  each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
+  score, whether the floor cut them or not, those the answer did not rank being ranked first (`rank_turn` to an
+  ask, one such ask at a time in the process), are put to the model in questions of `read_batch` rows asked at
+  once, each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
   words as a message or a step (`moment`; a step where unsaid). Each question is asked again once after a
-  failure and all of them are waited for `read_ms` at most; the rows of one that did not answer are neither
-  needed nor passed over. At most `reads_at_once` asks are read at once and the rest are not read. An ask of the
-  same words, subjects and `only` whose questions all answered within `read_reuse_ms` gives its result instead.
+  failure, `read_retry_ms` later, and each is waited for `read_wait_ms` at most; the rows of one that did not
+  answer are neither needed nor passed over. An ask of the same words, subjects and `only` whose questions all
+  answered within `read_reuse_ms` gives its result instead.
+- **At most `reads_at_once` asks are read at once and the rest wait in line,** the newest read first. Past
+  `reads_waiting` the oldest is given up, and one found to have waited over `read_keep_ms` is given up when its
+  turn comes. The line is held in the process, so a restart loses it.
 - **The ask is kept:** its words, subjects and session, the vectors of its words' pieces, and by lineage what it
   was handed, what was needed, what was passed over and what waits.
 - **What the reading picked is handed at the session's next ask,** beyond what that answer carried: the live
   version of each row, after the rules owed and ahead of the found rows, marked `read`, out of the searched
   part's budget first. A row the session holds already is not handed; one an ask's `only` or budget left out
   waits on. A fold leaves nothing waiting. An explained recall reads its own rows, waits for them, answers them
-  past its block and keeps nothing.
+  past its block and keeps nothing; it reads only where fewer than
+  `reads_at_once` asks are being read, and waits `read_ms` at most.
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
   spoke, and what a holder left), and the searched part, chosen by activation. No line of the core runs past
@@ -645,7 +655,10 @@ The brain answers a block and a list of what it chose.
   rumor nobody uses takes its fade besides (「Use」). The searched part holds the rows at `actr_threshold` or
   above, and no count of rows cuts it.
 - **A reranker refines the searched part,** where the configuration names one. Of words with a vector it scores
-  every row that is scored and cuts none. Of words with none, the first `rerank_candidates`
+  every row that is scored and cuts none: within the recall the first `rank_rows` by the score they have
+  without it, `rank_turn` to an ask and one ask after another, so long as the time left is no shorter than the
+  last ask took, one that fails ending them; a row not asked about goes by its unranked score. Of words with
+  none, the first `rerank_candidates`
   rows of the order below are scored against the turn's words, each by its text with its recall condition, put
   in the order of their scores, and cut before the largest drop between two neighbouring scores, where that
   drop is at least `rerank_cliff`; the rows past the candidates are left out. An instruction on its old road
@@ -655,9 +668,21 @@ The brain answers a block and a list of what it chose.
   wait, no row carries a score of its own, and the health answer counts the recalls ranked and those
   not.
 - **The reranker is waited for within the recall's time:** its `timeout_ms`, or what is left of `recall_ms`
-  less 100 ms where that is shorter, and it is not asked where less than 100 ms is so left. The ask names its
-  wait to the gateway in `x-litellm-timeout`, in seconds.
-- **A failing reranker is paused** after 3 failed asks in a row, a failure counting only where its ask was sent
+  less `answer_reserve_ms` where that is shorter, and it is not asked where less than 100 ms is so left. The ask
+  names its wait to the gateway in `x-litellm-timeout`, in seconds. The words' vector is waited for no later
+  than that moment either, past which the recall goes by words alone.
+- **A turn's, a step's and a shared reading's answer leaves within `recall_ms`.** The answer is sent once it is
+  recorded, or `answer_before_ms` before `recall_ms` where the record still runs, which then ends on its own.
+  Where there is no answer `short_before_ms` before `recall_ms`, a short one is read beside it: of a turn the
+  instructions that stand before every turn, the speakers' sheet heads and what is owed, of a step what is owed
+  and not handed yet, of a shared reading nothing. It waits for no model and no held brain, records nothing and
+  reports no consolidation due. At the deadline the recall's own answer is sent where it is ready, else the short
+  one, else an empty block; once another has left, the recall rolls back what it had not committed, so no mark,
+  use or waiting row is taken by an answer no one was given. A refused ask and a failing database are answered as
+  failures. A probe and an explained ask are waited for as long as they take.
+- **A failing reranker is paused** after 3 failed asks in a row, a failure counting only where the reranker
+  refused it or left it unanswered for its `timeout_ms`, not where the recall's time cut it short, and where its
+  ask was sent
   after the last one counted and an answer starting the count again. While paused no recall asks or waits; a
   task of its own asks the reranker a fixed question with one document every 2 seconds, and its first answer
   ends the pause. Its asks are not counted among the recalls ranked or not.
@@ -665,10 +690,13 @@ The brain answers a block and a list of what it chose.
   hour; a probe and a refused ask are not counted, and one whose caller left before its answer is counted as
   cut, with the time up to then. Beside them it counts the readings that ended in that time, `read` and
   `unread`. Its `state` is the first of these that holds, and `well` where none does or
-  fewer than five ended: `late`, more than a fifth ran past `recall_ms`; `unranked`, the reranker ranked none
+  fewer than five ended: `late`, more than a fifth ran past `recall_ms` or were answered short; `unranked`, the reranker ranked none
   of the rows of more than half of those that had rows for it; `words-only`, more than half of those to search
   by meaning searched by words alone. A brain naming no reranker is never `unranked`, and one naming no
   embedding model never `words-only`.
+- **Each of those recalls, and each shared one, leaves its times** once it is answered or left: its whole and
+  stage times, the rows the reranker was to rank and did, whether it searched by meaning and how it ended, with
+  no words of the ask. They are kept `recall_times_days`.
 - **What is owed always stands.** Every live `followup`, `promise`, `check` and `state` row about an `item`
   subject the turn names, and every live `rule` about a `room` or `person` subject it names, its room and its
   speakers among them, and every live `name` about a `person` subject it names, is handed out first in the
@@ -1066,7 +1094,9 @@ administrator reviews each candidate and decides it.
 
 ## What the brain acts on by itself
 
-- **Its clock:** the pruning of its event window, and nothing else.
+- **Its clock,** every minute: it prunes its event window and the recall times older than `recall_times_days`,
+  brings every brain it holds up to the database, deletes the noted changes none of them can still need, and
+  wakes its embedder, which another process's write does not reach.
 - **No call to another unit.** The models its configuration names are asked over the gateway, to embed, to
   rerank, to read an answered ask's rows (「Recall」) and, in a tending a caller asked for, to tie, merge and
   check (「Tending」); what it holds is written by its callers and by that tending. Two of its
@@ -1080,12 +1110,12 @@ keeps the memory; the wait keeps itself.
 
 ## What the brain holds besides brains
 
-Nothing but its event window. Every member a caller reads or writes stands inside a brain: an episode is an
+Its event window, the changes noted for the brains it holds and the times of its recalls. Every member a caller reads or writes stands inside a brain: an episode is an
 `episode` row; a reference piece is a memory of a reference type in a layer; a room's rule is a `rule`
 memory; a wait or a reminder is the wait tool's, outside the brain (「What the brain acts on by itself」); a
 session's loaded documents and its handoff note are the agency's session records. No row is held under a
-caller's opaque scope, and no table stands beside the brains' own: a brain's count of its searches and the
-misses it keeps (「What the brain counts」) are its own, let go with it.
+caller's opaque scope: a brain's count of its searches and the misses it keeps (「What the brain counts」) are its
+own, let go with it, as are the times of its recalls.
 
 ## The schema
 

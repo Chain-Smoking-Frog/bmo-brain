@@ -13,7 +13,7 @@ const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 const HELD_BACK_ORDERS_UNDO: &str = include_str!("../docs/held-back-orders-undo.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 13] = [
+const MIGRATED: [(i64, &str); 14] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -26,6 +26,7 @@ const MIGRATED: [(i64, &str); 13] = [
   (10, "nodes"),
   (11, "asks"),
   (12, "unlisted brains"),
+  (13, "recall pace"),
   (14, "held back orders"),
 ];
 
@@ -122,10 +123,10 @@ fn with_additions(laid: &str) -> String {
        CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
-    .replace("search_counts.brain_id bigint", &format!("{ORDER_VERDICTS}, {PAIR_VERDICTS}, search_counts.brain_id bigint"))
+    .replace("search_counts.brain_id bigint", &format!("{ORDER_VERDICTS}, {PAIR_VERDICTS}, {RECALL_PACE}, search_counts.brain_id bigint"))
     .replace(
       "CREATE UNIQUE INDEX search_counts_pkey",
-      &format!("{ORDER_INDEXES}, {PAIR_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+      &format!("{ORDER_INDEXES}, {PAIR_INDEXES}, {RECALL_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
     ) + ", " + TENDING_INDEXES
 }
 
@@ -138,6 +139,8 @@ const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , te
 const ASKS_INDEXES: &str = "CREATE INDEX asks_by_session ON public.asks USING btree (brain_id, session_key), CREATE INDEX asks_by_time ON public.asks USING btree (brain_id, at), CREATE UNIQUE INDEX asks_pkey ON public.asks USING btree (id)";
 const ORDER_INDEXES: &str = "CREATE INDEX order_verdicts_by_second ON public.order_verdicts USING btree (second_id), CREATE UNIQUE INDEX order_verdicts_pkey ON public.order_verdicts USING btree (first_id, second_id)";
 const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
+const RECALL_PACE: &str = "recall_changes.xid xid8 NO pg_current_xact_id(), recall_changes.brain_id bigint NO , recall_changes.row_id bigint NO , recall_times.id bigint NO , recall_times.brain_id bigint NO , recall_times.at bigint NO , recall_times.purpose text NO , recall_times.total_ms bigint NO , recall_times.reading_ms bigint NO , recall_times.embedding_ms bigint NO , recall_times.ranking_ms bigint NO , recall_times.choosing_ms bigint NO , recall_times.to_rank integer NO , recall_times.ranked integer NO , recall_times.by_meaning boolean YES , recall_times.outcome text NO ";
+const RECALL_INDEXES: &str = "CREATE INDEX recall_changes_by_brain ON public.recall_changes USING btree (brain_id, xid), CREATE INDEX recall_times_by_time ON public.recall_times USING btree (at), CREATE UNIQUE INDEX recall_times_pkey ON public.recall_times USING btree (id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
 // The record's table as the migrator makes it.
@@ -357,7 +360,7 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
 
 #[tokio::test]
 async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
-  for missing in ["held back orders", "unlisted brains"] {
+  for missing in ["held back orders", "recall pace", "unlisted brains"] {
     let bare = Bare::blank().await;
     let mut db = bare.connect().await;
     migrator_without(missing).run(&mut db).await.unwrap();

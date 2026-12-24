@@ -9,8 +9,9 @@ use bmo_brain_client::{
   Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery, ExportQuery, Fold, Folded, Health,
   Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove,
   MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery,
-  Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, SheetQuery, Similar, Subject,
-  SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
+  Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, RecallReport, RecallReportQuery,
+  Recorded, SheetQuery, Similar, Subject, SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery,
+  WireError,
 };
 use bmo_brain_client::{
   ConflictCandidate, ConflictsQuery, ConflictsSettled, ConsoleManifest, ConsoleWords, Consolidated,
@@ -1034,6 +1035,17 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       tag: "health",
       summary: "Readiness and version.",
       answers: vec![(200, json_answer::<Health>(g))],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/recall-times",
+      id: "readRecallTimes",
+      tag: "health",
+      summary: "What the recalls kept in a span of time came to.",
+      parameters: query::<RecallReportQuery>(g),
+      answers: vec![(200, json_answer::<RecallReport>(g))],
+      codes: vec![ErrorCode::BadRequest],
       ..Default::default()
     },
     Route {

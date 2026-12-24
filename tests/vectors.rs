@@ -43,6 +43,7 @@ const CONCEPTS: [&[&str]; 8] = [
 async fn unfloored(config: EmbeddingConfig) -> Served {
   let rules = Rules {
     recall_floor: -1_000.0,
+    recall_ms: 60_000,
     ..Rules::default()
   };
   Served::embedding_by(config, rules).await
@@ -80,7 +81,7 @@ fn embedded(text: &str) -> Vec<f32> {
 #[derive(Clone)]
 pub(crate) struct Gate {
   pub(crate) down: Arc<AtomicBool>,
-  asks: Arc<AtomicUsize>,
+  pub(crate) asks: Arc<AtomicUsize>,
   /// Whether the model named is out of the stand-in's table: it answers every ask for it as a gateway answers
   /// a model it does not hold, naming the model in its own words.
   unknown: Arc<AtomicBool>,
@@ -90,7 +91,7 @@ pub(crate) struct Gate {
   /// The most characters of a text it answers at all, none where zero.
   pub(crate) slow_over: Arc<AtomicUsize>,
   /// Whether it leaves every ask unanswered.
-  hanging: Arc<AtomicBool>,
+  pub(crate) hanging: Arc<AtomicBool>,
   /// The wait each ask named in its header, none where it named none.
   patience: Arc<std::sync::Mutex<Vec<Option<String>>>>,
   /// Every text it was handed, in order.
@@ -845,7 +846,7 @@ async fn a_gateway_that_does_not_answer_is_waited_for_its_time_and_words_alone_a
 }
 
 #[tokio::test]
-async fn recalls_their_callers_left_past_their_time_are_counted_as_cut_and_late() {
+async fn recalls_their_callers_left_before_their_answer_are_counted_as_cut() {
   let gateway = Gateway::new().await;
   let served = unfloored(gateway.config("stand-in")).await;
   let client = &served.client;
@@ -872,7 +873,7 @@ async fn recalls_their_callers_left_past_their_time_are_counted_as_cut_and_late(
     assert!(from.elapsed().as_secs() < 60, "{health:?}");
     tokio::task::yield_now().await;
   };
-  assert_eq!((health.state, health.late), (RecallState::Late, 5), "{health:?}");
+  assert_eq!((health.state, health.late), (RecallState::Well, 0), "{health:?}");
   assert!(health.longest.is_some_and(|longest| longest.cut && longest.total_ms >= 5_000));
 }
 

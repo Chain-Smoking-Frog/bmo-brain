@@ -97,8 +97,39 @@ impl Config {
       ));
     }
 
+    if !(rules.rank_rows >= 0 && rules.rank_turn >= 1) {
+      return Err(format!(
+        "{}: rules.rank_rows is at least 0, and rules.rank_turn at least 1.",
+        path.display()
+      ));
+    }
+
+    if !(rules.reads_at_once >= 1
+      && rules.reads_waiting >= 0
+      && rules.read_keep_ms >= 0
+      && rules.read_wait_ms >= 0
+      && rules.read_retry_ms >= 0)
+    {
+      return Err(format!(
+        "{}: rules.reads_at_once is at least 1, and rules.reads_waiting, rules.read_keep_ms, \
+         rules.read_wait_ms and rules.read_retry_ms at least 0.",
+        path.display()
+      ));
+    }
+
     if rules.read_batch < 1 {
       return Err(format!("{}: rules.read_batch is at least 1.", path.display()));
+    }
+
+    if !(rules.answer_reserve_ms >= 0
+      && rules.answer_before_ms >= 0
+      && rules.short_before_ms >= rules.answer_before_ms)
+    {
+      return Err(format!(
+        "{}: rules.answer_reserve_ms and rules.answer_before_ms are at least 0, and rules.short_before_ms at \
+         least rules.answer_before_ms.",
+        path.display()
+      ));
     }
 
     if !(0.0..=1.0).contains(&rules.searched_share) {

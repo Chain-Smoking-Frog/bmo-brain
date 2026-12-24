@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::tending::Tending;
-use crate::wire::{Event, EventsQuery, Health, Page, WireError};
+use crate::wire::{Event, EventsQuery, Health, Page, RecallReport, RecallReportQuery, WireError};
 use crate::{
   Brain, BrainsQuery, Confirmations, ConflictCandidate, ConflictsQuery, ConflictsSettled, Consolidated,
   ConsolidationQuery, ConsolidationState, Declaration, Declared, DuplicateCandidate, DuplicatesQuery,
@@ -167,6 +167,11 @@ impl BrainClient {
   /// `GET /health`
   pub async fn health(&self) -> Answer<Health> {
     self.answered(self.request(Method::GET, &["health"])).await
+  }
+
+  /// `GET /recall-times`
+  pub async fn recall_times(&self, query: &RecallReportQuery) -> Answer<RecallReport> {
+    self.answered(self.get(&["recall-times"], query)).await
   }
 
   /// `GET /events`, as a page.

@@ -507,7 +507,17 @@ pub(super) fn unit(vector: &[f32]) -> Option<Vec<f32>> {
 }
 
 pub(super) fn dot(a: &[f32], b: &[f32]) -> f32 {
-  a.iter().zip(b).map(|(x, y)| x * y).sum()
+  let length = a.len().min(b.len());
+  let ((a, a_rest), (b, b_rest)) = (a[..length].as_chunks::<8>(), b[..length].as_chunks::<8>());
+  let tail: f32 = a_rest.iter().zip(b_rest).map(|(x, y)| x * y).sum();
+  // Eight sums apart, which the compiler adds at once where one running sum keeps it to one at a time.
+  let mut lanes = [0.0_f32; 8];
+  for (x, y) in a.iter().zip(b) {
+    for ((lane, x), y) in lanes.iter_mut().zip(x).zip(y) {
+      *lane += x * y;
+    }
+  }
+  lanes.iter().sum::<f32>() + tail
 }
 
 /// What of a row is embedded, before it is cut: its text, with its recall condition after it.
