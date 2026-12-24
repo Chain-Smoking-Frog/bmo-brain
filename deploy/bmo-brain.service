@@ -11,6 +11,9 @@ ConditionPathExists=%h/.local/share/bmo/data/env/brain.toml
 Type=simple
 WorkingDirectory=%h/.local/share/bmo-brain/deploy
 ExecStart=%h/.local/share/bmo-brain/deploy/bin/bmo-brain --config %h/.local/share/bmo-brain/deploy/brain.toml serve
+# The allocator keeps an arena for each thread that allocates at once, and each arena holds on to what a recall
+# freed; without a bound the resident size climbs to several gigabytes. Few arenas are used again.
+Environment=MALLOC_ARENA_MAX=2
 Restart=always
 RestartSec=2
 # A stop ends the event streams and lets the calls under way finish, and the unit waits for the service to end
