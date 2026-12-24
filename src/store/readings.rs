@@ -232,11 +232,12 @@ impl Store {
     if pieces.is_empty() {
       pieces = self.piece_vectors(&question.words).await;
     }
-    if !pieces.is_empty() {
+    let vectors = pieces.concat();
+    if !vectors.is_empty() {
       sqlx::query("UPDATE asks SET model = $2, vectors = $3 WHERE id = $1")
         .bind(ask_id)
         .bind(self.vectors.model())
-        .bind(pieces.concat())
+        .bind(&vectors)
         .execute(&self.pool)
         .await?;
     }
@@ -274,6 +275,9 @@ impl Store {
     .bind(judged.complete)
     .execute(&self.pool)
     .await?;
+    if !vectors.is_empty() && !(judged.needed.is_empty() && judged.passed.is_empty()) {
+      self.experience.keep(question.brain_id, ask_id, vectors, self.rules.asks_kept);
+    }
     Ok(true)
   }
 

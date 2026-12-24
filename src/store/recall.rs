@@ -1,6 +1,6 @@
 //! What a turn is handed (docs/design.md, 「Recall」) and a session's fold.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use bmo_brain_client::{Explained, Fold, Memory, Moment, Only, Probed, Recall, RecallAsk, RecallHealth};
@@ -10,12 +10,14 @@ use tokio::task::JoinSet;
 use super::block::{Block, compose};
 use super::brains::{brain_of, given};
 use super::cues::{Cues, Situation};
+use super::experience::Recollection;
 use super::matching::{Matched, Nodes, Turned, UNTIED, instruction};
 use super::misses::Asked;
 use super::ranking::{DAY_MS, Weighed, active_before};
 use super::reading::{Offering, Reading};
 use super::readings::{Candidate, Likeness, Question, Waiting};
 use super::recalls::{Stage, Watch};
+use super::rules::Rules;
 use super::score::{Signals, score};
 use super::shared;
 use super::sheets::sheet_rows;
@@ -99,8 +101,10 @@ struct Search {
   any: bool,
   /// The turn's words as a vector, where they were embedded.
   query: Option<Query>,
-  /// The vectors of the words' last pieces, where the brain's nodes had them embedded.
+  /// The vectors of the words' last pieces, where the brain's nodes or past asks had them embedded.
   pieces: Vec<Vec<f32>>,
+  /// What the past asks like the turn needed and had no need of.
+  recollection: Recollection,
 }
 
 /// The rows chosen for a turn: the block, the rows offered to it part by part, and those appended past it.
@@ -141,7 +145,13 @@ fn lineages(block: &Block, offered: &[Vec<Weighed>; 4]) -> Vec<i64> {
 }
 
 /// What the score reads of a row against the turn.
-fn signals(weighed: &Weighed, situation: &Situation, at: i64) -> Signals {
+fn signals(
+  rules: &Rules,
+  weighed: &Weighed,
+  situation: &Situation,
+  past: &Recollection,
+  at: i64,
+) -> Signals {
   let memory = &weighed.memory;
   // Whether the row is about a subject of this kind, and whether the turn names one of them.
   let bound = |kind: &str, named: &BTreeSet<i64>| {
@@ -152,6 +162,9 @@ fn signals(weighed: &Weighed, situation: &Situation, at: i64) -> Signals {
   let (_, speaker) = bound("person", &situation.people);
   let (in_rooms, here) = bound("room", &situation.people);
   let (of_repositories, repository) = bound("repository", &situation.others);
+  let likeness = |cosine: Option<f64>| {
+    cosine.map_or(0.0, |cosine| (cosine - rules.past_floor).max(0.0) * rules.past_scale)
+  };
   Signals {
     cosine: weighed.vector.unwrap_or(0.0),
     rerank: weighed.rerank,
@@ -161,9 +174,8 @@ fn signals(weighed: &Weighed, situation: &Situation, at: i64) -> Signals {
     other_repository: of_repositories && !repository,
     importance: memory.importance,
     age_days: at.saturating_sub(memory.created_at) as f64 / DAY_MS,
-    // No past ask is kept yet.
-    needed: 0.0,
-    passed: 0.0,
+    needed: likeness(past.needed(memory.lineage_id)),
+    passed: likeness(past.passed(memory.lineage_id)),
   }
 }
 
@@ -370,7 +382,10 @@ impl Store {
     if let Some(reader) = reader {
       brain_of(&mut tx, reader).await?;
     }
-    if purpose != Purpose::Probe && self.vectors.configured() && self.has_nodes(&mut tx, brain_id).await? {
+    if purpose != Purpose::Probe
+      && self.vectors.configured()
+      && (self.experience.holds(brain_id) || self.has_nodes(&mut tx, brain_id).await?)
+    {
       let (store, words) = (self.clone(), ask.words.clone());
       embedding.pieces.spawn(async move { store.piece_vectors(&words).await });
     }
@@ -441,7 +456,7 @@ impl Store {
     watch.enter(Stage::Choosing);
     let mut candidates = Vec::new();
     if let Some(query) = &found.query {
-      candidates = self.by_score(query, &situation, at, &mut found.standing);
+      candidates = self.by_score(query, &situation, &found.recollection, at, &mut found.standing);
     }
     let question = self.question(&turn, &situation, candidates);
     // An explained ask waits for the reading and keeps nothing of it.
@@ -773,6 +788,22 @@ impl Store {
         standing.push(self.weigh(memory, reading, &cues, asked));
       }
     }
+    let recollection = match &query {
+      Some(_) => self.recollect(&mut tx, brain_id, &pieces).await?,
+      None => Recollection::default(),
+    };
+    let close = recollection.needed_by_one_like(self.rules.past_close);
+    if !close.is_empty() {
+      let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
+      for memory in self.needed_before(&mut tx, turn, &close).await? {
+        if !held.contains(&memory.id) && !core_ids.contains(&memory.id) && turn.offering.allows(memory.id) {
+          standing.push(self.weigh(memory, reading, &cues, asked));
+        }
+      }
+      for weighed in &mut standing {
+        weighed.recalled = close.get(&weighed.memory.lineage_id).copied();
+      }
+    }
     let given = Given {
       matched: &matched,
       cues: &cues,
@@ -793,6 +824,7 @@ impl Store {
       standing.into_iter().partition(|weighed| owed_ids.contains(&weighed.memory.id));
     standing.retain(|weighed| {
       weighed.vector.is_some()
+        || weighed.recalled.is_some()
         || weighed.hops != UNTIED
         || weighed.activation.is_some_and(|a| a >= self.rules.actr_threshold)
     });
@@ -809,6 +841,7 @@ impl Store {
         any,
         query,
         pieces,
+        recollection,
       },
     ))
   }
@@ -839,6 +872,7 @@ impl Store {
       || instruction(&weighed.memory) && given.matched.unmigrated(&weighed.memory)
       || given.owed.contains(&weighed.memory.id)
       || weighed.vector.is_some()
+      || weighed.recalled.is_some()
       || weighed.memory.subjects.iter().any(|subject| turn.situation.named.contains(&subject.id))
       || weighed.said
       || weighed.hops != UNTIED
@@ -885,12 +919,33 @@ impl Store {
     )
   }
 
+  /// The live searched rows of these lineages, which past asks close to the turn needed.
+  async fn needed_before(
+    &self,
+    conn: &mut PgConnection,
+    turn: &TurnRead<'_>,
+    close: &HashMap<i64, f64>,
+  ) -> Held<Vec<Memory>> {
+    let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
+      "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND lineage_id = ANY($2) AND status = 'active' \
+       AND NOT node AND NOT (type = ANY($3)) AND ($4::bigint IS NULL OR created_at <= $4) ORDER BY id"
+    ))
+    .bind(turn.brain_id)
+    .bind(close.keys().copied().collect::<Vec<i64>>())
+    .bind(UNSEARCHED.map(str::to_owned).to_vec())
+    .bind(turn.offering.opened_at)
+    .fetch_all(&mut *conn)
+    .await?;
+    self.members(conn, rows).await
+  }
+
   /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut;
   /// answers the best of them, cut or not, for the reading that follows.
   fn by_score(
     &self,
     query: &Query,
     situation: &Situation,
+    past: &Recollection,
     at: i64,
     standing: &mut Vec<Weighed>,
   ) -> Vec<Candidate> {
@@ -900,7 +955,7 @@ impl Store {
       if weighed.vector.is_none() {
         weighed.vector = vectors.get(&weighed.memory.id).map(|mine| f64::from(dot(mine, &query.unit)));
       }
-      let signals = signals(weighed, situation, at);
+      let signals = signals(&self.rules, weighed, situation, past, at);
       weighed.score = Some(score(&self.rules, &signals));
     }
     let by = |weighed: &Weighed| weighed.score.unwrap_or(f64::NEG_INFINITY);

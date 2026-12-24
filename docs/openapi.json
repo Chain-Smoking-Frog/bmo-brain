@@ -3166,6 +3166,12 @@
             "format": "double",
             "type": "number"
           },
+          "asks_kept": {
+            "default": 5000,
+            "description": "The newest asks read, of each brain, whose vectors are held for the asks like them.",
+            "format": "int64",
+            "type": "integer"
+          },
           "bm25_b": {
             "default": 0.75,
             "description": "BM25's `b`: how much a row's length relative to the brain's mean weighs on a matched stem.",
@@ -3265,6 +3271,24 @@
           "node_similarity": {
             "default": 0.8,
             "description": "The cosine at which a node's words and another's are near enough to be asked about before a second node is\nmade.",
+            "format": "double",
+            "type": "number"
+          },
+          "past_close": {
+            "default": 0.75,
+            "description": "The cosine with a past ask from which a row it needed takes one of the `score_active` places first.",
+            "format": "double",
+            "type": "number"
+          },
+          "past_floor": {
+            "default": 0.45,
+            "description": "The cosine with a past ask from which what it needed, and had no need of, counts for or against a row.",
+            "format": "double",
+            "type": "number"
+          },
+          "past_scale": {
+            "default": 5.0,
+            "description": "What a likeness past `past_floor` is multiplied by before its weight.",
             "format": "double",
             "type": "number"
           },
@@ -3463,6 +3487,10 @@
           "read_ms",
           "reads_at_once",
           "read_reuse_ms",
+          "asks_kept",
+          "past_floor",
+          "past_scale",
+          "past_close",
           "recall_ms",
           "bm25_k1",
           "bm25_b",

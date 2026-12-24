@@ -10,6 +10,7 @@ pub mod consolidation;
 mod cues;
 pub mod duplicates;
 pub mod events;
+mod experience;
 pub mod files;
 mod filter;
 pub mod held;
@@ -114,6 +115,7 @@ pub struct Store {
   reading: std::sync::Arc<reading::Kept>,
   recalls: std::sync::Arc<recalls::Recalls>,
   readings: std::sync::Arc<readings::Readings>,
+  experience: std::sync::Arc<experience::Experience>,
   moved: watch::Sender<u64>,
 }
 
@@ -135,6 +137,7 @@ impl Store {
       reading: std::sync::Arc::default(),
       recalls: std::sync::Arc::default(),
       readings: std::sync::Arc::default(),
+      experience: std::sync::Arc::default(),
       moved: watch::Sender::new(0),
     }
   }

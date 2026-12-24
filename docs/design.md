@@ -216,8 +216,9 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
   `supersededBy` naming the new row, its `validTo` the new row's `validFrom` and its `supersededAt` the moment
   of the merge. The new row takes the use of
   the most used among them and the earliest confirmation, so a reading does not forget what the pieces had
-  earned. Nothing is deleted: each merged row stays in its own lineage, pointing at the row
-  that stands for it now.
+  earned. What past asks needed of the merged rows, or had no need of, is said of the new row, a row an ask
+  needed not also passed over by it. Nothing is deleted: each merged row stays in its own lineage, pointing at
+  the row that stands for it now.
 - **A fact that stopped holding is invalidated:** `status` `invalidated`, `validTo` the moment it stopped.
   Nothing points at a replacement. A promise kept or an errand finished is `done`, with `validTo` the moment
   it was done and the text it ended on as a new version where the writer gives one. Whoever moves a row may
@@ -438,13 +439,20 @@ The brain answers a block and a list of what it chose.
   named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
 - **Words with a vector are answered by score.** The rows scored are at most `score_candidates`: the nearest
-  to the words in meaning, then `score_active` places for the most active of the others that words, nodes or the walk brought, an instruction on its old
+  to the words in meaning, then `score_active` places for the rows a past ask close to this one needed and then the most active of the others that words, nodes or the walk brought, an instruction on its old
   road keeping the place it has among the most active. The reranker, where named, scores all of them. A row's
   score is a constant and the sum of each signal under its weight: its cosine with the words, the reranker's
   score, whether it is about a speaker, bound to another room, of a named repository or of another one, its
   importance and its age, and what past asks like this one needed or had no need of; one set of weights holds
   where the reranker answered and another where it did not. Rows go in the order of the score, those at
   `recall_floor` or above and at most `recall_rows`, with no groups, cliff or selection for difference.
+- **Past asks set how strong a row is for the words.** The vectors of each brain's `asks_kept` newest asks that
+  were read are held in the process, those of the current model. An ask is as like a past one as the two most
+  like pieces of their words. A row's need is how far past `past_floor` the most like past ask that needed it is
+  like this one, times `past_scale`, and what it had no need of likewise; the score weighs both. A row needed by
+  an ask at least `past_close` like this one is brought even where nothing else finds it. What was learned is
+  kept by lineage, so a version keeps it; a merge gives it to the merged row's lineage, and taking a merge back
+  gives it to the restored rows'.
 - **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **An answer is followed by a reading,** where the configuration names a `[classifier]`, of an agent's own turn
   or step that has a vector, a session and is recorded; no answer waits for it. The `read_rows` rows first by

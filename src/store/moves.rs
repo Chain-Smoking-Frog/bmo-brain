@@ -666,6 +666,9 @@ impl Store {
         continue;
       }
       let brain = new.brain_id;
+      let taken: Vec<i64> = olds.iter().map(|(old, _)| *old).collect();
+      let into: Vec<i64> = rows_of(&mut tx, &taken).await?.iter().map(|row| row.lineage_id).collect();
+      self.follow_lineages(&mut tx, brain, &[new.lineage_id], &into).await?;
       sqlx::query(
         "UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2 WHERE id = $1",
       )

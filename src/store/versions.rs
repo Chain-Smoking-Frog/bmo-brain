@@ -723,6 +723,7 @@ impl Store {
     if let Some(layer) = body.layer_id {
       layer_of(&mut *tx, brain_id, layer).await?;
     }
+    self.hold_asks(&mut *tx, brain_id, &ids).await?;
     let mut merged = Vec::with_capacity(ids.len());
     for id in &ids {
       let row = self.row_of(&mut *tx, brain_id, *id, true).await?;
@@ -859,6 +860,9 @@ impl Store {
       .execute(&mut *tx)
       .await?;
     link_subjects(&mut *tx, new_id, &subject_ids).await?;
+    let from: Vec<i64> = merged.iter().map(|row| row.lineage_id).collect();
+    let into = self.row_of(&mut *tx, brain_id, new_id, false).await?.lineage_id;
+    self.follow_lineages(&mut *tx, brain_id, &from, &[into]).await?;
     if nodes {
       succeed(&mut *tx, &ids, new_id).await?;
     } else {

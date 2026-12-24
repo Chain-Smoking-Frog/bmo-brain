@@ -167,9 +167,30 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   let again = propose(&served.store, &config, &run, &out).await.unwrap();
   assert_eq!((again.rows, again.merges), (0, 0));
 
+  // What a past ask needed of a merged row follows the merge and its undoing.
+  sqlx::query(
+    "INSERT INTO asks (brain_id, at, words, subject_ids, session_key, needed, passed, handed) \
+     VALUES ($1, 0, 'where is the paint', '{}', 'session-a', ARRAY[$2::bigint], ARRAY[$3::bigint], '{}')",
+  )
+  .bind(brain)
+  .bind(one)
+  .bind(same)
+  .execute(&served.store.pool)
+  .await
+  .unwrap();
+  let needed = || async {
+    sqlx::query_as::<_, (Vec<i64>, Vec<i64>, Option<Vec<i64>>)>("SELECT needed, passed, waiting FROM asks")
+      .fetch_one(&served.store.pool)
+      .await
+      .unwrap()
+  };
+
   let applied = served.store.apply_moves(&name, &proposal).await.unwrap();
   assert!(applied.failures.is_empty(), "{:?}", applied.failures);
   assert_eq!((applied.tied, applied.merged), (5, 2));
+  let (kept, passed, waiting) = needed().await;
+  assert_eq!((kept.len(), passed, waiting), (1, vec![], None));
+  assert!(kept[0] != one && kept[0] != same);
   let moved = standing(client, brain).await;
   let ruled = moved.iter().find(|row| row.0 == rule).unwrap();
   // A situation row judged a rule keeps its type, and with it its place on every turn of its room.
@@ -186,6 +207,9 @@ async fn a_proposal_drops_what_was_not_offered_and_an_applied_run_is_undone_whol
   let undone = served.store.undo_moves(&name).await.unwrap();
   assert_eq!((undone.unmerged, undone.untied, undone.left), (2, 5, 0));
   assert_eq!(standing(client, brain).await, before);
+  let mut restored = needed().await.0;
+  restored.sort_unstable();
+  assert_eq!(restored, [one, same]);
   let nodes = MemoriesQuery {
     node: Some(true),
     status: Some("active".to_owned()),

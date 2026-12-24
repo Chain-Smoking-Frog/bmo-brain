@@ -561,7 +561,10 @@ impl Store {
         index.insert(memory_id, Entry { brain_id, unit });
       }
     }
-    Ok(index.len())
+    let count = index.len();
+    drop(index);
+    self.load_experience().await?;
+    Ok(count)
   }
 
   /// Every live row lacking a vector of the current model embedded and kept, a batch at a time; once none

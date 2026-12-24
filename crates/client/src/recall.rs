@@ -261,6 +261,14 @@ pub struct Rules {
   pub reads_at_once: i64,
   /// For how long, in milliseconds, an ask of the same words and subjects takes a whole reading's result.
   pub read_reuse_ms: i64,
+  /// The newest asks read, of each brain, whose vectors are held for the asks like them.
+  pub asks_kept: i64,
+  /// The cosine with a past ask from which what it needed, and had no need of, counts for or against a row.
+  pub past_floor: f64,
+  /// What a likeness past `past_floor` is multiplied by before its weight.
+  pub past_scale: f64,
+  /// The cosine with a past ask from which a row it needed takes one of the `score_active` places first.
+  pub past_close: f64,
   /// The time a recall keeps to, in milliseconds: the reranker is waited for only within what is left of it.
   pub recall_ms: i64,
   /// BM25's `k1`: how far a matched stem's weight saturates with a row's length in recall's relevance.
@@ -367,6 +375,10 @@ impl Default for Rules {
       read_ms: 20_000,
       reads_at_once: 8,
       read_reuse_ms: 24 * 60 * 60 * 1_000,
+      asks_kept: 5_000,
+      past_floor: 0.45,
+      past_scale: 5.0,
+      past_close: 0.75,
       recall_ms: 1_000,
       bm25_k1: 1.2,
       bm25_b: 0.75,

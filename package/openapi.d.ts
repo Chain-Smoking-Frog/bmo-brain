@@ -2187,6 +2187,12 @@ export interface components {
              */
             actr_threshold: number;
             /**
+             * Format: int64
+             * @description The newest asks read, of each brain, whose vectors are held for the asks like them.
+             * @default 5000
+             */
+            asks_kept: number;
+            /**
              * Format: double
              * @description BM25's `b`: how much a row's length relative to the brain's mean weighs on a matched stem.
              * @default 0.75
@@ -2290,6 +2296,24 @@ export interface components {
              * @default 0.8
              */
             node_similarity: number;
+            /**
+             * Format: double
+             * @description The cosine with a past ask from which a row it needed takes one of the `score_active` places first.
+             * @default 0.75
+             */
+            past_close: number;
+            /**
+             * Format: double
+             * @description The cosine with a past ask from which what it needed, and had no need of, counts for or against a row.
+             * @default 0.45
+             */
+            past_floor: number;
+            /**
+             * Format: double
+             * @description What a likeness past `past_floor` is multiplied by before its weight.
+             * @default 5
+             */
+            past_scale: number;
             /**
              * Format: double
              * @description The residual per link below which recall's walk leaves a node unexpanded, above 0.
