@@ -3,7 +3,7 @@
 
 use bmo_brain_client::{
   Brain, Learned, Learning, Memory, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, NodeRef, NodeWant,
-  Probed, Relation, Similar, SimilarAsk, SubjectKey,
+  Probed, Relation, Similar, SimilarAsk, Source, SubjectKey,
 };
 use std::collections::BTreeSet;
 
@@ -320,6 +320,16 @@ impl Store {
         .and_then(serde_json::from_value)
         .unwrap_or_else(|_| "unknown".to_owned()),
     );
+
+    // The owner's word over a held-back row would be a version held back with it, and followed by nobody.
+    if body.source == Source::Owner
+      && let Some(id) = body.strengthens
+      && self.row_of(&mut tx, brain_id, id, true).await?.held_back()
+    {
+      return Err(Fault::Conflict(format!(
+        "Memory {id} is held back; learn what the owner said anew, with {id} under replaces."
+      )));
+    }
 
     // A learning that began earlier than every live row it would close closes none: it is written behind the
     // one of them that began first (docs/design.md, 「Versions」).

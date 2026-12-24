@@ -3348,10 +3348,15 @@ export interface components {
         Wording: {
             /**
              * Format: int64
-             * @description When it began to hold.
+             * @description When it began to hold, as its writer gave it.
              */
             at: number;
             text: string;
+            /**
+             * Format: int64
+             * @description When this brain wrote it down; later than `at` where its writer dated it back or a brain file brought it.
+             */
+            writtenAt: number;
         };
     };
     responses: {

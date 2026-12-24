@@ -5112,16 +5112,22 @@
         "description": "One wording of an order.",
         "properties": {
           "at": {
-            "description": "When it began to hold.",
+            "description": "When it began to hold, as its writer gave it.",
             "format": "int64",
             "type": "integer"
           },
           "text": {
             "type": "string"
+          },
+          "writtenAt": {
+            "description": "When this brain wrote it down; later than `at` where its writer dated it back or a brain file brought it.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
           "at",
+          "writtenAt",
           "text"
         ],
         "type": "object"

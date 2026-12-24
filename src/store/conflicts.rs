@@ -136,29 +136,35 @@ impl Store {
     Ok(judged)
   }
 
-  /// These rows as orders, by id: each with its wordings across its versions and the orders merged into it. A
-  /// retracted row was never the order, and a row written behind a live one says what held before it.
+  /// These rows as orders, by id: each with its wordings across its versions and the orders merged into it. A row
+  /// of another type or a retracted one was never the order, and one written behind a live one says what held
+  /// before it.
   async fn orders_of(
     &self,
     conn: &mut PgConnection,
     brain_id: i64,
     ids: &[i64],
   ) -> Held<BTreeMap<i64, Order>> {
-    let worded: Vec<(i64, i64, String)> = sqlx::query_as(&format!(
-      "{PAST} SELECT past.order_id, m.valid_from, m.text FROM past JOIN memories m USING (lineage_id) \
-       WHERE m.brain_id = $1 AND m.status <> 'retracted' AND m.reason IS DISTINCT FROM $3 \
+    let worded: Vec<(i64, i64, i64, String)> = sqlx::query_as(&format!(
+      "{PAST} SELECT past.order_id, m.valid_from, m.created_at, m.text FROM past JOIN memories m USING (lineage_id) \
+       WHERE m.brain_id = $1 AND m.type = ANY($4) AND m.status <> 'retracted' AND m.reason IS DISTINCT FROM $3 \
        ORDER BY past.order_id, m.valid_from, m.id"
     ))
     .bind(brain_id)
     .bind(ids)
     .bind(EARLIER_THAN_LIVE)
+    .bind(ORDER_TYPES.map(str::to_owned).to_vec())
     .fetch_all(&mut *conn)
     .await?;
     let mut wordings: BTreeMap<i64, Vec<Wording>> = BTreeMap::new();
-    for (order, at, text) in worded {
+    for (order, at, written_at, text) in worded {
       let said = wordings.entry(order).or_default();
       if said.last().is_none_or(|last| last.text != text) {
-        said.push(Wording { at, text });
+        said.push(Wording {
+          at,
+          written_at,
+          text,
+        });
       }
     }
     let mut orders = BTreeMap::new();

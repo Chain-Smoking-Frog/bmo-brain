@@ -570,9 +570,12 @@ pub struct Order {
 
 /// One wording of an order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Wording {
-  /// When it began to hold.
+  /// When it began to hold, as its writer gave it.
   pub at: i64,
+  /// When this brain wrote it down; later than `at` where its writer dated it back or a brain file brought it.
+  pub written_at: i64,
   pub text: String,
 }
 

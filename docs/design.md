@@ -259,7 +259,9 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
 - **An order is held back with a reason and by a name.** A live `rule` or `situation` alone moves to `pending`,
   never a node (「Nodes」), a fixed row or a row a holder left; the move gives a reason, and the row keeps it with
   who moved it, `pendingBy`. A new version of the row keeps both, as does a restoration of one closed while held
-  back, which is `pending` again. Only a person at the console approves it, and the approval clears both. A
+  back, which is `pending` again. While held back the row stays a `rule` or a `situation` and takes no fix, and a
+  learning of the source `owner` does not strengthen it, since the owner's word would be held back with it: it is
+  learned anew, the held one under `replaces`. Only a person at the console approves it, and the approval clears both. A
   proposal is approved by whoever may move it.
 - **A fixed row may not be overwritten.** A memory that must not change, such as a rule of a service's use,
   carries `fixed`, given as it is written or set on a live row later. No version, merge, status move but a
@@ -414,9 +416,11 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
 - **It is compared and ordered as a duplicate candidate is** (「Duplicate candidates」). The brain judges no pair
   itself.
 - **Which was given first is read off the order's past.** Each order carries `givenAt`, when its first wording began
-  to hold, and `wordings`, the first and the newest nine, across its versions and the rows merged into it; a retracted
-  row and one written behind a live one are left out. The one given first is `first`. Rewording an order moves neither
-  its `givenAt` nor its place in the pair, and whether a wording changed what is asked is the agent's to read.
+  to hold, and `wordings`, the first and the newest nine, across its versions and the rows merged into it; a row
+  that is no `rule` or `situation`, a retracted row and one written behind a live one are left out. A wording's
+  `at` is the date its writer gave and its `writtenAt` when the brain wrote it down, so a wording dated back
+  shows as one. The one given first is `first`. Rewording an order moves neither its `givenAt` nor its place in
+  the pair, and whether a wording changed what is asked is the agent's to read.
 - **Its verdicts are its own.** A pair is settled as `together`, both can be kept, or `told`, they contradict and
   their owner was told, and is offered no more while neither order changes. A pair of duplicates judged apart is
   still a candidate here, and a settled pair may still be a duplicate candidate.

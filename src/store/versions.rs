@@ -73,6 +73,11 @@ impl MemoryRow {
       .ok_or_else(|| Fault::Failed(format!("Row {} holds no known status: {}.", self.id, self.status)))
   }
 
+  /// Whether the row is an order held back, waiting for a person's approval; a proposal is not.
+  pub(super) fn held_back(&self) -> bool {
+    self.status == MemoryStatus::Pending.name() && self.pending_by.is_some()
+  }
+
   /// Why the row was held back while it was live; none for a row that was not.
   pub(super) fn hold_reason(&self) -> Option<&str> {
     self.pending_by.as_ref().and(self.reason.as_deref())
@@ -589,6 +594,17 @@ impl Store {
     super::held::held(&old, "version")?;
     super::held::fixed(&old, "version")?;
     not_always(&old)?;
+    if old.held_back() {
+      if body.kind.as_ref().is_some_and(|kind| !ORDER_TYPES.contains(&kind.as_str())) {
+        return Err(Fault::Conflict(format!(
+          "Memory {id} is held back; its version stays a {}.",
+          ORDER_TYPES.join(" or a ")
+        )));
+      }
+      if fixed {
+        return Err(held_back_unfixed(id));
+      }
+    }
     if old.node {
       if body.kind.as_ref().is_some_and(|kind| *kind != old.kind) {
         return Err(Fault::Conflict(format!("Node {id} keeps its type.")));
@@ -1125,6 +1141,9 @@ impl Store {
         status = status.name()
       )));
     }
+    if fixed && row.held_back() {
+      return Err(held_back_unfixed(row.id));
+    }
     if row.fixed != fixed {
       sqlx::query("UPDATE memories SET fixed = $2 WHERE id = $1")
         .bind(row.id)
@@ -1225,6 +1244,10 @@ impl Store {
     publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &memory).await?;
     Ok(memory)
   }
+}
+
+fn held_back_unfixed(id: i64) -> Fault {
+  Fault::Conflict(format!("Memory {id} is held back; it is fixed only once a person approves it."))
 }
 
 /// The reason a row written behind the live row it would replace carries.

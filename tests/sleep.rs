@@ -6,7 +6,7 @@ use crate::support;
 
 use bmo_brain_client::{
   BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
-  DuplicatesQuery, ExportQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus,
+  DuplicatesQuery, ExportQuery, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
   MemoryVersion, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall, RecallAsk, RecallPart,
   Restoration, SubjectKey,
 };
@@ -571,6 +571,43 @@ async fn an_order_is_dated_by_no_wording_it_never_had() {
 }
 
 #[tokio::test]
+async fn an_order_is_dated_by_no_fact_merged_into_it_and_shows_a_wording_dated_back() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let fact = NewMemory {
+    kind: "fact".to_owned(),
+    ..owners("The lantern club reads verse.", 500)
+  };
+  let fact = client.memory_add(brain, &fact).await.unwrap().id;
+  let verse = client.memory_add(brain, &owners(VERSE, 3_000)).await.unwrap().id;
+  let merge = MemoryMerge {
+    memory_ids: vec![fact, verse],
+    kind: "rule".to_owned(),
+    text: "Answer the lantern club, which reads verse, in verse.".to_owned(),
+    labels: Some(labels(&[("source", "owner")])),
+    valid_from: Some(4_000),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let merged = client.memory_merge(brain, &merge).await.unwrap().id;
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+
+  let pairs = conflicts(client, brain).await;
+  assert_eq!(conflict_ids(client, brain).await, [(never, merged)]);
+  assert_eq!(pairs[0].second.given_at, 3_000);
+
+  let back = "Answer the lantern club in good verse.";
+  let back = client.memory_version(brain, merged, &worded(back, 1_000)).await.unwrap();
+  let pairs = conflicts(client, brain).await;
+  let order = &pairs[0].first;
+  assert_eq!((order.memory.id, order.given_at), (back.id, 1_000));
+  let written = |place: usize| order.wordings[place].written_at;
+  assert_eq!(written(0), back.created_at);
+  assert!(written(0) > order.given_at, "{:?}", order.wordings);
+}
+
+#[tokio::test]
 async fn an_order_shows_its_first_wording_and_the_newest_nine() {
   let served = Served::new().await;
   let client = &served.client;
@@ -900,6 +937,55 @@ async fn a_held_back_order_keeps_who_held_it_and_why_through_a_version_a_close_a
   assert_eq!(hold_of(&retracted), (MemoryStatus::Retracted, Some("writer-a"), Some(WHY)));
   let instead = client.memory(brain, retracted.superseded_by.unwrap()).await.unwrap();
   assert_eq!(hold_of(&instead), HELD);
+}
+
+#[tokio::test]
+async fn a_held_back_order_takes_no_fix_no_other_type_and_no_strengthening_by_its_owner() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = held_order(client, brain, owners(VERSE, 1_000)).await.id;
+  let learning = |source: &str, more: serde_json::Value| {
+    let mut body = serde_json::json!({
+      "type": "rule", "text": "Answer the lantern club in good verse.", "source": source,
+      "actorName": "writer-a", "strengthens": order,
+    });
+    body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    serde_json::from_value(body).unwrap()
+  };
+  let nothing = serde_json::json!({});
+
+  let fix = MemoryFix {
+    actor_name: "writer-a".to_owned(),
+    standing: None,
+  };
+  let fact = MemoryVersion {
+    kind: Some("fact".to_owned()),
+    ..worded(VERSE, 2_000)
+  };
+  let fixing = learning("inferred", serde_json::json!({ "fixed": true }));
+  let refusals = [
+    client.memory_fix(brain, order, &fix).await.unwrap_err().to_string(),
+    client.memory_version(brain, order, &fact).await.unwrap_err().to_string(),
+    client.learn(brain, &fixing).await.unwrap_err().to_string(),
+    client.learn(brain, &learning("owner", nothing.clone())).await.unwrap_err().to_string(),
+    // Dated before the held order, the owner's word would be written behind it.
+    client
+      .learn(brain, &learning("owner", serde_json::json!({ "validFrom": 500 })))
+      .await
+      .unwrap_err()
+      .to_string(),
+  ];
+  for refusal in &refusals {
+    assert!(refusal.contains("409") && refusal.contains("is held back"), "{refusal}");
+  }
+  assert!(refusals[3].contains("replaces"), "{}", refusals[3]);
+  let row = client.memory(brain, order).await.unwrap();
+  assert_eq!((hold_of(&row), row.fixed, row.superseded_by), (HELD, false, None));
+
+  // What the agent concluded itself words it anew, held back still.
+  let written = client.learn(brain, &learning("inferred", nothing)).await.unwrap().written.unwrap();
+  assert_eq!(hold_of(&written), HELD);
 }
 
 #[tokio::test]
