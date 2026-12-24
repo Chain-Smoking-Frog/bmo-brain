@@ -37,6 +37,8 @@ pub(super) struct Weighed {
   pub(super) score: Option<f64>,
   /// Whether the turn says its recall condition.
   pub(super) said: bool,
+  /// Whether it holds a stem cue of the turn or the turn says its recall condition.
+  pub(super) worded: bool,
   /// How many kinds of the turn's nodes and subjects it matches, and the steps from one; none and `UNTIED`
   /// where no node matched.
   pub(super) kinds: u8,
@@ -50,6 +52,11 @@ pub(super) struct Weighed {
 }
 
 impl Weighed {
+  /// Whether the turn's words or the nodes it matches brought it, and not its subjects or the walk alone.
+  pub(super) fn matched(&self) -> bool {
+    self.worded || self.hops != UNTIED
+  }
+
   /// The group the reranker and the selection reorder within.
   pub(super) fn group(&self) -> (std::cmp::Reverse<u8>, u8) {
     (std::cmp::Reverse(self.kinds), self.hops)
@@ -254,6 +261,7 @@ impl Store {
     } else {
       (cues.relevance(rules, &subjects, &stems), cues.reaches(&subjects, &stems))
     };
+    let worded = said || cues.holds_stem(&stems);
     Weighed {
       memory,
       stems,
@@ -264,6 +272,7 @@ impl Store {
       rerank: None,
       score: None,
       said,
+      worded,
       kinds: 0,
       hops: UNTIED,
       led: false,
@@ -324,7 +333,10 @@ impl Store {
   pub(super) fn shortlist(&self, standing: &mut Vec<Weighed>) {
     let most = usize::try_from(self.rules.score_candidates.max(0)).unwrap_or(0);
     let active = usize::try_from(self.rules.score_active.max(0)).unwrap_or(0);
-    let places = scored_places(standing, most, active);
+    let mut places = scored_places(standing, most, active);
+    if self.gathering {
+      places.extend((0..standing.len()).filter(|at| standing[*at].matched()));
+    }
     keep(standing, &places);
   }
 

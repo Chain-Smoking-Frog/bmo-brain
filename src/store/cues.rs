@@ -245,9 +245,14 @@ impl Cues {
     stems.iter().filter_map(|stem| self.stems.get(stem).copied())
   }
 
+  /// Whether a memory holding these stems holds a stem cue.
+  pub(crate) fn holds_stem(&self, stems: &BTreeSet<String>) -> bool {
+    self.stem_fans(stems).next().is_some()
+  }
+
   /// Whether any cue reaches such a memory.
   pub(crate) fn reaches(&self, subjects: &[i64], stems: &BTreeSet<String>) -> bool {
-    self.subject_fans(subjects).next().is_some() || self.stem_fans(stems).next().is_some()
+    self.subject_fans(subjects).next().is_some() || self.holds_stem(stems)
   }
 
   /// The relevance of such a memory: each cue linked to it gives its share of the attention times the log of

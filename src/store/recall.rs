@@ -827,6 +827,7 @@ impl Store {
         || weighed.recalled.is_some()
         || weighed.hops != UNTIED
         || weighed.activation.is_some_and(|a| a >= self.rules.actr_threshold)
+        || self.gathering && weighed.matched()
     });
     must.sort_by(active_before);
     standing.sort_by(active_before);

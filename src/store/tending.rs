@@ -418,13 +418,12 @@ impl Store {
         .map_err(|why| why.to_string())?;
     let replay = self.replayed(&ask).await.map_err(failed)?;
 
-    // The rows recall would hand under no floor, as many as the nearest taken, and the nearest under each way of
-    // embedding the words: a few hundred, so a busy room is not read whole.
+    // Every row the words or nodes match, at most `check_nearest` places for the others a recall would score, so
+    // a busy room is not read whole, and the nearest under each way of embedding the words.
     let mut rules = self.rules.clone();
     rules.recall_nearest = rules.check_nearest;
     rules.score_candidates = rules.check_nearest;
-    let most = rules.check_nearest;
-    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, most, false).await?;
+    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, i64::MAX, true).await?;
     let mut pool: BTreeSet<i64> = wide.into_iter().collect();
     pool.extend(self.nearest_by_each(brain_id, &ask.words).await?);
     let handed: Vec<i64> = self.lineages_live(brain_id, &ask.handed).await?;
@@ -503,7 +502,7 @@ impl Store {
       return Ok(checked);
     }
     let (top, _) = self
-      .reached_by(brain_id, self.rules.clone(), &replay, self.rules.read_rows, true)
+      .reached_by(brain_id, self.rules.clone(), &replay, self.rules.read_rows, false)
       .await?;
     let top: BTreeSet<i64> = sqlx::query_scalar("SELECT lineage_id FROM memories WHERE id = ANY($1)")
       .bind(top)
@@ -548,21 +547,22 @@ impl Store {
   }
 
   /// The searched rows a recall by these rules hands this ask, at most `most`, and the rows it hands whatever
-  /// their score. `ranked` says whether the reranker is asked.
+  /// their score. `gathering` reads every row the words or nodes match and asks no reranker.
   async fn reached_by(
     &self,
     brain_id: i64,
     mut rules: super::Rules,
     ask: &RecallAsk,
     most: i64,
-    ranked: bool,
+    gathering: bool,
   ) -> Result<(Vec<i64>, BTreeSet<i64>), String> {
     rules.recall_floor = f64::MIN;
     rules.recall_rows = most;
     let mut store = self.clone();
     store.rules = rules;
     store.readings = Arc::default();
-    if !ranked {
+    store.gathering = gathering;
+    if gathering {
       store.reranker = Arc::new(super::rerank::Reranker::new(None));
     }
     let ask = RecallAsk {

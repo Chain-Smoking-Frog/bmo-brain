@@ -275,6 +275,48 @@ async fn a_missed_row_no_road_reaches_is_counted_unreached() {
 }
 
 #[tokio::test]
+async fn a_row_the_words_match_is_read_from_behind_more_than_check_nearest_nearer_rows() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["receipt"]).await);
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    recall_nearest: 1,
+    check_nearest: 1,
+    score_active: 0,
+    actr_threshold: 100.0,
+    ..Rules::default()
+  };
+  let served = served(&gateway, &chat, rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  // About different people, so the tending merges neither into the other before it checks.
+  for (text, person) in [
+    ("Automobile vehicle parked nowhere.", "person-a"),
+    ("Vehicle automobile washed nowhere.", "person-b"),
+  ] {
+    added(client, brain, "fact", text, vec![subject("person", person)]).await;
+  }
+  let far = "A car receipt: dog, puppy, hound, garden, tomato, paint, deploy.";
+  let row = added(client, brain, "fact", far, vec![]).await;
+  served.store.embed_backlog().await.unwrap();
+  let ask = RecallAsk {
+    words: "car".to_owned(),
+    session_key: Some("session-a".to_owned()),
+    ..RecallAsk::default()
+  };
+  let first = client.recall(brain, &ask).await.unwrap();
+  assert!(first.chosen.iter().all(|choice| choice.memory_id != row), "{:?}", first.chosen);
+  until(|| {
+    let health = served.store.recall_health();
+    health.read + health.unread == 1
+  })
+  .await;
+
+  let tending = tended(client, brain).await;
+  let counts = &tending.counts;
+  assert_eq!((counts.merged, counts.checked, counts.needed), (0, 1, 1), "{tending:?}");
+}
+
+#[tokio::test]
 async fn a_brain_with_no_chat_model_is_refused_a_tending() {
   let served = Served::new().await;
   let brain = brain_of(&served.client).await;

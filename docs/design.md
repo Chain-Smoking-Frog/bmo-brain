@@ -405,11 +405,12 @@ the configured chat model, so a service naming none, or no embedding model, refu
   merged; else it is open. No rule, situation row, keyed row, fixed row or held row is compared. A verdict is
   kept and the pair is not asked again.
 - **Reach.** The newest `check_asks` different asks not yet checked are each given every row they could need,
-  gathered more widely than a turn's recall: the first `check_nearest` a recall under no floor hands, the
-  `check_nearest` nearest under each way of embedding the words, and what was handed. The model reads them twice in different companies; a row is
-  needed only where both readings say so, and is passed over where it was handed and neither does. The ask is
-  then asked again: a needed row it had not been handed that now stands among the first `read_rows` is mended,
-  and one that does not is unreached.
+  gathered more widely than a turn's recall: every live row the words or nodes match, whatever its activation
+  and past every scoring place; at most `check_nearest` places for the other rows a recall under no floor
+  scores; the `check_nearest` nearest under each way of embedding the words; and what was handed. The model
+  reads them twice in different companies; a row is needed only where both readings say so, and is passed over
+  where it was handed and neither does. The ask is then asked again: a needed row it had not been handed that
+  now stands among the first `read_rows` is mended, and one that does not is unreached.
 - **One run is one run of moves:** its ties and merges are recorded as `tending-<id>` and are undone together.
 
 ## Use

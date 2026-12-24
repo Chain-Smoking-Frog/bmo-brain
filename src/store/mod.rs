@@ -117,6 +117,9 @@ pub struct Store {
   recalls: std::sync::Arc<recalls::Recalls>,
   readings: std::sync::Arc<readings::Readings>,
   experience: std::sync::Arc<experience::Experience>,
+  /// Whether a recall gathers the rows a tending checks: every row the words or nodes match stands, past no
+  /// threshold and no scoring place.
+  gathering: bool,
   /// The brains a tending is running over.
   pub(crate) tending: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<i64>>>,
   moved: watch::Sender<u64>,
@@ -141,6 +144,7 @@ impl Store {
       recalls: std::sync::Arc::default(),
       readings: std::sync::Arc::default(),
       experience: std::sync::Arc::default(),
+      gathering: false,
       tending: std::sync::Arc::default(),
       moved: watch::Sender::new(0),
     }
