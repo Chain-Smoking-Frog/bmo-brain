@@ -2895,7 +2895,7 @@ export interface components {
             /**
              * Format: int64
              * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
-             * @default 50
+             * @default 40
              */
             read_rows: number;
             /**
