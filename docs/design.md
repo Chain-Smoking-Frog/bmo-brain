@@ -869,7 +869,8 @@ judged on the brain's own record.
   file is taken, in another rule either, and where nothing else of the row differs the answer counts it nowhere. None
   of these refuses the file. A circle of promises the file itself holds does.
 - **Else the file's schedule is taken** and the answer counts the row: by a promise that has none here, with the rules
-  that are left, and by one near the held back order already.
+  that are left, and by one near the held back order already. An order the file holds back without a key goes in as
+  another copy at each reading, so a promise near an earlier copy keeps its schedule.
 - **A row of a file older than the schedules** leaves the schedule of the live row it supersedes as it was.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,
@@ -1168,7 +1169,9 @@ a `pending` row does not ring, and an org brain takes none.
   else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.
 - **A signal's turn** rings the rule's `offset` after the signal happened. One told late, its moment already read past,
   rings no sooner than it was told: at once where the offset has passed by then, never a whole offset after the
-  telling, so a ring that comes in between tells of it too. Its `until`, `by` and `unless` count it from the telling.
+  telling, so a ring that comes in between tells of it too. Its `until` and `by` count it from the telling, and one of
+  `unless` told late stops no turn. A turn that falls in a pause with an end does not ring after it, one told late in
+  the pause neither.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in
