@@ -256,6 +256,9 @@ pub(super) fn said(
 /// A row's id and its words as `SAID` reads them.
 type SaidRow = (i64, String, String, Option<String>, Vec<i64>);
 
+/// The same after its key.
+type KeyedSaidRow = (Option<String>, i64, String, String, Option<String>, Vec<i64>);
+
 /// What a query reads of a row's words: its id, type, text, recall condition and subjects' ids.
 const SAID: &str = "m.id, m.type, m.text, m.recall_condition, \
   ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id)";
@@ -292,7 +295,7 @@ pub(super) async fn held_saying(
   words: &Said,
   orders: &BTreeMap<String, Said>,
 ) -> Held<Option<i64>> {
-  let rows: Vec<(Option<String>, i64, String, String, Option<String>, Vec<i64>)> =
+  let rows: Vec<KeyedSaidRow> =
     sqlx::query_as(&format!("SELECT m.key, {SAID} FROM memories m WHERE {HELD} ORDER BY m.id"))
       .bind(brain_id)
       .fetch_all(conn)
