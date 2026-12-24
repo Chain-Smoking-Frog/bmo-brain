@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
 use bmo_brain_client::{
-  BrainClient, Hits, MemoryMove, MemoryStatus, NewMemory, NewNode, NodeLinking, Recall, RecallAsk,
-  RecallPart, RecallState, Relation, Rules, SimilarAsk, SubjectKey,
+  BrainClient, BrainsQuery, Hits, MemoryMove, MemoryStatus, NewMemory, NewNode, NodeLinking, Recall,
+  RecallAsk, RecallPart, RecallState, Relation, Rules, SimilarAsk, SubjectKey,
 };
 use sqlx::PgPool;
 use support::{Served, TOKEN, brain_of, later, subject};
@@ -529,6 +529,25 @@ async fn a_node_phrased_untied_or_closed_stands_so_in_the_next_recall() {
 }
 
 /// A row's writing moved back by this many days.
+#[tokio::test]
+async fn a_held_brains_changed_listing_mark_holds_at_once() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let row = client.memory_add(brain, &memory("The ladder is in the loft.", 5, &[])).await.unwrap();
+  let asked = ask(&[], "ladder", None);
+  assert_eq!(searched(&client.recall(brain, &asked).await.unwrap()), [row.id]);
+
+  sqlx::query("UPDATE brains SET listed = false WHERE id = $1")
+    .bind(brain)
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
+  assert!(!client.brain(brain).await.unwrap().listed);
+  assert!(client.brains(&BrainsQuery::default()).await.unwrap().items.is_empty());
+  assert_eq!(searched(&client.recall(brain, &asked).await.unwrap()), [row.id]);
+}
+
 async fn age(served: &Served, id: i64, days: i64) {
   sqlx::query(
     "UPDATE memories SET created_at = created_at - $2, valid_from = valid_from - $2 WHERE id = $1",
