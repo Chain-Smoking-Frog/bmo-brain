@@ -71,7 +71,8 @@
       "type": "类型",
       "use": "使用情况",
       "valid_from": "生效时间",
-      "writer": "写入者"
+      "writer": "写入者",
+      "next_at": "下次提醒"
     },
     "hint": {
       "ended_on": "填写后，这段文字会成为新版本，并将该版本移至已完成。",
@@ -271,6 +272,131 @@
       "near": "已有相似的节点。选择关联，或再按一次新建。",
       "new_situation": "新建情境节点",
       "new_matter": "新建主题节点"
+    },
+    "schedule": {
+      "title": "提醒日程",
+      "edit": "修改日程",
+      "pause": "暂停",
+      "resume": "继续",
+      "remove": "删除日程",
+      "remove_title": "要删除这个提醒日程吗？",
+      "remove_effect": "记忆会保留，但不再提醒。",
+      "skip": "仅跳过这次",
+      "move": "更改时间",
+      "move_to": "新时间",
+      "json": "以 JSON 修改",
+      "json_fault": "JSON 格式不正确。",
+      "tellings": "提醒记录",
+      "told": "已送达",
+      "not_told": "未送达",
+      "missed": "错过 {n} 次",
+      "unconfirmed": "节假日未确认",
+      "standing": {
+        "due": "待提醒",
+        "waiting": "等待中",
+        "paused": "已暂停",
+        "ended": "已结束",
+        "unfound": "未找到下次时间",
+        "stopped": "已关闭"
+      },
+      "then": {
+        "more": "之后仍会继续",
+        "waiting": "下一次要等某事发生",
+        "ended": "之后不再提醒",
+        "unfound": "未找到之后的时间"
+      },
+      "field": {
+        "at": "时间",
+        "n": "间隔",
+        "unit": "单位",
+        "from": "计算起点",
+        "weekdays": "星期",
+        "times": "当天时间",
+        "until": "结束时间",
+        "count": "总次数",
+        "condition": "条件"
+      },
+      "unit": {
+        "minute": "分钟",
+        "hour": "小时",
+        "day": "天",
+        "week": "周",
+        "month": "个月",
+        "year": "年"
+      },
+      "from": {
+        "calendar": "日历",
+        "done": "上次完成时"
+      },
+      "read": {
+        "at": "一次: {at}",
+        "every": {
+          "minute": "每分钟",
+          "hour": "每小时",
+          "day": "每天",
+          "week": "每周",
+          "month": "每月",
+          "year": "每年"
+        },
+        "every_n": {
+          "minute": "每 {n} 分钟",
+          "hour": "每 {n} 小时",
+          "day": "每 {n} 天",
+          "week": "每 {n} 周",
+          "month": "每 {n} 个月",
+          "year": "每 {n} 年"
+        },
+        "span": {
+          "years": "{n} 年",
+          "months": "{n} 个月",
+          "weeks": "{n} 周",
+          "days": "{n} 天",
+          "hours": "{n} 小时",
+          "minutes": "{n} 分钟"
+        },
+        "from_done": "从完成时起算",
+        "kind": {
+          "weekday": "周一至周五",
+          "weekend": "周末",
+          "workday": "上班日",
+          "off": "休息日"
+        },
+        "holiday": "法定节假日",
+        "month_day": "{n} 日",
+        "month_last": "最后一天",
+        "month_from_end": "倒数第 {n} 天",
+        "nth": "第 {n} 个{of}",
+        "nth_last": "最后一个{of}",
+        "each": "{from} 到 {to} 每 {n} 分钟",
+        "any": "{from} 到 {to} 之间任意时间",
+        "sun": {
+          "rise": "日出",
+          "set": "日落"
+        },
+        "sun_after": "{sun}后 {n} 分钟",
+        "sun_before": "{sun}前 {n} 分钟",
+        "start": "从 {at} 起",
+        "until": "到 {at} 为止",
+        "count": "共 {n} 次",
+        "and": "另外",
+        "also": "另加: {at}",
+        "except": "排除: {days}",
+        "shift": {
+          "before": "遇休息日提前到上班日",
+          "after": "遇休息日顺延到上班日"
+        },
+        "moved": "{turn} → {to}",
+        "skipped": "跳过: {turn}",
+        "again": "完成前每 {every} 再提醒，最多 {n} 次",
+        "condition": "条件: {words}",
+        "paused": "已暂停",
+        "paused_until": "暂停到 {at}",
+        "room": "在房间 {n} 提醒",
+        "private": "在个人聊天中提醒",
+        "private_of": "在 {person} 的个人聊天中提醒",
+        "zone": "{zone} 时间",
+        "country": "节假日按 {country}"
+      }
     }
   }
 }

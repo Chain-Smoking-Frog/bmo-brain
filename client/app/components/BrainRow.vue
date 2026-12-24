@@ -97,6 +97,9 @@
           </template>
         </div>
 
+        <!-- The brain answers the live row's promise, so a row that stands for its lineage no more shows none. -->
+        <BrainSchedule v-if="!editing && memory.schedule && isLive" :brain-id="brainId" :memory="memory" :editable="editable" :changes="changes" @written="scheduled" />
+
         <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm [&>dt]:text-muted">
           <dt>{{ t("brain.field.status") }}</dt>
           <dd class="flex flex-wrap items-center gap-2">
@@ -232,6 +235,7 @@ import { stamp } from "../domain/brain-dates";
 import { useCloseGuard } from "bmo-ui/app/domain/form-save";
 import { useIsland } from "bmo-ui/app/domain/island";
 import { askQuestion } from "bmo-ui/app/domain/question";
+import BrainSchedule from "./BrainSchedule.vue";
 import BrainStatus from "./BrainStatus.vue";
 import BrainText from "./BrainText.vue";
 import * as api from "../domain/brain-api";
@@ -501,6 +505,11 @@ async function saveEdit(): Promise<void> {
   } finally {
     busy.value = false;
   }
+}
+
+function scheduled(memoryId: number): void {
+  emit("changed");
+  if (memoryId !== props.memoryId) emit("open", memoryId);
 }
 
 // The move asked for, by its action's name: a row is done, invalidated (it held and stopped) or retracted (it

@@ -44,6 +44,7 @@
         <template #status-cell="{ row }"><BrainStatus :status="row.original.status" /></template>
         <template #importance-cell="{ row }">{{ row.original.importance }}</template>
         <template #validFrom-cell="{ row }">{{ day(row.original.validFrom) }}</template>
+        <template #nextAt-cell="{ row }"><span :title="nextTitle(row.original.id)" data-next>{{ nextWords(row.original.id) }}</span></template>
         <!-- The next page is read as the table's end comes into view inside its own scroll. -->
         <template #body-bottom>
           <NextPageFoot :more="more" :next="next" :busy="busy" :span="columns.length" :failed-words="t('brain.error.read')" :loading-label="t('brain.status.loading')" list-class="flex flex-col">
@@ -73,6 +74,9 @@
                 <span class="ms-auto tabular-nums">{{ day(memory.validFrom) }}</span>
               </div>
               <p class="line-clamp-3 text-sm">{{ reader.shown(memory.text) }}</p>
+              <div v-if="promises.has(memory.id)" class="text-sm text-muted tabular-nums" data-next>
+                {{ t("brain.field.next_at") }} · {{ nextWords(memory.id) }}
+              </div>
               <div v-if="memory.subjects.length > 0" class="truncate text-sm text-muted">
                 {{ memory.subjects.map((subject) => subjectNames.get(subject.id) ?? subject.key).join(" · ") }}
               </div>
@@ -91,17 +95,20 @@
 </template>
 
 <script setup lang="ts">
-import { day } from "../domain/brain-dates";
+import { useIsland } from "bmo-ui/app/domain/island";
+import { remainingText, useNowSeconds } from "bmo-ui/app/domain/time";
+import * as api from "../domain/brain-api";
+import { day, stamp } from "../domain/brain-dates";
 import BrainHeading from "./BrainHeading.vue";
 import BrainSheet from "./BrainSheet.vue";
 import BrainSleep from "./BrainSleep.vue";
 import { typeName } from "../domain/brain-names";
 import BrainStatus from "./BrainStatus.vue";
 import { useReading } from "../domain/brain-reading";
-import { MEMORY_COLUMNS, STACK_BELOW_PX } from "../domain/brain-table";
+import { MEMORY_COLUMNS, NEXT_COLUMN, STACK_BELOW_PX } from "../domain/brain-table";
 
 import type { TableColumn } from "@nuxt/ui";
-import type { Memory } from "../domain/brain-api";
+import type { Memory, ScheduledMemory } from "../domain/brain-api";
 import type { MemoryColumnId } from "../domain/brain-table";
 import type { Heading } from "../domain/brain-heading";
 
@@ -126,6 +133,7 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [id: number] }>();
 
 const { t, te } = useI18n();
+const island = useIsland(t);
 
 // Each column's name, in the bundle's words.
 const HEADERS: Readonly<Record<MemoryColumnId, string>> = {
@@ -134,18 +142,71 @@ const HEADERS: Readonly<Record<MemoryColumnId, string>> = {
   layer: "brain.field.layer",
   status: "brain.field.status",
   importance: "brain.field.importance_short",
-  validFrom: "brain.field.valid_from"
+  validFrom: "brain.field.valid_from",
+  nextAt: "brain.field.next_at"
 };
 const reader = useReading();
 const scroller = ref<HTMLElement | null>(null);
 
+// When each listed promise rings next, read in one call where any memory listed makes one. The brain publishes
+// no event as a turn rings, so the list is read again once the earliest turn it shows has passed.
+const promises = ref(new Map<number, ScheduledMemory>());
+const promising = computed(() => (props.memories ?? []).some((memory) => memory.schedule));
+const { now } = useNowSeconds();
+let readAt = 0;
+
+async function readPromises(): Promise<void> {
+  const brainId = props.brainId;
+
+  readAt = now.value;
+
+  if (!promising.value) {
+    promises.value = new Map();
+    return;
+  }
+
+  try {
+    const found = await api.schedules(brainId);
+
+    if (brainId === props.brainId) promises.value = new Map(found.map((promise) => [promise.memoryId, promise]));
+  } catch (error) {
+    island.fail(error, t("brain.error.read"));
+  }
+}
+
+watch(
+  () => [props.brainId, props.memories, props.changes],
+  () => void readPromises(),
+  { immediate: true }
+);
+
+watch(now, (moment) => {
+  const passed = [...promises.value.values()].some((promise) => promise.nextAt !== null && promise.nextAt <= moment * 1000);
+
+  if (passed && moment > readAt) void readPromises();
+});
+
+function nextWords(id: number): string {
+  const promise = promises.value.get(id);
+
+  if (promise === undefined) return "";
+
+  return promise.nextAt === null ? t(`brain.schedule.standing.${promise.standing}`) : remainingText(t, promise.nextAt / 1000, now.value);
+}
+
+function nextTitle(id: number): string | undefined {
+  const at = promises.value.get(id)?.nextAt;
+
+  return at === null || at === undefined ? undefined : stamp(at);
+}
+
 // The table's columns, each named and laid out by its own rule (docs/design.md, 「The screen」; `brain-table.ts`), and
 // the pane's width, under which the rows stand stacked instead.
 const columns = computed<TableColumn<Memory>[]>(() =>
-  MEMORY_COLUMNS.map((column) => ({ id: column.id, header: t(HEADERS[column.id]), meta: { class: { th: column.th, td: column.td } } }))
+  (promising.value ? [...MEMORY_COLUMNS, NEXT_COLUMN] : MEMORY_COLUMNS).map((column) => ({ id: column.id, header: t(HEADERS[column.id]), meta: { class: { th: column.th, td: column.td } } }))
 );
 const paneWidth = ref<number | null>(null);
-const stacked = computed(() => props.narrow || (paneWidth.value !== null && paneWidth.value < STACK_BELOW_PX));
+const stacked = computed(() => props.narrow || (paneWidth.value !== null && paneWidth.value < STACK_BELOW_PX + (promising.value ? NEXT_COLUMN.rem * 16 : 0)));
 // The table fills the pane and scrolls its own rows, but for under a subject's sheet, where the pane scrolls both.
 const tableFills = computed(() => !stacked.value && props.subjectId === null);
 let sized: ResizeObserver | null = null;

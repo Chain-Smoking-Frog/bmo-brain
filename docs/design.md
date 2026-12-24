@@ -1211,6 +1211,11 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   importance or use; a layer's memories by their position. The filters, the view and the memory open stand
   in the address, so an address handed on opens the same row. The screen's lists are a person's view of the
   brain, not the agent's reading, so they record no use (「Use」).
+- **Promises.** A memory that carries a `schedule` shows it on its row: read back in the screen's language
+  where the packs cover every part of it and in the brain's English sentence otherwise, its next turns, what
+  was told, and skipping, moving, pausing, resuming, editing and removing it. An edit is saved only after the
+  brain has read the draft back (`POST /schedule-previews`); the common shapes are fields and the rest JSON.
+  The memory list shows when each rings next.
 - **Names in the reader's language.** A type, a subject's type and a status are shown by their names in the
   language pack, a type the pack does not name by its own word; no code, enum word or JSON stands in the
   screen. The search takes the shown name as well as the brain's word: the screen sends the names its pack
