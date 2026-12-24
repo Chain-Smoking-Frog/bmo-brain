@@ -1520,7 +1520,7 @@ async fn a_brain_file_makes_no_held_back_row_of_a_type_that_is_no_order() {
 
   // The hold may be the file's own as well.
   let file = client.export(brain, &ExportQuery::default()).await.unwrap();
-  let file = edited(&file, "held-fact", "UPDATE memories SET type = 'fact'");
+  let file = edited(&file, "UPDATE memories SET type = 'fact'");
   let empty = brain_for(client, "agent-c").await;
   assert_eq!(injected(client, empty, file).await, (0, 0, 1));
 }
@@ -1687,7 +1687,7 @@ async fn a_rule_near_a_row_a_brain_file_does_not_bring_is_left_out_and_the_rest_
     client.memory_add(source, promise).await.unwrap();
   }
   let file = client.export(source, &ExportQuery::default()).await.unwrap();
-  let file = edited(&file, "leaned-on-fact", "UPDATE memories SET type = 'fact'");
+  let file = edited(&file, "UPDATE memories SET type = 'fact'");
 
   let empty = brain_for(client, "agent-b").await;
   assert_eq!(injected(client, empty, file).await, (2, 0, 1));
@@ -1702,7 +1702,6 @@ async fn a_rule_near_a_row_a_brain_file_does_not_bring_is_left_out_and_the_rest_
 fn of_shape_eight(file: &[u8]) -> Vec<u8> {
   edited(
     file,
-    "shape-eight",
     "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
      UPDATE brain_file SET shape = 8;",
   )
@@ -1712,15 +1711,16 @@ fn of_shape_eight(file: &[u8]) -> Vec<u8> {
 fn of_shape_seven(file: &[u8]) -> Vec<u8> {
   edited(
     file,
-    "shape-seven",
     "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
      ALTER TABLE memories DROP COLUMN schedule; UPDATE brain_file SET shape = 7;",
   )
 }
 
-/// The file changed by this SQL, worked on under a name of its own.
-fn edited(file: &[u8], name: &str, sql: &str) -> Vec<u8> {
-  let path = std::env::temp_dir().join(format!("brain-{name}-{}.sqlite", std::process::id()));
+/// The file changed by this SQL, worked on under a name no other call takes.
+fn edited(file: &[u8], sql: &str) -> Vec<u8> {
+  static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+  let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+  let path = std::env::temp_dir().join(format!("brain-edited-{}-{n}.sqlite", std::process::id()));
   std::fs::write(&path, file).unwrap();
   let database = rusqlite::Connection::open(&path).unwrap();
   database.execute_batch(sql).unwrap();
