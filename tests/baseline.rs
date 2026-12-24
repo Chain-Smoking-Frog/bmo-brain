@@ -370,6 +370,9 @@ async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
   }
 }
 
+// A row's status, reason, `valid_to` and `superseded_at`.
+type ClosedRow = (String, Option<String>, Option<i64>, Option<i64>);
+
 #[tokio::test]
 async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_service_after_it() {
   for record_gone in [false, true] {
@@ -396,7 +399,7 @@ async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_
     let started = now();
     sqlx::raw_sql(HELD_BACK_ORDERS_UNDO).execute(&mut db).await.unwrap();
 
-    let rows: Vec<(String, Option<String>, Option<i64>, Option<i64>)> =
+    let rows: Vec<ClosedRow> =
       sqlx::query_as("SELECT status, reason, valid_to, superseded_at FROM memories ORDER BY id")
         .fetch_all(&mut db)
         .await
