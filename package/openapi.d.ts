@@ -2834,7 +2834,7 @@ export interface components {
             node_similarity: number;
             /**
              * Format: double
-             * @description The cosine with a past ask from which a row it needed takes one of the `score_active` places first.
+             * @description The cosine with a past ask from which a row it needed is brought to be scored with the rows near the words.
              * @default 0.75
              */
             past_close: number;
@@ -2871,7 +2871,7 @@ export interface components {
             /**
              * Format: int64
              * @description The most rows of one question of that reading, its questions asked at once.
-             * @default 10
+             * @default 5
              */
             read_batch: number;
             /**
@@ -2895,7 +2895,7 @@ export interface components {
             /**
              * Format: int64
              * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
-             * @default 40
+             * @default 50
              */
             read_rows: number;
             /**
@@ -2965,12 +2965,6 @@ export interface components {
              * @default 3600000
              */
             same_session_ms: number;
-            /**
-             * Format: int64
-             * @description The places among `score_candidates` kept for the most active rows the nearest ones leave.
-             * @default 20
-             */
-            score_active: number;
             /**
              * Format: int64
              * @description Of such an ask: the most rows scored, and given the reranker.

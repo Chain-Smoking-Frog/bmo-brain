@@ -4426,7 +4426,7 @@
           },
           "past_close": {
             "default": 0.75,
-            "description": "The cosine with a past ask from which a row it needed takes one of the `score_active` places first.",
+            "description": "The cosine with a past ask from which a row it needed is brought to be scored with the rows near the words.",
             "format": "double",
             "type": "number"
           },
@@ -4461,7 +4461,7 @@
             "type": "integer"
           },
           "read_batch": {
-            "default": 10,
+            "default": 5,
             "description": "The most rows of one question of that reading, its questions asked at once.",
             "format": "int64",
             "type": "integer"
@@ -4485,7 +4485,7 @@
             "type": "integer"
           },
           "read_rows": {
-            "default": 40,
+            "default": 50,
             "description": "Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.",
             "format": "int64",
             "type": "integer"
@@ -4556,12 +4556,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "score_active": {
-            "default": 20,
-            "description": "The places among `score_candidates` kept for the most active rows the nearest ones leave.",
-            "format": "int64",
-            "type": "integer"
-          },
           "score_candidates": {
             "default": 100,
             "description": "Of such an ask: the most rows scored, and given the reranker.",
@@ -4626,7 +4620,6 @@
           "searched_share",
           "recall_nearest",
           "score_candidates",
-          "score_active",
           "recall_floor",
           "recall_rows",
           "score_reranked",

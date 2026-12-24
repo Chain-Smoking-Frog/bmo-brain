@@ -281,7 +281,6 @@ async fn a_row_the_words_match_is_read_from_behind_more_than_check_nearest_neare
     recall_floor: -1_000.0,
     recall_nearest: 1,
     check_nearest: 1,
-    score_active: 0,
     actr_threshold: 100.0,
     ..Rules::default()
   };
