@@ -16,6 +16,7 @@ fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
     Heard {
       id: id.to_owned(),
       at: at(shown),
+      happened: at(shown),
     },
   )
 }

@@ -104,7 +104,9 @@ pub struct DayHoliday {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heard {
   pub id: String,
+  /// The moment it counts from: later than `happened` for one told late.
   pub at: i64,
+  pub happened: i64,
 }
 
 /// The next of another's turns.

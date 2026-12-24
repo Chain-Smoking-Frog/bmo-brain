@@ -1159,12 +1159,16 @@ a `pending` row does not ring, and an org brain takes none.
   brains, so one written there meanwhile is reckoned too; one in a brain it does not hold is not. A signal counts as
   heard once the brains are held, so a promise there that was read past its moment while it waited still hears it. A
   ring or a change of a schedule that waited behind a signal counts as made once that signal was heard, and a change
-  that waited behind a ring reads no turn again that the ring told, so one signal rings a promise once. The
-  list of a brain's schedules and the delivery of a telling take no brain lock. A telling is looked at once more right
-  before it is sent, and one no longer owed, its order held back or closed meanwhile, is not sent.
+  that waited behind a ring reads no turn again that the ring told, so while a promise's rules stand one signal rings
+  it once; a change of the rules may tell of it again. The list of a brain's schedules and the delivery of a telling
+  take no brain lock. A telling is looked at once more right before it is sent, and one no longer owed, its order held
+  back or closed meanwhile, is not sent.
 - **Signals** are what a unit says happened: an id, an event, its subjects, its moment and the agent that did
   it, never the words said. One is taken once by its id, and kept while a running promise may still read it,
   else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.
+- **A signal's turn** rings the rule's `offset` after the signal happened. One told late, its moment already read past,
+  rings no sooner than it was told: at once where the offset has passed by then, never a whole offset after the
+  telling, so a ring that comes in between tells of it too. Its `until`, `by` and `unless` count it from the telling.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in

@@ -754,3 +754,96 @@ async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
     assert_eq!(world.next_at(promise).await, Some(moment(2, "09:00")));
   }
 }
+
+/// A promise with turns of its own that tells of each merge half an hour after it, until it is confirmed.
+fn merged(at: Value) -> Value {
+  json!({
+    "rules": [{ "at": at }, { "on": { "event": "merged", "each": true, "offset": { "minutes": 30 } }, "start": "2020-01-01T00:00" }],
+    "again": { "every": { "hours": 9 }, "times": 1, "until": { "event": "confirmed" } }
+  })
+}
+
+#[tokio::test]
+async fn a_signal_told_after_its_offset_has_passed_rings_once_whatever_ring_comes_between() {
+  // An ordinary ring inside the offset, and one that waited behind the signal and another.
+  for (clock, waited) in [("09:10", false), ("10:00", true)] {
+    let world = World::new().await;
+    let own = json!(["2090-01-01T09:00", format!("2090-01-01T{clock}")]);
+    let promise = world.promise("Read the merge", merged(own)).await;
+    world.pass(moment(1, "09:00")).await;
+    assert_eq!(world.said().len(), 1);
+
+    world.signal("late", "merged", vec![], moment(1, "08:00"), None).await;
+    let asked = moment(1, clock);
+    if waited {
+      world.signal("other", "confirmed", vec![], asked - 10, None).await;
+      let mut held = PgConnection::connect(&world.served.address()).await.unwrap();
+      for (id, heard) in [("late", asked + 10), ("other", asked + 20)] {
+        sqlx::query("UPDATE schedule_signals SET heard_at = $2 WHERE id = $1")
+          .bind(id)
+          .bind(heard)
+          .execute(&mut held)
+          .await
+          .unwrap();
+      }
+    }
+    world.served.store.ring(asked).await.unwrap();
+
+    for later in [asked + MINUTE, asked + 31 * MINUTE, moment(1, "12:00")] {
+      world.pass(later).await;
+    }
+    let said = world.said();
+    assert_eq!(said.len(), 2, "{waited}: {said:?}");
+    assert!(said[1].contains("missed before it: 1"), "{waited}: {said:?}");
+
+    // One overdue already rings as it is told.
+    let read = if waited { asked + 20 } else { asked };
+    world.signal("overdue", "merged", vec![], moment(1, "08:10"), None).await;
+    assert_eq!(world.next_at(promise).await, Some(read + 1), "{waited}");
+  }
+}
+
+#[tokio::test]
+async fn an_edit_loses_no_signal_told_after_its_offset_has_passed() {
+  let world = World::new().await;
+  let promise = world.promise("Read the merge", merged(json!(["2090-01-01T09:00"]))).await;
+  let now = bmo_brain::store::now();
+  // A promise written three hours ago and read last one hour ago.
+  let mut held = PgConnection::connect(&world.served.address()).await.unwrap();
+  sqlx::query("UPDATE schedules SET settled_at = $1, cursor = $2, read_at = $2")
+    .bind(now - 3 * HOUR)
+    .bind(now - HOUR)
+    .execute(&mut held)
+    .await
+    .unwrap();
+  world.signal("late", "merged", vec![], now - 2 * HOUR, None).await;
+  world.changed(promise, ScheduleAction::Skip).await;
+
+  world.pass(bmo_brain::store::now()).await;
+  world.pass(bmo_brain::store::now() + HOUR).await;
+  let said = world.said();
+  assert_eq!(said.len(), 1, "{said:?}");
+}
+
+#[tokio::test]
+async fn a_signal_told_late_beside_another_of_its_event_loses_no_turn() {
+  let once = json!({ "event": "deployed", "offset": { "minutes": 45 } });
+  let all =
+    json!({ "all": [{ "event": "deployed" }, { "event": "job-ended" }], "offset": { "minutes": 45 } });
+  for on in [once, all] {
+    let world = World::new().await;
+    let own = json!({ "at": ["2090-01-01T08:00", "2090-01-01T10:30"] });
+    world.promise("Look at the deployment", json!({ "rules": [own, { "on": on }] })).await;
+    world.pass(moment(1, "10:00")).await;
+    world.signal("ended", "job-ended", vec![], moment(1, "09:00"), None).await;
+    world.signal("in time", "deployed", vec![], moment(1, "09:50"), None).await;
+    world.signal("late", "deployed", vec![], moment(1, "07:00"), None).await;
+
+    for clock in ["10:30", "10:35", "11:00"] {
+      world.pass(moment(1, clock)).await;
+    }
+    let said = world.said();
+    assert_eq!(said.len(), 2, "{on}: {said:?}");
+    assert!(said[1].contains("missed before it: 1"), "{on}: {said:?}");
+  }
+}

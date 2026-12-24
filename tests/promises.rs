@@ -41,6 +41,7 @@ impl Facts {
         Heard {
           id: format!("s{index}"),
           at: at(when),
+          happened: at(when),
         },
       )
     });

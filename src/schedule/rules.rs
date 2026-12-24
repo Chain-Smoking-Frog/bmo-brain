@@ -6,7 +6,7 @@ use chrono_tz::Tz;
 
 use super::days::{self, Holidays};
 use super::times::{self, DAY_MS, DayClock, MINUTE_MS};
-use super::{Name, Scan, SourceTurn};
+use super::{Heard, Name, Scan, SourceTurn};
 
 /// A turn as its rule gives it.
 pub(super) struct Turn {
@@ -425,6 +425,13 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
   Reach::Unfound
 }
 
+/// When a signal's turn rings: `offset` after it happened, and for one told late no sooner than it was told. The
+/// offset is never counted from the telling, whose lateness is forgotten once a later reading has passed it.
+fn rings(zone: Tz, heard: &Heard, offset: Span) -> i64 {
+  let at = times::moved(zone, heard.happened, offset);
+  if heard.happened < heard.at { at.max(heard.at) } else { at }
+}
+
 /// When it happens, and at its deadline where it has not.
 fn heard(reading: &mut Reading, on: &On) -> Reach {
   let wanted: Vec<Signal> = match &on.event {
@@ -436,34 +443,35 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   };
   let since = reading.start.unwrap_or(i64::MIN);
   let found: Vec<_> = wanted.iter().map(|signal| reading.scan.context.heard(signal, since)).collect();
-  let mut happened: Vec<(i64, String)> = if on.event.is_some() {
-    found.into_iter().flatten().map(|heard| (heard.at, heard.id)).collect()
+  let zone = reading.zone;
+  // The moment each counts from, when it rings and its name.
+  let mut happened: Vec<(i64, i64, String)> = if on.event.is_some() {
+    let each = found.into_iter().flatten();
+    each.map(|heard| (heard.at, rings(zone, &heard, on.offset), heard.id)).collect()
   } else {
     // Every one of them, at the moment the last first happened.
+    let turns = found.iter().map(|heard| heard.iter().map(|heard| rings(zone, heard, on.offset)).min());
+    let turn = turns.flatten().max().unwrap_or(since);
     let firsts: Option<Vec<_>> = found.into_iter().map(|heard| heard.into_iter().next()).collect();
     firsts
       .map(|firsts| {
         let at = firsts.iter().map(|heard| heard.at).max().unwrap_or(since);
         let ids: Vec<_> = firsts.into_iter().map(|heard| heard.id).collect();
-        vec![(at, ids.join("+"))]
+        vec![(at, turn, ids.join("+"))]
       })
       .unwrap_or_default()
   };
   // `until` bounds what may happen, not the offset after it.
   let until = reading.until.take();
-  happened.retain(|(at, _)| until.is_none_or(|until| *at <= until));
+  happened.retain(|(at, ..)| until.is_none_or(|until| *at <= until));
   happened.sort();
 
   let deadline = on.by.map(|by| times::instant(reading.zone, by.0));
-  let missed = deadline.filter(|by| happened.first().is_none_or(|(at, _)| at > by));
+  let missed = deadline.filter(|by| happened.first().is_none_or(|(at, ..)| at > by));
   let mut turns: Vec<(i64, Name)> = missed.map(|by| (by, Name::Deadline(by))).into_iter().collect();
   // A missed deadline is the one turn of a rule that rings once.
   if on.each || missed.is_none() {
-    turns.extend(
-      happened
-        .into_iter()
-        .map(|(at, id)| (times::moved(reading.zone, at, on.offset), Name::Signal(id))),
-    );
+    turns.extend(happened.into_iter().map(|(_, turn, id)| (turn, Name::Signal(id))));
   }
 
   turns.sort();
