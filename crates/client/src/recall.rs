@@ -434,7 +434,7 @@ impl Default for Rules {
       actr_threshold: 0.0,
       rerank_candidates: 40,
       rank_rows: 48,
-      rank_turn: 16,
+      rank_turn: 8,
       rerank_cliff: 0.3,
       mmr_lambda: 0.7,
       core_fact_cap: 8,
