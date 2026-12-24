@@ -129,6 +129,10 @@ pub struct Memory {
   /// Why its status was moved, as the mover said; null where nothing was said.
   #[serde(default)]
   pub reason: Option<String>,
+  /// Who held the row back as `pending` while it was live, `reason` saying why; null for a row written
+  /// `pending` at first, one never held back, and one approved again.
+  #[serde(default)]
+  pub pending_by: Option<String>,
   pub labels: Labels,
   /// In an org brain, whether no lower unit overrides its topic; false in an agent's brain.
   #[serde(default)]

@@ -37,6 +37,9 @@ pub(crate) struct NewRow<'a> {
   pub held_by: Option<&'a str>,
   pub fixed: bool,
   pub node: bool,
+  pub reason: Option<&'a str>,
+  /// Who held the row back while it was live; none for any other row.
+  pub pending_by: Option<&'a str>,
 }
 
 /// The row written, answered by its number. Its subjects are linked apart.
@@ -45,9 +48,10 @@ pub(crate) async fn insert_row(conn: &mut PgConnection, row: NewRow<'_>) -> Held
   let id: i64 = sqlx::query_scalar(
     "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
      recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
-     consolidated_at, actor_name, labels, created_at, locked, internal_only, shared, held_by, fixed, node) \
+     consolidated_at, actor_name, labels, created_at, locked, internal_only, shared, held_by, fixed, node, \
+     reason, pending_by) \
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-     $23, $24, $25, $26) RETURNING id",
+     $23, $24, $25, $26, $27, $28) RETURNING id",
   )
   .bind(row.brain_id)
   .bind(row.key)
@@ -75,6 +79,8 @@ pub(crate) async fn insert_row(conn: &mut PgConnection, row: NewRow<'_>) -> Held
   .bind(row.held_by)
   .bind(row.fixed)
   .bind(row.node)
+  .bind(row.reason)
+  .bind(row.pending_by)
   .fetch_one(&mut *conn)
   .await?;
   if row.lineage_id.is_none() {

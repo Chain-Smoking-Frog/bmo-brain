@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 11] = [
+const MIGRATED: [(i64, &str); 12] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -23,6 +23,7 @@ const MIGRATED: [(i64, &str); 11] = [
   (9, "unindexed words"),
   (10, "nodes"),
   (11, "asks"),
+  (12, "held back orders"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -45,7 +46,7 @@ const BEFORE: &[(i64, &str)] = &[
 ];
 
 // What the migrations after the closing labels add to the laid schema: the holder's key on a memory row, its
-// fixed flag, the indexes that read one holder's rows, the rows one row replaced and the rows with no words yet, the table keeping each holder's reach, and the table of a
+// fixed flag, who held it back, the indexes that read one holder's rows, the rows one row replaced and the rows with no words yet, the table keeping each holder's reach, and the table of a
 // subject's further keys (the migrations state them). A database laid from the baseline alone, or installed
 // before it and left as it stands, is compared with those additions standing, because the migrations after them
 // are what every path ends with.
@@ -58,7 +59,7 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
-       memories.node boolean NO false, memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
+       memories.node boolean NO false, memories.pending_by text YES , memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
        memory_links.relation text NO , memory_links.declared text YES , memory_links.moved boolean NO false, memory_subjects",
     )
     .replace(
@@ -113,19 +114,21 @@ fn with_additions(laid: &str) -> String {
        CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
-    .replace("search_counts.brain_id bigint", &format!("{PAIR_VERDICTS}, search_counts.brain_id bigint"))
+    .replace("search_counts.brain_id bigint", &format!("{ORDER_VERDICTS}, {PAIR_VERDICTS}, search_counts.brain_id bigint"))
     .replace(
       "CREATE UNIQUE INDEX search_counts_pkey",
-      &format!("{PAIR_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+      &format!("{ORDER_INDEXES}, {PAIR_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
     ) + ", " + TENDING_INDEXES
 }
 
-// The columns and indexes of the tables the asks migration makes, as `shape` writes them.
+// The columns and indexes of the tables the asks and the held back orders migrations make, as `shape` writes them.
 const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.moment text NO 'step'::text, asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
+const ORDER_VERDICTS: &str = "order_verdicts.first_id bigint NO , order_verdicts.second_id bigint NO , order_verdicts.verdict text NO ";
 const PAIR_VERDICTS: &str =
   "pair_verdicts.first_id bigint NO , pair_verdicts.second_id bigint NO , pair_verdicts.verdict text NO ";
 const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , tendings.started_at bigint NO , tendings.ended_at bigint YES , tendings.counts jsonb NO '{}'::jsonb, tendings.compared_through bigint YES , tendings.through_ask bigint NO 0";
 const ASKS_INDEXES: &str = "CREATE INDEX asks_by_session ON public.asks USING btree (brain_id, session_key), CREATE INDEX asks_by_time ON public.asks USING btree (brain_id, at), CREATE UNIQUE INDEX asks_pkey ON public.asks USING btree (id)";
+const ORDER_INDEXES: &str = "CREATE INDEX order_verdicts_by_second ON public.order_verdicts USING btree (second_id), CREATE UNIQUE INDEX order_verdicts_pkey ON public.order_verdicts USING btree (first_id, second_id)";
 const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
@@ -243,10 +246,10 @@ async fn an_install_short_of_the_last_release_before_the_baseline_is_refused() {
 
 // Every column of every memory, the labels apart, and the labels, ordered by id.
 async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>) {
-  // The row as it stood before the migration, its labels, its word index, the holder's key and the fixed flag
-  // aside: later migrations give every row those two, null and false on every row written before them.
+  // The row as it stood before the migration, its labels and its word index aside, and the columns later
+  // migrations give every row: null or false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'pending_by')::text FROM memories m ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await

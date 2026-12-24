@@ -27,7 +27,7 @@ use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
   superseded_by, superseded_at, valid_from, valid_to, recall_condition, release_condition, importance, hits, \
   hit_times, last_hit_at, last_confirmed_at, consolidated_at, actor_name, reason, labels, locked, internal_only, \
-  shared, held_by, fixed, node, created_at";
+  shared, held_by, fixed, node, pending_by, created_at";
 
 #[derive(FromRow, Clone)]
 pub(crate) struct MemoryRow {
@@ -62,6 +62,7 @@ pub(crate) struct MemoryRow {
   pub held_by: Option<String>,
   pub fixed: bool,
   pub node: bool,
+  pub pending_by: Option<String>,
   pub created_at: i64,
 }
 
@@ -103,6 +104,7 @@ impl MemoryRow {
       consolidated_at: self.consolidated_at,
       actor_name: self.actor_name,
       reason: self.reason,
+      pending_by: self.pending_by,
       labels: self.labels.0,
       locked: self.locked,
       internal_only: self.internal_only,

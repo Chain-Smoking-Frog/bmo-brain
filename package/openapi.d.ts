@@ -1587,6 +1587,12 @@ export interface components {
              */
             nodes: components["schemas"]["NodeLink"][];
             /**
+             * @description Who held the row back as `pending` while it was live, `reason` saying why; null for a row written
+             *     `pending` at first, one never held back, and one approved again.
+             * @default null
+             */
+            pendingBy: string | null;
+            /**
              * Format: int64
              * @description Where it stands within its layer.
              */
@@ -3061,6 +3067,12 @@ export interface components {
              * @default []
              */
             nodes: components["schemas"]["NodeLink"][];
+            /**
+             * @description Who held the row back as `pending` while it was live, `reason` saying why; null for a row written
+             *     `pending` at first, one never held back, and one approved again.
+             * @default null
+             */
+            pendingBy: string | null;
             /**
              * Format: int64
              * @description Where it stands within its layer.

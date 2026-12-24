@@ -1491,6 +1491,14 @@
             },
             "type": "array"
           },
+          "pendingBy": {
+            "default": null,
+            "description": "Who held the row back as `pending` while it was live, `reason` saying why; null for a row written\n`pending` at first, one never held back, and one approved again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "position": {
             "description": "Where it stands within its layer.",
             "format": "int64",
@@ -1608,6 +1616,7 @@
           "consolidatedAt",
           "actorName",
           "reason",
+          "pendingBy",
           "labels",
           "locked",
           "internalOnly",
@@ -4545,6 +4554,14 @@
             },
             "type": "array"
           },
+          "pendingBy": {
+            "default": null,
+            "description": "Who held the row back as `pending` while it was live, `reason` saying why; null for a row written\n`pending` at first, one never held back, and one approved again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "position": {
             "description": "Where it stands within its layer.",
             "format": "int64",
@@ -4675,6 +4692,7 @@
           "consolidatedAt",
           "actorName",
           "reason",
+          "pendingBy",
           "labels",
           "locked",
           "internalOnly",
