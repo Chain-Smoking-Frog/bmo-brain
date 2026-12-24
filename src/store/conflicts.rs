@@ -106,13 +106,14 @@ impl Store {
   ) -> Held<BTreeMap<i64, Order>> {
     let worded: Vec<(i64, i64, String)> = sqlx::query_as(
       "WITH RECURSIVE past AS ( \
-         SELECT id AS order_id, id, lineage_id FROM memories WHERE brain_id = $1 AND id = ANY($2) \
+         SELECT id AS order_id, lineage_id FROM memories WHERE brain_id = $1 AND id = ANY($2) \
          UNION \
-         SELECT past.order_id, m.id, m.lineage_id FROM past \
-           JOIN memories m ON m.superseded_by = past.id OR m.lineage_id = past.lineage_id \
+         SELECT past.order_id, m.lineage_id FROM past \
+           JOIN memories later ON later.lineage_id = past.lineage_id \
+           JOIN memories m ON m.superseded_by = later.id \
          WHERE m.brain_id = $1 \
-       ) SELECT past.order_id, m.valid_from, m.text FROM past JOIN memories m ON m.id = past.id \
-       WHERE m.status <> 'retracted' AND m.reason IS DISTINCT FROM $3 \
+       ) SELECT past.order_id, m.valid_from, m.text FROM past JOIN memories m USING (lineage_id) \
+       WHERE m.brain_id = $1 AND m.status <> 'retracted' AND m.reason IS DISTINCT FROM $3 \
        ORDER BY past.order_id, m.valid_from, m.id",
     )
     .bind(brain_id)
