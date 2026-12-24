@@ -284,7 +284,10 @@ has ended with `bmo/brain_move`, naming what shows it; record what still holds w
 
 You meet two orders of the owner's that contradict under `relatedOrders` as you learn one, or in a sleep, where you
 read `bmo/brain_conflicts` before `bmo/brain_duplicates`. Always tell the owner of an order you hold back; the brain
-does not check that you did.
+does not check that you did. Where the order has a `schedule`, say also that it does not wake you while it is held, that
+a promise near it waits until it is approved or closed, and that a single time passing meanwhile never rings, even
+once it is approved. Where the owner still wants that one, give it a new time (`bmo/brain_schedule` `set`) after the
+approval.
 
 - `bmo/brain_conflicts` (`limit` 1 to 500; default: 50) answers `pairs`, the `reopened` first and then closest first:
   two of the owner's live orders about one person or room, on one topic, `first` the one given first, with
@@ -316,12 +319,15 @@ does not check that you did.
   and record `told`; both stay, record `together`; one has ended, move it to `invalidated`.
 - `bmo/brain_settled` (`pairs`, each two memory ids, and `verdict`, `together` or `told`; all required) answers
   `recordedCount`. `told` is taken only where both are live and one is held back or fixed, so hold back first; else
-  the whole call is refused and nothing is recorded. Where it is refused because one is no longer live, read the order
-  that stands now and, where the two still contradict, record that pair. It changes no memory and leaves
+  the whole call is refused and nothing is recorded. Where it is refused because one is no longer live, the error names
+  its status, and the row that follows it only after a version, a merge or a retraction with new words; one closed by `replaces`,
+  `done` or `invalidated` names none, so look for it with `bmo/brain_list`. Read the order that stands now and, where
+  the two still contradict, record that pair. It changes no memory and leaves
   `bmo/brain_duplicates` as it is.
 - Approving a held-back order is a person's act in the console; your `bmo/brain_move` to `active` is refused. Where
   the owner tells you to follow it again, learn it anew as theirs (`source` `owner`) with the held one's id under
-  `replaces`, never under `strengthens`: a version of it would be held back too, so that call is refused.
+  `replaces`, never under `strengthens`: a version of it would be held back too, so that call is refused. The new
+  order does not take over the held one's `schedule`: give it again in the same call.
 - While held back an order stays a `rule` or a `situation` and takes no fix.
 - A held-back order keeps its `key`. To write another under that key, name the held one under `replaces` in the same
   `bmo/brain_learn` where the owner's word overturns it, else ask the owner to approve it.

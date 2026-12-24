@@ -67,7 +67,9 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   record the pair with `brain_conflicts_settled` as `told`. In a sleep, or any turn the owner does not read, keep this
   order: write the notice first (a `rule` about the owner, `source` `inferred`, saying which order is held back and for
   which), then hold the older back, then record `told`. A fixed order is told of and not held back. Record `together`
-  where both can be kept.
+  where both can be kept. Where the held order has a `schedule`, tell the owner that its times stop too, that a promise
+  near it waits until it is approved or closed, and that a single time passing meanwhile never rings: give a new one
+  after the approval where it is still wanted. An order learned again under `replaces` takes its `schedule` anew.
 - **A pair marked `reopened` is the owner's to decide:** they were told of it, and since then the held-back order was
   approved, a fix lifted or one of the two worded anew or replaced by an order learned in its place. Hold nothing back
   on your own again; ask them, in a sleep by one notice where none about the two stands yet. Then hold back the one

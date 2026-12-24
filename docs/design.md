@@ -429,11 +429,13 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   still a candidate here, and a settled pair may still be a duplicate candidate.
 - **`told` is taken only of two live orders, one of them held back or fixed.** Of two orders both followed and free
   to be held back the whole call is refused, and the pair stays a candidate. A pair with an order that is live no
-  more is refused as well, naming that order's status and the row that follows it where one does, so the pair told
-  of is the one that stands.
+  more is refused as well, so the pair told of is the one that stands. The refusal names that order's status, and the
+  row that follows it where one is recorded: after a version, a merge or a retraction with new words. An order closed
+  by `replaces`, `done` or `invalidated` points at no successor, and none is named.
 - **A pair told of comes back `reopened` once it changes:** as its held-back order is approved, a fix on either is
-  lifted, or either is followed by a new row: a version, a merge, a restoration, a brain file's row of its key, a
-  learning that names it under `replaces`, or its holder's declaration in other words. While one of the two is still
+  lifted, or either is followed by a new row: a version, a change of its schedule among them, a merge, a
+  restoration, a brain file's row of its key, a learning that names it under `replaces`, or its holder's declaration
+  in other words. While one of the two is still
   held back it waits unlisted. Reopened pairs stand first and are answered whatever their closeness and their
   orders' source. An order closed and written again with nothing naming the closed one follows nothing, and its pair
   is not marked.
@@ -851,6 +853,11 @@ judged on the brain's own record.
 - **A live row that says the same as an order held back is still changed by its key's row in a file,** such as in its
   layer or its release condition, since that revives nothing. A row that said something else and would take the
   held-back words is passed over and stands as it was.
+- **A promise near a row passed over stands near what says the same.** That is the live row of its key where it says
+  the same words, else the order held back in them. It never stands near a row that says something else, whatever its
+  key. Where no row says the same, that rule is left out, and the schedule with it where nothing else is left of it;
+  the rest of the file is read in.
+- **A row of a file older than the schedules** leaves the schedule of the live row it supersedes as it was.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,
   and the injection is refused whole instead (「What a holder leaves」). What a holder stands for comes back
@@ -1129,6 +1136,13 @@ a `pending` row does not ring, and an org brain takes none.
   `done` with the reason `schedule-ended`.
 - **Where it wakes** is the schedule's room, or for `private` the private room of `person`, which the receiver
   is asked for; without a person the telling names no room.
+- **An order held back** is a `pending` row: it stops ringing, a telling it still owed is dropped, and once approved it
+  owes nothing from before. Its schedule is then read from the moment of approval, so a single time that passed
+  while it was held never rings. A promise near a `pending` row is `waiting` until that row is approved or closed,
+  and is not closed as ended meanwhile.
+- **The locks are taken in one order:** a read or write of one brain's schedules takes the brain first, then the
+  memory rows, then the schedules. One that spans brains, for an anchor, a signal, a year of holidays or a room's new
+  number, takes the brains in the order of their ids.
 - **Signals** are what a unit says happened: an id, an event, its subjects, its moment and the agent that did
   it, never the words said. One is taken once by its id, and kept while a running promise may still read it,
   else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.
@@ -1182,8 +1196,9 @@ brain counts」) are its own, let go with it, as are the times of its recalls.
   a migration it does not hold. Going back takes four steps in order: stop the service, back the database up, run
   `docs/held-back-orders-undo.sql`, start the earlier version. The SQL closes every order still held back as
   `invalidated` with its reason kept, drops who held an order back and every verdict on a pair of orders, and
-  takes the migration out of the record; the later version runs the migration anew when it starts. A brain file
-  of shape 8 is not read by the earlier version, so the brain is exported again from it.
+  takes the migration out of the record; the later version runs the migration anew when it starts. The version
+  just before reads brain files of shape 1 to 8 and not shape 9, so the brain is exported again from it. The
+  schedules and their tables are an earlier migration's, and stay.
 - **The record's row is never deleted alone.** The earlier version then starts, but does not read who held an order
   back, so a caller with the service token can approve one, and the later version fails to start, since the column
   and the table it adds stand already. The same SQL mends such a database; an order approved meanwhile stays
