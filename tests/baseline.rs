@@ -5,10 +5,12 @@
 
 use crate::support::Bare;
 
-use bmo_brain::store::{MIGRATOR, Store};
+use bmo_brain::store::{MIGRATOR, Store, now};
 use sqlx::PgConnection;
+use sqlx::migrate::Migrator;
 
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
+const HELD_BACK_ORDERS_UNDO: &str = include_str!("../docs/held-back-orders-undo.sql");
 
 // The record every migrated database holds.
 const MIGRATED: [(i64, &str); 13] = [
@@ -204,6 +206,20 @@ async fn installed(through: usize) -> Bare {
   bare
 }
 
+// The service's migrations but the one described so, as a version of the service without it holds them.
+fn migrator_without(description: &str) -> Migrator {
+  let migrations: Vec<_> = MIGRATOR
+    .iter()
+    .filter(|migration| migration.description != description)
+    .cloned()
+    .collect();
+  assert_eq!(migrations.len(), MIGRATOR.iter().len() - 1, "one migration is {description}");
+  Migrator {
+    migrations: migrations.into(),
+    ..Migrator::DEFAULT
+  }
+}
+
 #[tokio::test]
 async fn a_blank_database_gets_the_baseline_whole() {
   let bare = Bare::blank().await;
@@ -337,4 +353,68 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
       serde_json::json!({ "source": "writer-a" }),
     ]
   );
+}
+
+#[tokio::test]
+async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
+  for missing in ["held back orders", "unlisted brains"] {
+    let bare = Bare::blank().await;
+    let mut db = bare.connect().await;
+    migrator_without(missing).run(&mut db).await.unwrap();
+
+    Store::over(bare.pool().await)
+      .migrate()
+      .await
+      .unwrap_or_else(|why| panic!("short of {missing}: {why}"));
+    assert_eq!(recorded(&mut db).await, migrated(), "short of {missing}");
+  }
+}
+
+#[tokio::test]
+async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_service_after_it() {
+  for record_gone in [false, true] {
+    let bare = Bare::blank().await;
+    Store::over(bare.pool().await).migrate().await.unwrap();
+    let mut db = bare.connect().await;
+    sqlx::raw_sql(
+      "INSERT INTO brains (account_key, agent_key, name, created_at) VALUES ('account-a', 'agent-a', 'a', 1); \
+       INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
+       created_at, reason, pending_by) \
+       SELECT brains.id, 'rule', 'A rule', row.status, 0, 1, 5, 'writer-a', '{}', 1, row.reason, row.pending_by \
+       FROM brains, (VALUES (1, 'pending', 'a newer order stands', 'writer-a'), (2, 'pending', 'proposed', NULL), \
+       (3, 'active', NULL, NULL)) AS row (place, status, reason, pending_by) ORDER BY row.place",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    if record_gone {
+      sqlx::query("DELETE FROM _sqlx_migrations WHERE description = 'held back orders'")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    }
+    let started = now();
+    sqlx::raw_sql(HELD_BACK_ORDERS_UNDO).execute(&mut db).await.unwrap();
+
+    let rows: Vec<(String, Option<String>, Option<i64>, Option<i64>)> =
+      sqlx::query_as("SELECT status, reason, valid_to, superseded_at FROM memories ORDER BY id")
+        .fetch_all(&mut db)
+        .await
+        .unwrap();
+    let (held, others) = rows.split_first().unwrap();
+    assert_eq!((held.0.as_str(), held.1.as_deref()), ("invalidated", Some("a newer order stands")));
+    assert_eq!(held.2, held.3);
+    assert!((started - 60_000..=now() + 60_000).contains(&held.2.unwrap()), "{held:?}");
+    assert_eq!(
+      others,
+      [
+        ("pending".to_owned(), Some("proposed".to_owned()), None, None),
+        ("active".to_owned(), None, None, None),
+      ]
+    );
+
+    migrator_without("held back orders").run(&mut db).await.unwrap();
+    Store::over(bare.pool().await).migrate().await.unwrap();
+    assert_eq!(recorded(&mut db).await, migrated());
+  }
 }

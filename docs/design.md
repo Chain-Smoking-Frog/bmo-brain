@@ -1081,6 +1081,16 @@ misses it keeps (「What the brain counts」) are its own, let go with it.
   service rewrites that record to name the baseline alone, in one transaction, and touches no table and no
   row. A database whose record names only part of them is refused at start, with the version it stopped
   at; it is brought to the last release before 1.0.0 by that release first.
+- **A version from before the held back orders does not start on a database they ran on,** since the record names
+  a migration it does not hold. Going back takes four steps in order: stop the service, back the database up, run
+  `docs/held-back-orders-undo.sql`, start the earlier version. The SQL closes every order still held back as
+  `invalidated` with its reason kept, drops who held an order back and every verdict on a pair of orders, and
+  takes the migration out of the record; the later version runs the migration anew when it starts. A brain file
+  of shape 8 is not read by the earlier version, so the brain is exported again from it.
+- **The record's row is never deleted alone.** The earlier version then starts, but does not read who held an order
+  back, so a caller with the service token can approve one, and the later version fails to start, since the column
+  and the table it adds stand already. The same SQL mends such a database; an order approved meanwhile stays
+  approved.
 
 ## The screen
 
