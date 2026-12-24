@@ -20,6 +20,8 @@ struct Gate {
   scores: Arc<Mutex<Vec<(&'static str, f64)>>>,
   refusing: Arc<AtomicBool>,
   hanging: Arc<AtomicBool>,
+  /// How many asks are answered before the rest are left unanswered, where one is set.
+  answering: Arc<Mutex<Option<usize>>>,
   /// The wait each ask named in its header.
   patience: Arc<Mutex<Vec<String>>>,
   asked: Arc<Mutex<Vec<Value>>>,
@@ -36,8 +38,13 @@ async fn rerank(
   }
   let patience = headers.get("x-litellm-timeout").and_then(|value| value.to_str().ok());
   gate.patience.lock().unwrap().extend(patience.map(str::to_owned));
-  gate.asked.lock().unwrap().push(ask.clone());
-  if gate.hanging.load(Ordering::SeqCst) {
+  let asked = {
+    let mut asked = gate.asked.lock().unwrap();
+    asked.push(ask.clone());
+    asked.len()
+  };
+  let past = gate.answering.lock().unwrap().is_some_and(|most| asked > most);
+  if past || gate.hanging.load(Ordering::SeqCst) {
     std::future::pending::<()>().await;
   }
   if gate.refusing.load(Ordering::SeqCst) {
@@ -115,6 +122,11 @@ impl Reranking {
   /// Every ask from here on left unanswered.
   pub fn hang(&self) {
     self.gate.hanging.store(true, Ordering::SeqCst);
+  }
+
+  /// Every ask past the first `most` left unanswered.
+  pub fn hang_past(&self, most: usize) {
+    *self.gate.answering.lock().unwrap() = Some(most);
   }
 
   /// Every ask from here on answered with scores again.

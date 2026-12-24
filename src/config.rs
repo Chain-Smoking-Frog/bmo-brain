@@ -97,6 +97,13 @@ impl Config {
       ));
     }
 
+    if !(rules.rank_rows >= 0 && rules.rank_turn >= 1) {
+      return Err(format!(
+        "{}: rules.rank_rows is at least 0, and rules.rank_turn at least 1.",
+        path.display()
+      ));
+    }
+
     if rules.read_batch < 1 {
       return Err(format!("{}: rules.read_batch is at least 1.", path.display()));
     }

@@ -497,7 +497,9 @@ The brain answers a block and a list of what it chose.
 - **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **An answer is followed by a reading,** where the configuration names a `[classifier]`, of an agent's own turn
   or step that has a vector, a session and is recorded; no answer waits for it. The `read_rows` rows first by
-  score, whether the floor cut them or not, are put to the model in questions of `read_batch` rows asked at once,
+  score, whether the floor cut them or not, those
+  the answer did not rank being ranked first (`rank_turn` to an ask, one such ask at a time in the process),
+  are put to the model in questions of `read_batch` rows asked at once,
   each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
   words as a message or a step (`moment`; a step where unsaid). Each question is asked again once after a
   failure and all of them are waited for `read_ms` at most; the rows of one that did not answer are neither
@@ -598,7 +600,10 @@ The brain answers a block and a list of what it chose.
   rumor nobody uses takes its fade besides (「Use」). The searched part holds the rows at `actr_threshold` or
   above, and no count of rows cuts it.
 - **A reranker refines the searched part,** where the configuration names one. Of words with a vector it scores
-  every row that is scored and cuts none. Of words with none, the first `rerank_candidates`
+  every row that is scored and cuts none: within the recall the first `rank_rows` by the score they have
+  without it, `rank_turn` to an ask and one ask after another, so long as the time left is no shorter than the
+  last ask took, one that fails ending them; a row not asked about goes by its unranked score. Of words with
+  none, the first `rerank_candidates`
   rows of the order below are scored against the turn's words, each by its text with its recall condition, put
   in the order of their scores, and cut before the largest drop between two neighbouring scores, where that
   drop is at least `rerank_cliff`; the rows past the candidates are left out. An instruction on its old road
@@ -620,7 +625,9 @@ The brain answers a block and a list of what it chose.
   one, else an empty block; once another has left, the recall rolls back what it had not committed, so no mark,
   use or waiting row is taken by an answer no one was given. A refused ask and a failing database are answered as
   failures. A probe and an explained ask are waited for as long as they take.
-- **A failing reranker is paused** after 3 failed asks in a row, a failure counting only where its ask was sent
+- **A failing reranker is paused** after 3 failed asks in a row, a failure counting only where the reranker
+  refused it or left it unanswered for its `timeout_ms`, not where the recall's time cut it short, and where its
+  ask was sent
   after the last one counted and an answer starting the count again. While paused no recall asks or waits; a
   task of its own asks the reranker a fixed question with one document every 2 seconds, and its first answer
   ends the pause. Its asks are not counted among the recalls ranked or not.

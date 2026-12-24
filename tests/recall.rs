@@ -1037,7 +1037,14 @@ async fn the_health_answer_carries_no_rule_an_earlier_client_does_not_know() {
     .unwrap();
   let rules = health["rules"].as_object().unwrap();
   assert!(rules.contains_key("recall_ms"));
-  for added in ["recall_times_days", "answer_reserve_ms", "short_before_ms", "answer_before_ms"] {
+  for added in [
+    "recall_times_days",
+    "answer_reserve_ms",
+    "short_before_ms",
+    "answer_before_ms",
+    "rank_rows",
+    "rank_turn",
+  ] {
     assert!(!rules.contains_key(added), "{added}");
   }
 }

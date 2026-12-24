@@ -2,6 +2,7 @@
 //! in small questions asked at once, the ask kept with what was needed, and what the answer did not carry handed
 //! at the session's next ask.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
@@ -12,7 +13,9 @@ use serde_json::Value;
 use sqlx::PgConnection;
 use tokio::time::Instant;
 
+use super::score::{Signals, score};
 use super::sheets::sheet_names;
+use super::vectors::row_text;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Held, Store, now};
 use crate::base::ClassifierConfig;
@@ -75,6 +78,13 @@ pub(super) struct Candidate {
   pub(super) created_at: i64,
   /// Its text, and its recall condition where it has one.
   pub(super) text: String,
+}
+
+/// A row an answer scored, for the reading to choose its candidates from.
+#[derive(Clone)]
+pub(super) struct Scored {
+  pub(super) lineage: i64,
+  pub(super) signals: Signals,
 }
 
 /// What a reading is asked of one ask.
@@ -177,8 +187,8 @@ impl Store {
   }
 
   /// The lineages of the rows an ask needs, read now and kept nowhere; none where it could not be read.
-  pub(super) async fn read_now(&self, question: &Question) -> Vec<i64> {
-    self.judged(question).await.map(|judged| judged.needed).unwrap_or_default()
+  pub(super) async fn read_now(&self, question: &mut Question, scored: Vec<Scored>) -> Vec<i64> {
+    self.judged(question, scored).await.map(|judged| judged.needed).unwrap_or_default()
   }
 
   /// The ask kept, its session's next one to be handed what the reading picks beside `handed`.
@@ -216,13 +226,15 @@ impl Store {
   pub(super) fn read_later(
     &self,
     ask_id: i64,
-    question: Question,
+    mut question: Question,
+    scored: Vec<Scored>,
     likeness: Likeness,
     pieces: Vec<Vec<f32>>,
   ) {
     let store = self.clone();
     tokio::spawn(async move {
-      let read = store.settle_ask(ask_id, &question, &likeness, pieces).await.unwrap_or_else(|why| {
+      let settled = store.settle_ask(ask_id, &mut question, scored, &likeness, pieces);
+      let read = settled.await.unwrap_or_else(|why| {
         eprintln!("bmo-brain: ask {ask_id} is not read: {why}");
         false
       });
@@ -234,7 +246,8 @@ impl Store {
   async fn settle_ask(
     &self,
     ask_id: i64,
-    question: &Question,
+    question: &mut Question,
+    scored: Vec<Scored>,
     likeness: &Likeness,
     mut pieces: Vec<Vec<f32>>,
   ) -> Held<bool> {
@@ -267,7 +280,7 @@ impl Store {
         passed,
         complete: true,
       }),
-      None => self.judged(question).await,
+      None => self.judged(question, scored).await,
     };
     let Some(judged) = judged else {
       return Ok(false);
@@ -290,11 +303,68 @@ impl Store {
     Ok(true)
   }
 
+  /// The first `read_rows` of the scored rows by score, those the answer did not rank asked of the reranker now,
+  /// `rank_turn` to an ask and one ask of the process at a time; each with the text its live row has.
+  async fn best(&self, brain_id: i64, words: &str, mut scored: Vec<Scored>) -> Held<Vec<Candidate>> {
+    let lineages: Vec<i64> = scored.iter().map(|row| row.lineage).collect();
+    let mut conn = self.connection().await?;
+    let live: HashMap<i64, MemoryRow> = self
+      .live_of(&mut conn, brain_id, &lineages)
+      .await?
+      .into_iter()
+      .map(|row| (row.lineage_id, row))
+      .collect();
+    drop(conn);
+    scored.retain(|row| live.contains_key(&row.lineage));
+    let text = |lineage: i64| {
+      let row = &live[&lineage];
+      row_text(&row.text, row.recall_condition.as_deref())
+    };
+    let size = usize::try_from(self.rules.rank_turn).unwrap_or(1).max(1);
+    let mut unranked: Vec<&mut Scored> =
+      scored.iter_mut().filter(|row| row.signals.rerank.is_none()).collect();
+    for rows in unranked.chunks_mut(size) {
+      let documents: Vec<String> = rows.iter().map(|row| text(row.lineage)).collect();
+      let _behind = self.reranker.behind().await;
+      let Some(turn) = self.reranker.admit(words, Duration::MAX) else {
+        break;
+      };
+      let Some(scores) = self.reranker.scores(turn, words, &documents).await else {
+        break;
+      };
+      for (row, score) in rows.iter_mut().zip(scores) {
+        row.signals.rerank = Some(score);
+      }
+    }
+    let by = |row: &Scored| score(&self.rules, &row.signals);
+    scored.sort_by(|a, b| by(b).total_cmp(&by(a)));
+    let most = usize::try_from(self.rules.read_rows.max(0)).unwrap_or(0);
+    Ok(
+      scored
+        .iter()
+        .take(most)
+        .map(|row| Candidate {
+          lineage: row.lineage,
+          kind: live[&row.lineage].kind.clone(),
+          created_at: live[&row.lineage].created_at,
+          text: text(row.lineage),
+        })
+        .collect(),
+    )
+  }
+
   /// The rows judged, `read_batch` to a question and every question at once, each question's rows spread over
   /// the order; none where too many asks are being read or no question answered.
-  async fn judged(&self, question: &Question) -> Option<Judged> {
+  async fn judged(&self, question: &mut Question, scored: Vec<Scored>) -> Option<Judged> {
     let model = self.readings.model.as_ref()?;
     let _slot = self.readings.slot(self.rules.reads_at_once)?;
+    question.candidates = match self.best(question.brain_id, &question.words, scored).await {
+      Ok(candidates) => candidates,
+      Err(why) => {
+        eprintln!("bmo-brain: an ask is not read: {why}");
+        return None;
+      }
+    };
     let (name, speaker) = match self.names(question).await {
       Ok(names) => names,
       Err(why) => {

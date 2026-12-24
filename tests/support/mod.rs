@@ -128,6 +128,23 @@ impl Served {
     .await
   }
 
+  /// The service searching by meaning, reranking recall and reading each answered ask.
+  pub async fn ranking_and_reading(
+    embedding: EmbeddingConfig,
+    reranker: RerankerConfig,
+    classifier: ClassifierConfig,
+    rules: Rules,
+  ) -> Served {
+    Self::serving(Setup {
+      classifier: Some(classifier),
+      embedding: Some(embedding),
+      reranker: Some(reranker),
+      rules: Some(rules),
+      ..Setup::default()
+    })
+    .await
+  }
+
   /// The service serving the console bundle built into this folder, where it holds one.
   pub async fn with_bundle(folder: &std::path::Path) -> Served {
     Self::with_bundle_calling(folder, &[]).await

@@ -295,6 +295,12 @@ pub struct Rules {
   pub actr_threshold: f64,
   /// The most rows past the threshold, the first of their order, the reranker is given.
   pub rerank_candidates: i64,
+  /// Of an ask with a vector: the most rows, first by score, the reranker is asked about within the recall.
+  #[serde(skip_serializing)]
+  pub rank_rows: i64,
+  /// The most rows of one ask of the reranker, the asks made one after another.
+  #[serde(skip_serializing)]
+  pub rank_turn: i64,
   /// The least drop between two neighbouring scores of the reranker at which the searched part is cut.
   pub rerank_cliff: f64,
   /// The weight, lambda, recall's selection gives a row's relevance against its overlap with the rows already in.
@@ -411,6 +417,8 @@ impl Default for Rules {
       actr_decay: 0.5,
       actr_threshold: 0.0,
       rerank_candidates: 40,
+      rank_rows: 48,
+      rank_turn: 16,
       rerank_cliff: 0.3,
       mmr_lambda: 0.7,
       core_fact_cap: 8,

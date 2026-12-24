@@ -18,7 +18,7 @@ use super::matching::{Matched, Nodes, Turned, UNTIED, instruction};
 use super::misses::Asked;
 use super::ranking::{DAY_MS, Weighed, active_before};
 use super::reading::{Offering, Reading};
-use super::readings::{Candidate, Likeness, Question, Waiting};
+use super::readings::{Likeness, Question, Scored, Waiting};
 use super::recalls::{Progress, Stage, Watch};
 use super::rules::Rules;
 use super::score::{Signals, score};
@@ -691,16 +691,21 @@ impl Store {
         self.shortlist(&mut found.standing);
       }
       let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
-      let left = self.before_end(self.rules.answer_reserve_ms).saturating_sub(progress.elapsed());
-      match self.reranker.admit(&ask.words, left) {
+      let end = self.before_end(self.rules.answer_reserve_ms);
+      let left = || end.saturating_sub(progress.elapsed());
+      match self.reranker.admit(&ask.words, left()) {
         Some(admitted) => {
           self.commit_recall(tx).await?;
           progress.enter(Stage::Ranking);
-          if found.query.is_some() {
-            self.rerank_each(admitted, &ask.words, &mut found.standing).await;
-          } else {
-            self.rerank(admitted, &ask.words, &mut found.standing).await;
-          }
+          let answered = match &found.query {
+            // The rows are asked about in the order of the score they have without the reranker.
+            Some(query) => {
+              self.scored(query, &situation, &found.recollection, at, &mut found.standing);
+              self.rerank_each(admitted, &ask.words, &mut found.standing, left).await
+            }
+            None => self.rerank(admitted, &ask.words, &mut found.standing).await,
+          };
+          self.reranker.counted(answered);
           if to_rank {
             progress.ranked(found.standing.iter().any(|weighed| weighed.rerank.is_some()));
           }
@@ -708,7 +713,7 @@ impl Store {
           tx = self.begin_recall().await?;
         }
         None => {
-          self.reranker.passed();
+          self.reranker.counted(false);
           if to_rank {
             progress.ranked(false);
           }
@@ -716,16 +721,16 @@ impl Store {
       }
     }
     progress.enter(Stage::Choosing);
-    let mut candidates = Vec::new();
+    let mut scored = Vec::new();
     if let Some(query) = &found.query {
-      candidates = self.by_score(query, &situation, &found.recollection, at, &mut found.standing);
+      scored = self.by_score(query, &situation, &found.recollection, at, &mut found.standing);
     }
-    let question = self.question(&turn, &situation, candidates);
+    let mut question = self.question(&turn, &situation, &scored);
     // An explained ask waits for the reading and keeps nothing of it.
     let mut explained_picks = Vec::new();
-    if explain && let Some(question) = &question {
+    if explain && let Some(question) = &mut question {
       self.commit_recall(tx).await?;
-      explained_picks = self.read_now(question).await;
+      explained_picks = self.read_now(question, scored.clone()).await;
       tx = self.begin_recall().await?;
     }
     let ending: BTreeSet<i64> = match reader {
@@ -805,26 +810,21 @@ impl Store {
     }
     self.commit_recall(tx).await?;
     if let Some((id, question, likeness)) = kept {
-      self.read_later(id, question, likeness, found.pieces);
+      self.read_later(id, question, scored, likeness, found.pieces);
     }
     Ok(answer)
   }
 
   /// What the reading after this answer is asked, where one is to be made: of an agent's own turn or step, with
   /// words and rows scored, either explained or recorded for a session.
-  fn question(
-    &self,
-    turn: &TurnRead<'_>,
-    situation: &Situation,
-    candidates: Vec<Candidate>,
-  ) -> Option<Question> {
+  fn question(&self, turn: &TurnRead<'_>, situation: &Situation, scored: &[Scored]) -> Option<Question> {
     let ask = turn.ask;
     let own = matches!(turn.purpose, Purpose::Turn | Purpose::Step);
     let kept = ask.record.unwrap_or(true) && ask.session_key.is_some();
     if !self.reads() || !own || !(ask.explain == Some(true) || kept) {
       return None;
     }
-    if ask.words.trim().is_empty() || candidates.is_empty() {
+    if ask.words.trim().is_empty() || scored.is_empty() {
       return None;
     }
     Some(Question {
@@ -838,7 +838,7 @@ impl Store {
         .iter()
         .find(|subject| subject.kind == "repository")
         .map(|subject| subject.key.clone()),
-      candidates,
+      candidates: Vec::new(),
     })
   }
 
@@ -1209,16 +1209,15 @@ impl Store {
     self.members(conn, rows).await
   }
 
-  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut;
-  /// answers the best of them, cut or not, for the reading that follows.
-  fn by_score(
+  /// Each row given its score against the turn and the rows ordered by it.
+  fn scored(
     &self,
     query: &Query,
     situation: &Situation,
     past: &Recollection,
     at: i64,
-    standing: &mut Vec<Weighed>,
-  ) -> Vec<Candidate> {
+    standing: &mut [Weighed],
+  ) {
     let ids: Vec<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
     let vectors = self.units_of(&ids);
     for weighed in standing.iter_mut() {
@@ -1228,29 +1227,33 @@ impl Store {
       let signals = signals(&self.rules, weighed, situation, past, at);
       weighed.score = Some(score(&self.rules, &signals));
     }
-    let by = |weighed: &Weighed| weighed.score.unwrap_or(f64::NEG_INFINITY);
-    standing.sort_by(|a, b| by(b).total_cmp(&by(a)).then(a.memory.id.cmp(&b.memory.id)));
-    let best = standing
+    standing.sort_by(|a, b| {
+      let by = |weighed: &Weighed| weighed.score.unwrap_or(f64::NEG_INFINITY);
+      by(b).total_cmp(&by(a)).then(a.memory.id.cmp(&b.memory.id))
+    });
+  }
+
+  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut;
+  /// answers every one of them, cut or not, for the reading that follows.
+  fn by_score(
+    &self,
+    query: &Query,
+    situation: &Situation,
+    past: &Recollection,
+    at: i64,
+    standing: &mut Vec<Weighed>,
+  ) -> Vec<Scored> {
+    self.scored(query, situation, past, at, standing);
+    let scored = standing
       .iter()
-      .take(usize::try_from(self.rules.read_rows.max(0)).unwrap_or(0))
-      .map(|weighed| {
-        let memory = &weighed.memory;
-        let mut text = memory.text.clone();
-        if let Some(condition) = &memory.recall_condition {
-          text.push('\n');
-          text.push_str(condition);
-        }
-        Candidate {
-          lineage: memory.lineage_id,
-          kind: memory.kind.clone(),
-          created_at: memory.created_at,
-          text,
-        }
+      .map(|weighed| Scored {
+        lineage: weighed.memory.lineage_id,
+        signals: signals(&self.rules, weighed, situation, past, at),
       })
       .collect();
-    standing.retain(|weighed| by(weighed) >= self.rules.recall_floor);
+    standing.retain(|weighed| weighed.score.is_some_and(|score| score >= self.rules.recall_floor));
     standing.truncate(usize::try_from(self.rules.recall_rows.max(0)).unwrap_or(0));
-    best
+    scored
   }
 
   /// The block chosen for the turn, a step's and a shared reading's cut to what the session was not handed
