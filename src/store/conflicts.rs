@@ -235,8 +235,21 @@ impl Store {
   }
 }
 
-/// What an order said and of what: its type, its text, its recall condition and its subjects' ids.
+/// What an order said and of what, as `said` makes it.
 pub(super) type Said = (String, String, Option<String>, BTreeSet<i64>);
+
+/// What a row says and of what, to be compared with another's: its type, the order types being one; its text and
+/// its recall condition, each run of whitespace one space and none at the ends; and its subjects' ids.
+pub(super) fn said(
+  kind: &str,
+  text: &str,
+  condition: Option<&str>,
+  subjects: impl IntoIterator<Item = i64>,
+) -> Said {
+  let spaced = |words: &str| words.split_whitespace().collect::<Vec<_>>().join(" ");
+  let kind = if ORDER_TYPES.contains(&kind) { ORDER_TYPES[0] } else { kind };
+  (kind.to_owned(), spaced(text), condition.map(spaced), subjects.into_iter().collect())
+}
 
 /// What the orders a brain holds back say, and all they said before: in every version and every row merged in.
 pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeSet<Said>> {
@@ -246,7 +259,7 @@ pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Hel
   .bind(brain_id)
   .fetch_all(&mut *conn)
   .await?;
-  let said: Vec<(String, String, Option<String>, Vec<i64>)> = sqlx::query_as(&format!(
+  let rows: Vec<(String, String, Option<String>, Vec<i64>)> = sqlx::query_as(&format!(
     "{PAST} SELECT m.type, m.text, m.recall_condition, \
        ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id) \
      FROM past JOIN memories m USING (lineage_id) WHERE m.brain_id = $1"
@@ -256,9 +269,9 @@ pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Hel
   .fetch_all(conn)
   .await?;
   Ok(
-    said
+    rows
       .into_iter()
-      .map(|(kind, text, condition, subjects)| (kind, text, condition, subjects.into_iter().collect()))
+      .map(|(kind, text, condition, subjects)| said(&kind, &text, condition.as_deref(), subjects))
       .collect(),
   )
 }

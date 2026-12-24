@@ -7,8 +7,8 @@ use crate::support;
 use bmo_brain_client::{
   BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
   DuplicatesQuery, ExportQuery, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove,
-  MemoryStatus, MemoryVersion, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall, RecallAsk,
-  RecallPart, Restoration, SubjectKey,
+  MemoryStatus, MemoryVersion, NewLayer, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall,
+  RecallAsk, RecallPart, Restoration, SubjectKey,
 };
 use sqlx::{Connection, PgConnection};
 use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, refused, subject};
@@ -1377,19 +1377,141 @@ async fn a_brain_file_does_not_revive_an_order_merged_into_one_held_back() {
   assert_eq!((injected.memories_added, injected.memories_passed_over), (0, 1));
 }
 
+/// A brain file holding this one memory, as the brain of an agent named so exports it.
+async fn file_of(client: &BrainClient, agent: &str, order: &NewMemory) -> Vec<u8> {
+  let source = brain_for(client, agent).await;
+  client.memory_add(source, order).await.unwrap();
+  client.export(source, &ExportQuery::default()).await.unwrap()
+}
+
+/// How many rows of a brain file were added, written over another and passed over.
+async fn injected(client: &BrainClient, brain: i64, file: Vec<u8>) -> (i64, i64, i64) {
+  let came = client.inject(brain, file).await.unwrap();
+  (came.memories_added, came.memories_superseded, came.memories_passed_over)
+}
+
+#[tokio::test]
+async fn a_brain_file_does_not_revive_a_held_back_order_in_another_spacing_or_order_type() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = NewMemory {
+    recall_condition: Some("a guest asks".to_owned()),
+    ..owners(VERSE, 1_000)
+  };
+  held_order(client, brain, order.clone()).await;
+  let spaced = NewMemory {
+    text: " Answer the  lantern club\nin verse. ".to_owned(),
+    recall_condition: Some("a  guest asks ".to_owned()),
+    ..order.clone()
+  };
+  let situation = NewMemory {
+    kind: "situation".to_owned(),
+    ..order.clone()
+  };
+
+  for (agent, order) in [("agent-b", spaced), ("agent-c", situation)] {
+    let file = file_of(client, agent, &order).await;
+    assert_eq!(injected(client, brain, file).await, (0, 0, 1), "{agent}");
+  }
+
+  // Another condition makes it another order.
+  let elsewhen = NewMemory {
+    recall_condition: Some("a member asks".to_owned()),
+    ..order
+  };
+  let file = file_of(client, "agent-d", &elsewhen).await;
+  assert_eq!(injected(client, brain, file).await, (1, 0, 0));
+}
+
+#[tokio::test]
+async fn a_brain_file_changes_the_live_order_of_its_key_that_already_says_what_a_held_back_one_does() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..owners(VERSE, 1_000)
+  };
+  client.memory_add(brain, &order).await.unwrap();
+  let held = held_order(client, brain, owners(VERSE, 1_000)).await.id;
+
+  let ending = NewMemory {
+    release_condition: Some("the club closes".to_owned()),
+    ..order.clone()
+  };
+  let file = file_of(client, "agent-b", &ending).await;
+  assert_eq!(injected(client, brain, file).await, (0, 1, 0));
+  let changed = keyed(client, brain).await;
+  assert_eq!(
+    (changed.status, changed.release_condition.as_deref()),
+    (MemoryStatus::Active, Some("the club closes"))
+  );
+
+  let source = brain_for(client, "agent-c").await;
+  let layer = NewLayer {
+    name: "club".to_owned(),
+    description: String::new(),
+    position: None,
+  };
+  let layered = NewMemory {
+    layer_id: Some(client.layer_add(source, &layer).await.unwrap().id),
+    ..ending
+  };
+  client.memory_add(source, &layered).await.unwrap();
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+  assert_eq!(injected(client, brain, file).await, (0, 1, 0));
+  assert!(keyed(client, brain).await.layer_id.is_some());
+
+  assert_eq!(hold_of(&client.memory(brain, held).await.unwrap()), HELD);
+}
+
+#[tokio::test]
+async fn a_brain_file_makes_no_held_back_row_of_a_type_that_is_no_order() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..owners(VERSE, 1_000)
+  };
+  let held = held_order(client, brain, order.clone()).await;
+
+  let fact = NewMemory {
+    kind: "fact".to_owned(),
+    text: "The lantern club meets.".to_owned(),
+    ..order
+  };
+  let file = file_of(client, "agent-b", &fact).await;
+  assert_eq!(injected(client, brain, file).await, (0, 0, 1));
+  let row = keyed(client, brain).await;
+  assert_eq!((row.id, row.kind.as_str(), hold_of(&row)), (held.id, "rule", HELD));
+
+  // The hold may be the file's own as well.
+  let file = client.export(brain, &ExportQuery::default()).await.unwrap();
+  let file = edited(&file, "held-fact", "UPDATE memories SET type = 'fact'");
+  let empty = brain_for(client, "agent-c").await;
+  assert_eq!(injected(client, empty, file).await, (0, 0, 1));
+}
+
 /// The file as a shape-7 brain wrote it: neither `reason` nor `pending_by`.
 fn of_shape_seven(file: &[u8]) -> Vec<u8> {
-  let path = std::env::temp_dir().join(format!("brain-shape-seven-{}.sqlite", std::process::id()));
+  edited(
+    file,
+    "shape-seven",
+    "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
+     UPDATE brain_file SET shape = 7;",
+  )
+}
+
+/// The file changed by this SQL, worked on under a name of its own.
+fn edited(file: &[u8], name: &str, sql: &str) -> Vec<u8> {
+  let path = std::env::temp_dir().join(format!("brain-{name}-{}.sqlite", std::process::id()));
   std::fs::write(&path, file).unwrap();
   let database = rusqlite::Connection::open(&path).unwrap();
-  database
-    .execute_batch(
-      "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
-       UPDATE brain_file SET shape = 7;",
-    )
-    .unwrap();
+  database.execute_batch(sql).unwrap();
   database.close().unwrap();
-  let older = std::fs::read(&path).unwrap();
+  let changed = std::fs::read(&path).unwrap();
   std::fs::remove_file(&path).unwrap();
-  older
+  changed
 }

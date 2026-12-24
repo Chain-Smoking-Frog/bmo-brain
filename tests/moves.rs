@@ -7,8 +7,10 @@ use axum::Json;
 use axum::routing::post;
 use bmo_brain::base::ClassifierConfig;
 use bmo_brain::nodes::{Run, propose, read_proposal};
-use bmo_brain::store::moves::ProposedSame;
-use bmo_brain_client::{BrainClient, MemoriesQuery, NewBrain, NewMemory, SubjectKey};
+use bmo_brain::store::moves::{Proposal, ProposedRow, ProposedSame};
+use bmo_brain_client::{
+  BrainClient, MemoriesQuery, MemoryMove, MemoryStatus, NewBrain, NewMemory, SubjectKey,
+};
 use serde_json::{Value, json};
 
 use crate::support;
@@ -268,6 +270,54 @@ async fn a_rule_or_situation_row_is_never_merged_though_judged_the_same() {
     );
   }
   gateway.abort();
+}
+
+#[tokio::test]
+async fn a_situation_held_back_keeps_its_type_as_a_move_ties_it() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let mut held = Vec::new();
+  for text in ["The gate stands half painted.", "The shed stands open."] {
+    let id = added(client, brain, "situation", text, vec![]).await;
+    let hold = MemoryMove {
+      status: MemoryStatus::Pending,
+      at: None,
+      actor_name: "writer-a".to_owned(),
+      reason: Some("contradicts a later rule".to_owned()),
+      text: None,
+      standing: None,
+    };
+    held.push(client.memory_move(brain, id, &hold).await.unwrap());
+  }
+  let rows = served.store.movable(brain, None).await.unwrap();
+  let proposal = Proposal {
+    rows: rows
+      .iter()
+      .zip(["state", "fact"])
+      .map(|(row, kind)| ProposedRow {
+        brain,
+        memory: row.id,
+        was: row.was(),
+        people: vec!["person-a".to_owned()],
+        kind: Some(kind.to_owned()),
+        ..Default::default()
+      })
+      .collect(),
+    ..Default::default()
+  };
+
+  let applied = served.store.apply_moves("run-a", &proposal).await.unwrap();
+
+  assert_eq!((applied.tied, applied.failures.len()), (2, 0), "{:?}", applied.failures);
+  for before in held {
+    let after = client.memory(brain, before.id).await.unwrap();
+    assert_eq!(after.subjects.len(), 1);
+    assert_eq!(
+      (after.kind, after.status, after.pending_by),
+      ("situation".to_owned(), MemoryStatus::Pending, before.pending_by)
+    );
+  }
 }
 
 #[tokio::test]

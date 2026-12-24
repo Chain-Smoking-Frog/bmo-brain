@@ -9,13 +9,13 @@ use rusqlite::{Connection, params};
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
-use super::conflicts::{Said, held_wordings, reopen_as};
+use super::conflicts::{ORDER_TYPES, Said, held_wordings, reopen_as, said};
 use super::nodes::{
   ALWAYS_KEY, Embedded, Link, hold_brain, inherit, link, links_by_row, node_kind, node_text, say,
   standing_node,
 };
 use super::orgs::{About, Marks, PERSON, person_rule};
-use super::rows::{NewRow, insert_row, keyed_row, link_subjects};
+use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
 use super::subjects::subject_found_or_made;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
@@ -475,8 +475,9 @@ async fn inject_nodes(
 }
 
 /// One live memory of the file applied: it supersedes the live row of its key where it differs from it, and is
-/// added where no row holds its key. A pending row of a live row's key is passed over, and so is a row that would
-/// stand in the words of an order the brain holds back, `held`, and not be held back itself.
+/// added where no row holds its key. Passed over are a pending row of a live row's key, a row that would be held
+/// back and is of no order's type, and a row that would stand, not held back itself, in the words of an order the
+/// brain holds back, `held`, unless the row of its key says the same already.
 async fn inject_memory(
   conn: &mut PgConnection,
   brain: &Brain,
@@ -536,13 +537,23 @@ async fn inject_memory(
     Some(old) => old.status()? == MemoryStatus::Active,
     None => false,
   };
-  let said = (
-    memory.kind.clone(),
-    memory.text.clone(),
-    memory.recall_condition.clone(),
-    subject_ids.iter().copied().collect(),
+  let words = said(
+    &memory.kind,
+    &memory.text,
+    memory.recall_condition.as_deref(),
+    subject_ids.iter().copied(),
   );
-  if (over_live && status == MemoryStatus::Pending) || (hold.is_none() && held.contains(&said)) {
+  let revives = hold.is_none()
+    && held.contains(&words)
+    && match &holder {
+      Some(old) => {
+        let about = subject_ids_of(conn, &[old.id]).await?;
+        said(&old.kind, &old.text, old.recall_condition.as_deref(), about) != words
+      }
+      None => true,
+    };
+  let holds_no_order = hold.is_some() && !ORDER_TYPES.contains(&memory.kind.as_str());
+  if (over_live && status == MemoryStatus::Pending) || holds_no_order || revives {
     injected.memories_passed_over += 1;
     return Ok(());
   }

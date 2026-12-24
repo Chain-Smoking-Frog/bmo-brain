@@ -580,7 +580,10 @@ impl Store {
       }
     }
     let retyped = row.kind.as_deref().filter(|kind| {
-      stands.kind == "situation" && stands.held_by.is_none() && ["state", "fact"].contains(kind)
+      stands.kind == "situation"
+        && stands.held_by.is_none()
+        && !stands.held_back()
+        && ["state", "fact"].contains(kind)
     });
 
     if links.is_empty() && added.is_empty() && retyped.is_none() {
