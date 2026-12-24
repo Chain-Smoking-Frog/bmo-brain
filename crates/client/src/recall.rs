@@ -197,6 +197,10 @@ pub struct Injected {
   pub layers_added: i64,
   pub memories_added: i64,
   pub memories_superseded: i64,
+  /// Rows left out so that no order is revived or closed by a hold: a pending row of a live row's key, and a row
+  /// worded as an order this brain holds back.
+  #[serde(default)]
+  pub memories_passed_over: i64,
 }
 
 /// The weight of each signal in the score of a row found by an ask that has a vector (docs/design.md,

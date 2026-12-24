@@ -1082,6 +1082,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "memoriesPassedOver": {
+            "default": 0,
+            "description": "Rows left out so that no order is revived or closed by a hold: a pending row of a live row's key, and a row\nworded as an order this brain holds back.",
+            "format": "int64",
+            "type": "integer"
+          },
           "memoriesSuperseded": {
             "format": "int64",
             "type": "integer"
@@ -1095,7 +1101,8 @@
           "subjectsAdded",
           "layersAdded",
           "memoriesAdded",
-          "memoriesSuperseded"
+          "memoriesSuperseded",
+          "memoriesPassedOver"
         ],
         "type": "object"
       },

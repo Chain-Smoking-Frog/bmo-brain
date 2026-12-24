@@ -31,6 +31,16 @@ pub(super) const REOPENED: &str = "reopened";
 const RELATED_READ: i64 = 500;
 const RELATED_MOST: usize = 20;
 
+/// The lineages behind each of the rows `$2` of the brain `$1`: its own, and those of every row merged into it.
+const PAST: &str = "WITH RECURSIVE past AS ( \
+     SELECT id AS order_id, lineage_id FROM memories WHERE brain_id = $1 AND id = ANY($2) \
+     UNION \
+     SELECT past.order_id, m.lineage_id FROM past \
+       JOIN memories later ON later.lineage_id = past.lineage_id \
+       JOIN memories m ON m.superseded_by = later.id \
+     WHERE m.brain_id = $1 \
+   )";
+
 /// The most wordings an order is answered with: its first and the newest of the others.
 const WORDINGS_MOST: usize = 10;
 
@@ -134,18 +144,11 @@ impl Store {
     brain_id: i64,
     ids: &[i64],
   ) -> Held<BTreeMap<i64, Order>> {
-    let worded: Vec<(i64, i64, String)> = sqlx::query_as(
-      "WITH RECURSIVE past AS ( \
-         SELECT id AS order_id, lineage_id FROM memories WHERE brain_id = $1 AND id = ANY($2) \
-         UNION \
-         SELECT past.order_id, m.lineage_id FROM past \
-           JOIN memories later ON later.lineage_id = past.lineage_id \
-           JOIN memories m ON m.superseded_by = later.id \
-         WHERE m.brain_id = $1 \
-       ) SELECT past.order_id, m.valid_from, m.text FROM past JOIN memories m USING (lineage_id) \
+    let worded: Vec<(i64, i64, String)> = sqlx::query_as(&format!(
+      "{PAST} SELECT past.order_id, m.valid_from, m.text FROM past JOIN memories m USING (lineage_id) \
        WHERE m.brain_id = $1 AND m.status <> 'retracted' AND m.reason IS DISTINCT FROM $3 \
-       ORDER BY past.order_id, m.valid_from, m.id",
-    )
+       ORDER BY past.order_id, m.valid_from, m.id"
+    ))
     .bind(brain_id)
     .bind(ids)
     .bind(EARLIER_THAN_LIVE)
@@ -223,6 +226,34 @@ impl Store {
     let embedded = self.embed_words(vec![cut(&row_text(text, condition), most)]).await;
     embedded.values().next().and_then(|vector| unit(vector))
   }
+}
+
+/// What an order said and of what: its type, its text, its recall condition and its subjects' ids.
+pub(super) type Said = (String, String, Option<String>, BTreeSet<i64>);
+
+/// What the orders a brain holds back say, and all they said before: in every version and every row merged in.
+pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeSet<Said>> {
+  let held: Vec<i64> = sqlx::query_scalar(
+    "SELECT id FROM memories WHERE brain_id = $1 AND status = 'pending' AND pending_by IS NOT NULL",
+  )
+  .bind(brain_id)
+  .fetch_all(&mut *conn)
+  .await?;
+  let said: Vec<(String, String, Option<String>, Vec<i64>)> = sqlx::query_as(&format!(
+    "{PAST} SELECT m.type, m.text, m.recall_condition, \
+       ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id) \
+     FROM past JOIN memories m USING (lineage_id) WHERE m.brain_id = $1"
+  ))
+  .bind(brain_id)
+  .bind(held)
+  .fetch_all(conn)
+  .await?;
+  Ok(
+    said
+      .into_iter()
+      .map(|(kind, text, condition, subjects)| (kind, text, condition, subjects.into_iter().collect()))
+      .collect(),
+  )
 }
 
 /// The pairs of a brain's live orders that hold a verdict.

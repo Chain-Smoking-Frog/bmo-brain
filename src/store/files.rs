@@ -9,7 +9,7 @@ use rusqlite::{Connection, params};
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
-use super::conflicts::reopen_as;
+use super::conflicts::{Said, held_wordings, reopen_as};
 use super::nodes::{
   ALWAYS_KEY, Embedded, Link, hold_nodes, inherit, link, links_by_row, node_kind, node_text, say,
   standing_node,
@@ -475,12 +475,14 @@ async fn inject_nodes(
 }
 
 /// One live memory of the file applied: it supersedes the live row of its key where it differs from it, and is
-/// added where no row holds its key.
+/// added where no row holds its key. A pending row of a live row's key is passed over, and so is a row that would
+/// stand in the words of an order the brain holds back, `held`, and not be held back itself.
 async fn inject_memory(
   conn: &mut PgConnection,
   brain: &Brain,
   memory: FileMemory,
   maps: &FileIds,
+  held: &BTreeSet<Said>,
   at: i64,
   injected: &mut Injected,
 ) -> Held<()> {
@@ -520,12 +522,33 @@ async fn inject_memory(
   if let Some(old) = &holder {
     super::held::held(old, "a brain file's injection")?;
     super::held::fixed(old, "a brain file's injection")?;
+    if old.node {
+      return Err(Fault::Conflict(format!("Memory {} is a node, which holds the key.", old.id)));
+    }
   }
-  match holder {
+  // The brain's own hold on the row stands, else the file's: who held it back, and why.
+  let brains = holder
+    .as_ref()
+    .and_then(|old| Some((old.pending_by.as_deref()?, old.reason.as_deref())));
+  let files = memory.pending_by.as_deref().filter(|_| status == MemoryStatus::Pending);
+  let hold = brains.or_else(|| Some((files?, memory.reason.as_deref())));
+  let over_live = match &holder {
+    Some(old) => old.status()? == MemoryStatus::Active,
+    None => false,
+  };
+  let said = (
+    memory.kind.clone(),
+    memory.text.clone(),
+    memory.recall_condition.clone(),
+    subject_ids.iter().copied().collect(),
+  );
+  if (over_live && status == MemoryStatus::Pending) || (hold.is_none() && held.contains(&said)) {
+    injected.memories_passed_over += 1;
+    return Ok(());
+  }
+  let fixed = memory.fixed && hold.is_none();
+  match &holder {
     Some(old) => {
-      if old.node {
-        return Err(Fault::Conflict(format!("Memory {} is a node, which holds the key.", old.id)));
-      }
       let mine = links_by_row(conn, &[old.id]).await?.remove(&old.id).unwrap_or_default();
       let same_ties = !maps.tied
         || mine.iter().map(|link| (link.id, link.relation.name())).collect::<BTreeSet<_>>()
@@ -536,8 +559,9 @@ async fn inject_memory(
         && old.layer_id == layer_id
         && old.recall_condition == memory.recall_condition
         && old.release_condition == memory.release_condition
-        && Marks::of(&old) == marks
-        && old.fixed == memory.fixed
+        && Marks::of(old) == marks
+        && old.fixed == fixed
+        && old.pending_by.as_deref() == hold.map(|(by, _)| by)
       {
         return Ok(());
       }
@@ -569,9 +593,9 @@ async fn inject_memory(
           labels: Some(&memory.labels),
           created_at: at,
           marks,
-          fixed: memory.fixed,
-          reason: old.hold_reason(),
-          pending_by: old.pending_by.as_deref(),
+          fixed,
+          reason: hold.and_then(|(_, reason)| reason),
+          pending_by: hold.map(|(by, _)| by),
           ..Default::default()
         },
       )
@@ -610,9 +634,9 @@ async fn inject_memory(
           labels: Some(&memory.labels),
           created_at: at,
           marks,
-          fixed: memory.fixed,
+          fixed,
           reason: memory.reason.as_deref(),
-          pending_by: memory.pending_by.as_deref().filter(|_| status == MemoryStatus::Pending),
+          pending_by: hold.map(|(by, _)| by),
           ..Default::default()
         },
       )
@@ -743,7 +767,8 @@ impl Store {
   }
 
   /// A brain file read into a brain: layers and subjects reused by name and by type and key, a keyed row
-  /// superseding the live row of its key, every other live row added; nothing overwritten.
+  /// superseding the live row of its key, every other live row added; nothing overwritten, and no order the brain
+  /// holds back revived.
   pub async fn inject(&self, brain_id: i64, bytes: Vec<u8>) -> Held<Injected> {
     if bytes.is_empty() {
       return Err(Fault::BadRequest("The body holds no brain file.".to_owned()));
@@ -788,6 +813,7 @@ impl Store {
       layers_added: 0,
       memories_added: 0,
       memories_superseded: 0,
+      memories_passed_over: 0,
     };
     let (subject_map, people) = inject_subjects(&mut tx, brain_id, subjects, at, &mut injected).await?;
     let (nodes, memories): (Vec<FileMemory>, Vec<FileMemory>) =
@@ -799,8 +825,9 @@ impl Store {
       layers: inject_layers(&mut tx, brain_id, layers, at, &mut injected).await?,
       people,
     };
+    let held = held_wordings(&mut tx, brain_id).await?;
     for memory in memories {
-      inject_memory(&mut tx, &brain, memory, &ids, at, &mut injected).await?;
+      inject_memory(&mut tx, &brain, memory, &ids, &held, at, &mut injected).await?;
     }
     publish(&mut tx, "brain.injected", Some(&event_scope(brain_id)), &injected).await?;
     self.commit(tx).await?;

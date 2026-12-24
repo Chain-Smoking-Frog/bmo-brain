@@ -992,6 +992,148 @@ async fn a_brain_file_carries_who_held_an_order_back_and_why_and_lifts_no_hold()
   assert_eq!(hold_of(&keyed(client, older).await), (MemoryStatus::Pending, None, None));
 }
 
+#[tokio::test]
+async fn a_held_back_row_of_a_brain_file_leaves_the_live_order_of_its_key_as_it_was() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let order = |text: &str| NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..owners(text, 1_000)
+  };
+  let source = brain_for(client, "agent-b").await;
+  held_order(client, source, order(VERSE)).await;
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+  let brain = brain_of(client).await;
+  let live = client.memory_add(brain, &order(NEVER)).await.unwrap();
+
+  let injected = client.inject(brain, file.clone()).await.unwrap();
+
+  let counts = (injected.memories_added, injected.memories_superseded, injected.memories_passed_over);
+  assert_eq!(counts, (0, 0, 1));
+  let rows = client.memories(brain, &MemoriesQuery::default()).await.unwrap().items;
+  assert_eq!(
+    rows.iter().map(|row| (row.id, row.status)).collect::<Vec<_>>(),
+    [(live.id, MemoryStatus::Active)]
+  );
+
+  // Over a proposal of the same words the file's hold stands, so no agent approves the order after it.
+  let proposing = brain_for(client, "agent-c").await;
+  let proposed = NewMemory {
+    status: Some(MemoryStatus::Pending),
+    fixed: Some(false),
+    ..order(VERSE)
+  };
+  client.memory_add(proposing, &proposed).await.unwrap();
+  assert_eq!(client.inject(proposing, file.clone()).await.unwrap().memories_superseded, 1);
+  assert_eq!(hold_of(&keyed(client, proposing).await), HELD);
+  assert_eq!(client.inject(proposing, file).await.unwrap().memories_superseded, 0);
+}
+
+#[tokio::test]
+async fn a_fixed_row_of_a_brain_file_enters_a_hold_unfixed_and_is_the_same_row_the_next_time() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let order = |fixed: bool| NewMemory {
+    key: Some("rules:verse".to_owned()),
+    fixed: Some(fixed),
+    ..owners(VERSE, 1_000)
+  };
+  let source = brain_for(client, "agent-b").await;
+  client.memory_add(source, &order(true)).await.unwrap();
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+  let brain = brain_of(client).await;
+  let held = held_order(client, brain, order(false)).await;
+
+  client.inject(brain, file).await.unwrap();
+
+  let row = keyed(client, brain).await;
+  assert_eq!((row.id, row.fixed, hold_of(&row)), (held.id, false, HELD));
+}
+
+#[tokio::test]
+async fn a_brain_file_made_before_an_order_was_held_back_does_not_revive_it() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let verse = client.memory_add(brain, &owners(VERSE, 1_000)).await.unwrap().id;
+  let elsewhere = NewMemory {
+    subjects: vec![subject("room", "room:b")],
+    ..owners(VERSE, 1_000)
+  };
+  let source = brain_for(client, "agent-b").await;
+  client.memory_add(source, &elsewhere).await.unwrap();
+  let elsewhere = client.export(source, &ExportQuery::default()).await.unwrap();
+  let alone = client.export(brain, &ExportQuery::default()).await.unwrap();
+  // The same words under a key, which another order of this brain holds by then.
+  let named = |text: &str| NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..owners(text, 1_000)
+  };
+  let source = brain_for(client, "agent-c").await;
+  client.memory_add(source, &named(VERSE)).await.unwrap();
+  let under_a_key = client.export(source, &ExportQuery::default()).await.unwrap();
+  let quiet = client.memory_add(brain, &named("Stay quiet at noon.")).await.unwrap().id;
+  let active = async || {
+    let query = MemoriesQuery {
+      status: Some(MemoryStatus::Active.name().to_owned()),
+      ..Default::default()
+    };
+    let rows = client.memories(brain, &query).await.unwrap().items;
+    rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
+  };
+
+  // Held back in the words of the file and then worded anew.
+  client
+    .memory_move(brain, verse, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+  let good = worded("Answer the lantern club in good verse.", 2_000);
+  for reworded in [false, true] {
+    if reworded {
+      client.memory_version(brain, verse, &good).await.unwrap();
+    }
+    for file in [&alone, &under_a_key] {
+      let injected = client.inject(brain, file.clone()).await.unwrap();
+      assert_eq!((injected.memories_added, injected.memories_passed_over), (0, 1), "{reworded}");
+      assert_eq!(active().await, [quiet], "{reworded}");
+    }
+  }
+
+  // The same words about another room are another order.
+  let injected = client.inject(brain, elsewhere).await.unwrap();
+  assert_eq!((injected.memories_added, injected.memories_passed_over), (1, 0));
+}
+
+#[tokio::test]
+async fn a_brain_file_does_not_revive_an_order_merged_into_one_held_back() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let verse = client.memory_add(brain, &owners(VERSE, 1_000)).await.unwrap().id;
+  let file = client.export(brain, &ExportQuery::default()).await.unwrap();
+  let rhyme = client
+    .memory_add(brain, &owners("Rhyme for the lantern club.", 2_000))
+    .await
+    .unwrap()
+    .id;
+  let merge = MemoryMerge {
+    memory_ids: vec![verse, rhyme],
+    kind: "rule".to_owned(),
+    text: "Answer the lantern club in rhymed verse.".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let merged = client.memory_merge(brain, &merge).await.unwrap().id;
+  client
+    .memory_move(brain, merged, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+
+  let injected = client.inject(brain, file).await.unwrap();
+
+  assert_eq!((injected.memories_added, injected.memories_passed_over), (0, 1));
+}
+
 /// The file as a shape-7 brain wrote it: neither `reason` nor `pending_by`.
 fn of_shape_seven(file: &[u8]) -> Vec<u8> {
   let path = std::env::temp_dir().join(format!("brain-shape-seven-{}.sqlite", std::process::id()));

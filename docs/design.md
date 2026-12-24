@@ -796,6 +796,13 @@ judged on the brain's own record.
 - **Injection** reads a brain file into a brain it names. It overwrites nothing: a row whose `key` matches a
   live row supersedes it as a new version, a subject found by its type and key is reused, a layer found by
   its name is reused, a node found by its words is reused, and the rest are added. The brain does not ask where the file came from.
+- **A brain file neither revives an order held back nor holds a live row back.** A pending row whose key a live row
+  of the brain holds is passed over, and the live row stands as it was. A row over one the brain holds back is a
+  version of it, held back as the brain held it, and one held back in the file over a proposal is held back. A row
+  that would stand unheld in the words of an order the brain holds back is passed over: its type, text, recall
+  condition and subjects are those the order has, had in an earlier version, or had in a row merged into it, as in a
+  file written before the hold. Another wording, or the same about other subjects, is read in. A row read in held
+  back is not fixed. The answer counts the rows passed over.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,
   and the injection is refused whole instead (「What a holder leaves」). What a holder stands for comes back

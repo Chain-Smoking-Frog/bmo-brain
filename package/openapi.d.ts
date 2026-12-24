@@ -1418,6 +1418,13 @@ export interface components {
             layersAdded: number;
             /** Format: int64 */
             memoriesAdded: number;
+            /**
+             * Format: int64
+             * @description Rows left out so that no order is revived or closed by a hold: a pending row of a live row's key, and a row
+             *     worded as an order this brain holds back.
+             * @default 0
+             */
+            memoriesPassedOver: number;
             /** Format: int64 */
             memoriesSuperseded: number;
             /** Format: int64 */
