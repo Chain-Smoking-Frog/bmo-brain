@@ -4,6 +4,8 @@
 
 mod check;
 mod days;
+mod holidays;
+mod reading;
 mod rules;
 mod times;
 
@@ -15,6 +17,8 @@ use chrono::NaiveDate;
 use chrono_tz::Tz;
 
 pub use check::{Defaults, check, reads_holidays, settle};
+pub use holidays::{Year, holiday, knows, unknown_country};
+pub use reading::read;
 pub use times::{instant, local, machine_zone};
 
 use days::Holidays;

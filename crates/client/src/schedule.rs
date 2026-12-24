@@ -427,3 +427,41 @@ pub struct Pause {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub until: Option<WallTime>,
 }
+
+/// A schedule read back: what it says in words, and the turns ahead.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleReading {
+  /// The schedule in English.
+  pub words: String,
+  /// The next turns, five at most.
+  pub turns: Vec<ReadTurn>,
+  /// What stands after them.
+  pub then: AfterTurns,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadTurn {
+  /// When it rings, in milliseconds since the epoch.
+  pub at: i64,
+  /// The same on the schedule's clocks, with their offset: `Fri 2027-01-02 09:00 +09:00`.
+  pub shown: String,
+  /// Whether it rests on a year of public holidays nobody confirmed.
+  #[serde(default)]
+  pub unconfirmed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterTurns {
+  /// Further turns.
+  More,
+  /// Something has to happen first.
+  Waiting,
+  Paused,
+  /// No turn: the ones listed are the last.
+  Ended,
+  /// None found as far as is looked, though it has not ended.
+  Unfound,
+}

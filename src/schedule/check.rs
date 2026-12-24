@@ -43,6 +43,10 @@ pub fn settle(mut schedule: Schedule, now: i64, defaults: Defaults) -> Result<Sc
     schedule.country = defaults.country.map(str::to_owned);
   }
 
+  if let Some(country) = &mut schedule.country {
+    country.make_ascii_uppercase();
+  }
+
   for rule in &mut schedule.rules {
     let mut local = rule.zone.as_deref().map(zone).transpose()?.unwrap_or(own);
     if let Some(span) = rule.after.take() {
@@ -120,6 +124,11 @@ pub fn check(schedule: &Schedule) -> Result<(), Invalid> {
     )?;
   }
 
+  let coded = schedule
+    .country
+    .as_deref()
+    .is_none_or(|code| code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_uppercase()));
+  require(coded, "`country` is a two-letter ISO 3166 code.")?;
   let condition = schedule.condition.as_deref();
   require(condition.is_none_or(|words| !words.trim().is_empty()), "`condition` is said in words.")?;
   for rule in &schedule.rules {

@@ -1,6 +1,6 @@
 //! The turns of one rule between two moments, before `except`, `shift` and `changes` act on them.
 
-use bmo_brain_client::{CountFrom, Every, Near, On, Rule, Signal, Span, TimeSpec, Unit, WallTime};
+use bmo_brain_client::{CountFrom, DaySet, Every, Near, On, Rule, Signal, Span, TimeSpec, Unit, WallTime};
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use chrono_tz::Tz;
 
@@ -129,13 +129,20 @@ pub(super) fn read(
 ) -> Reach {
   let zone = scan.zone_of(rule);
   let start = rule.start.map(|start| times::instant(zone, start.0));
+  // Past the last date its days name, a rule is over as surely as past its `until`. A window past midnight
+  // runs into the next date.
+  let dated_end = rule.every.as_ref().and_then(|every| last_date(&every.days));
+  let closed = dated_end
+    .and_then(|date| times::add_days(date, 2))
+    .map(|date| times::instant(zone, date.into()));
+  let until = rule.until.map(|until| times::instant(zone, until.0));
   let mut reading = Reading {
     scan,
     index,
     zone,
     seed: format!("{}/{index}", scan.context.lineage()),
     start,
-    until: rule.until.map(|until| times::instant(zone, until.0)),
+    until: [until, closed].into_iter().flatten().min(),
     lo,
     hi,
     after,
@@ -158,6 +165,16 @@ pub(super) fn read(
   } else {
     Reach::Ended
   }
+}
+
+/// The last date the sets can name; none where any of them runs on.
+fn last_date(sets: &[DaySet]) -> Option<NaiveDate> {
+  let ends = sets.iter().map(|set| {
+    let listed = set.dates.iter().max().copied();
+    [listed, set.range.map(|range| range.to)].into_iter().flatten().min()
+  });
+
+  ends.collect::<Option<Vec<_>>>()?.into_iter().max()
 }
 
 fn listed(reading: &mut Reading, at: &[WallTime]) -> Reach {

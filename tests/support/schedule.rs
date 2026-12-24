@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use bmo_brain::schedule::{
-  Context, DayHoliday, Defaults, Due, Heard, Next, SourceTurn, Told, instant, local, next, settle,
+  Context, DayHoliday, Defaults, Due, Heard, Next, SourceTurn, Told, holiday, instant, local, next, settle,
 };
 use bmo_brain_client::{Edge, NearSource, Schedule, Signal};
 use chrono::{Datelike, NaiveDate};
@@ -14,10 +14,12 @@ pub const SEOUL: chrono_tz::Tz = chrono_tz::Asia::Seoul;
 /// Holidays by date, signals by event, and another's turns.
 #[derive(Default)]
 pub struct World {
+  /// Whether holidays are the country files' and not `holidays`.
+  pub almanac: bool,
   pub holidays: Vec<NaiveDate>,
   /// The years whose holidays nobody confirmed.
   pub unconfirmed: Vec<i32>,
-  pub heard: Vec<(&'static str, Heard)>,
+  pub heard: Vec<(String, Heard)>,
   pub source: Vec<i64>,
   /// Whether the source may still give turns once `source` runs out.
   pub source_open: bool,
@@ -31,7 +33,14 @@ impl Context for World {
     1
   }
 
-  fn holiday(&self, _: &str, date: NaiveDate) -> DayHoliday {
+  fn holiday(&self, country: &str, date: NaiveDate) -> DayHoliday {
+    if self.almanac {
+      return holiday(country, date, None).unwrap_or(DayHoliday {
+        names: Vec::new(),
+        confirmed: false,
+      });
+    }
+
     let names = self.holidays.contains(&date).then(|| "holiday".to_owned()).into_iter().collect();
     DayHoliday {
       names,
@@ -79,12 +88,17 @@ pub fn written() -> i64 {
 }
 
 pub fn settled(schedule: Value) -> Schedule {
+  settled_at(schedule, written())
+}
+
+/// A schedule as written at `now`.
+pub fn settled_at(schedule: Value, now: i64) -> Schedule {
   let schedule = serde_json::from_value(schedule).expect("the grammar");
   let defaults = Defaults {
     zone: "Asia/Seoul",
     country: Some("KR"),
   };
-  settle(schedule, written(), defaults).expect("a schedule")
+  settle(schedule, now, defaults).expect("a schedule")
 }
 
 /// A schedule of one rule.

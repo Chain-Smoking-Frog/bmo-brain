@@ -10,9 +10,9 @@ fn daily_at(time: &str) -> Value {
   json!({ "every": { "unit": "day", "times": [{ "at": time }] } })
 }
 
-fn heard(event: &'static str, id: &str, shown: &str) -> (&'static str, Heard) {
+fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
   (
-    event,
+    event.to_owned(),
     Heard {
       id: id.to_owned(),
       at: at(shown),

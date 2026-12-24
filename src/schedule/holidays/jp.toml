@@ -1,0 +1,88 @@
+# Japan's national holidays: the Act on National Holidays (act 178 of 1948), as the Cabinet Office lists them.
+# The equinoxes are the dates the official gazette announces the February before, so a year nobody announced
+# has none.
+confirmed = [2026, 2027]
+substitute = "next"
+# A day between two national holidays is a holiday.
+bridge = true
+
+[[holiday]]
+name = "new-year"
+days = { yearDays = [{ month = 1, day = 1 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "coming-of-age-day"
+days = { months = [1], nth = [{ n = 2, of = "monday" }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "foundation-day"
+days = { yearDays = [{ month = 2, day = 11 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "emperor-birthday"
+days = { yearDays = [{ month = 2, day = 23 }] }
+since = 2020
+substituted = ["sunday"]
+
+[[holiday]]
+name = "vernal-equinox"
+days = { dates = ["2026-03-20", "2027-03-21"] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "showa-day"
+days = { yearDays = [{ month = 4, day = 29 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "constitution-day"
+days = { yearDays = [{ month = 5, day = 3 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "greenery-day"
+days = { yearDays = [{ month = 5, day = 4 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "children-day"
+days = { yearDays = [{ month = 5, day = 5 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "marine-day"
+days = { months = [7], nth = [{ n = 3, of = "monday" }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "mountain-day"
+days = { yearDays = [{ month = 8, day = 11 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "respect-for-the-aged-day"
+days = { months = [9], nth = [{ n = 3, of = "monday" }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "autumnal-equinox"
+days = { dates = ["2026-09-23", "2027-09-23"] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "sports-day"
+days = { months = [10], nth = [{ n = 2, of = "monday" }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "culture-day"
+days = { yearDays = [{ month = 11, day = 3 }] }
+substituted = ["sunday"]
+
+[[holiday]]
+name = "labor-thanksgiving-day"
+days = { yearDays = [{ month = 11, day = 23 }] }
+substituted = ["sunday"]

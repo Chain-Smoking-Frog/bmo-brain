@@ -11,16 +11,22 @@ use super::Context;
 
 /// The public holidays of one country, noting whether any answer was for a year nobody confirmed.
 pub(super) struct Holidays<'a> {
-  context: &'a dyn Context,
-  country: &'a str,
+  /// Who says, and of which country; none where no day is asked about.
+  lookup: Option<(&'a dyn Context, &'a str)>,
   unconfirmed: Cell<bool>,
 }
 
 impl<'a> Holidays<'a> {
   pub(super) fn new(context: &'a dyn Context, country: &'a str) -> Self {
     Self {
-      context,
-      country,
+      lookup: Some((context, country)),
+      unconfirmed: Cell::new(false),
+    }
+  }
+
+  pub(super) fn none() -> Self {
+    Self {
+      lookup: None,
       unconfirmed: Cell::new(false),
     }
   }
@@ -31,7 +37,8 @@ impl<'a> Holidays<'a> {
   }
 
   fn names(&self, date: NaiveDate) -> Vec<String> {
-    let day = self.context.holiday(self.country, date);
+    let Some((context, country)) = self.lookup else { return Vec::new() };
+    let day = context.holiday(country, date);
     if !day.confirmed {
       self.unconfirmed.set(true);
     }
