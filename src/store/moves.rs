@@ -682,10 +682,12 @@ impl Store {
     Ok(())
   }
 
-  /// A row as it stands once its brain is held, locked with it; none where no such row is.
+  /// A row as it stands once its brain and the asks that name it are held, as a merge holds them, locked after
+  /// them; none where no such row is.
   async fn held_row(&self, conn: &mut PgConnection, id: i64) -> Held<Option<MemoryRow>> {
     let Some(row) = rows_of(&mut *conn, &[id]).await?.pop() else { return Ok(None) };
     hold_brain(&mut *conn, row.brain_id).await?;
+    self.hold_asks(&mut *conn, row.brain_id, &[id]).await?;
     Ok(Some(self.row_of(conn, row.brain_id, id, true).await?))
   }
 

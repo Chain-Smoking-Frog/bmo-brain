@@ -9,7 +9,8 @@ use bmo_brain::base::ClassifierConfig;
 use bmo_brain::nodes::{Run, propose, read_proposal};
 use bmo_brain::store::moves::{Proposal, ProposedRow, ProposedSame};
 use bmo_brain_client::{
-  BrainClient, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewMemory, SubjectKey,
+  BrainClient, MemoriesQuery, MemoryMove, MemoryStatus, MemoryVersion, NewBrain, NewMemory, RecallAsk,
+  SubjectKey,
 };
 use serde_json::{Value, json};
 
@@ -380,11 +381,9 @@ async fn a_proposal_ties_a_person_only_to_words_that_name_them_and_never_the_age
   gateway.abort();
 }
 
-#[tokio::test]
-async fn an_undo_leaves_a_merged_row_worded_anew_as_it_began_alone_live() {
-  let served = Served::new().await;
+/// Two rows of the brain merged as one by the run `run-a`: the merged row.
+async fn merged_row(served: &Served, brain: i64) -> i64 {
   let client = &served.client;
-  let brain = brain_of(client).await;
   let one = added(client, brain, "fact", "The fence paint is in the shed.", vec![]).await;
   added(client, brain, "fact", "The fence paint is in the shed today.", vec![]).await;
   let rows = served.store.movable(brain, None).await.unwrap();
@@ -398,7 +397,15 @@ async fn an_undo_leaves_a_merged_row_worded_anew_as_it_began_alone_live() {
   };
   let applied = served.store.apply_moves("run-a", &proposal).await.unwrap();
   assert_eq!((applied.merged, applied.failures.len()), (2, 0), "{:?}", applied.failures);
-  let merged = standing(client, brain).await[0].0;
+  standing(client, brain).await[0].0
+}
+
+#[tokio::test]
+async fn an_undo_leaves_a_merged_row_worded_anew_as_it_began_alone_live() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let merged = merged_row(&served, brain).await;
   let mut holding = PgConnection::connect(&served.address()).await.unwrap();
   let mut watching = PgConnection::connect(&served.address()).await.unwrap();
   sqlx::raw_sql("BEGIN; LOCK TABLE order_verdicts IN SHARE MODE")
@@ -425,4 +432,55 @@ async fn an_undo_leaves_a_merged_row_worded_anew_as_it_began_alone_live() {
   assert_eq!((undone.unmerged, undone.left), (0, 2));
   let live: Vec<i64> = standing(client, brain).await.iter().map(|row| row.0).collect();
   assert_eq!(live, [versioned.unwrap().id]);
+}
+
+#[tokio::test]
+async fn an_undo_and_a_recall_handing_the_merged_row_at_once_both_go_through() {
+  let served = Served::new().await;
+  let brain = brain_of(&served.client).await;
+  let merged = merged_row(&served, brain).await;
+  let ask = |session: &str| RecallAsk {
+    words: "the garden".to_owned(),
+    session_key: Some(session.to_owned()),
+    ..Default::default()
+  };
+  // The first recall writes the new row's words, which would hold the row before the ask.
+  served.client.recall(brain, &ask("session-b")).await.unwrap();
+  // What the reading of an ask of the session before picked: the merged row, whose lineage is its own.
+  sqlx::query(
+    "INSERT INTO asks (brain_id, at, words, subject_ids, session_key, needed, handed, waiting) \
+     VALUES ($1, 1000, 'the gate', '{}', 'session-a', ARRAY[$2], '{}', ARRAY[$2])",
+  )
+  .bind(brain)
+  .bind(merged)
+  .execute(&served.store.pool)
+  .await
+  .unwrap();
+  let mut holding = PgConnection::connect(&served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; LOCK TABLE asks IN SHARE MODE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  let ask = ask("session-a");
+  // The recall holds the ask, and has not yet recorded a use of the row, as the undo begins.
+  let undone = async {
+    locked_out(&mut watching, 1).await;
+    tokio::join!(served.store.undo_moves("run-a"), async {
+      locked_out(&mut watching, 2).await;
+      sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+    })
+  };
+  let (recalled, (undone, ())) = tokio::join!(served.client.recall(brain, &ask), undone);
+
+  recalled.unwrap();
+  assert_eq!(undone.unwrap().unmerged, 2);
+  // An answer goes out even where its writes are lost, so the use kept shows they were not.
+  let hits: i32 = sqlx::query_scalar("SELECT hits::int FROM memories WHERE id = $1")
+    .bind(merged)
+    .fetch_one(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(hits, 1);
 }
