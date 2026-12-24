@@ -6,18 +6,22 @@ use bmo_brain_client::{
   BrainClient, Fold, Learning, NewMemory, Only, Recall, RecallAsk, Rules, Source, SubjectKey,
 };
 
-use crate::support::{Chat, Reranking, Served, brain_of, subject, until};
+use crate::support::{Chat, Reranking, Served, brain_of, later, subject, until};
 use crate::vectors::Gateway;
 
-/// A service whose answers hand no found row, so a row printed is one a reading picked.
-async fn served(gateway: &Gateway, chat: &Chat, read_batch: i64) -> Served {
-  let rules = Rules {
+/// Rules under which answers hand no found row, so a row printed is one a reading picked.
+fn rules(read_batch: i64) -> Rules {
+  Rules {
     recall_floor: 1_000.0,
     recall_ms: 60_000,
+    read_retry_ms: 0,
     read_batch,
     ..Rules::default()
-  };
-  Served::reading(gateway.config("stand-in"), chat.config(), rules).await
+  }
+}
+
+async fn served(gateway: &Gateway, chat: &Chat, read_batch: i64) -> Served {
+  Served::reading(gateway.config("stand-in"), chat.config(), rules(read_batch)).await
 }
 
 fn memory(kind: &str, text: &str, subjects: &[SubjectKey]) -> NewMemory {
@@ -248,4 +252,62 @@ async fn a_row_the_answer_did_not_rank_is_ranked_for_the_reading_and_comes_to_th
     .await
     .unwrap();
   assert_eq!(needed, [barn]);
+}
+
+/// How many asks each reading came to: read, and given up.
+fn readings(served: &Served) -> (i64, i64) {
+  let health = served.store.recall_health();
+  (health.read, health.unread)
+}
+
+#[tokio::test]
+async fn the_asks_past_those_read_at_once_wait_and_are_all_read() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let rules = Rules {
+    reads_at_once: 2,
+    ..rules(10)
+  };
+  let served = Served::reading(gateway.config("stand-in"), chat.config(), rules).await;
+  let brain = brain_of(&served.client).await;
+  added(&served, brain, "fact", "The car is in the shed.").await;
+
+  chat.hold();
+  for (session, words) in [("a", "one car"), ("b", "two cars"), ("c", "red car"), ("d", "old car")] {
+    recalled(&served.client, brain, &turn(session, words)).await;
+  }
+  until(|| chat.asked() == 2).await;
+  // Far past what an explained ask is waited for.
+  later(60).await;
+  chat.release();
+  readings_ended(&served, 4).await;
+
+  assert_eq!(readings(&served), (4, 0));
+  assert_eq!(chat.asked(), 4);
+}
+
+#[tokio::test]
+async fn an_ask_past_the_line_or_too_long_in_it_is_given_up() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["shed"]).await);
+  let rules = Rules {
+    reads_at_once: 1,
+    reads_waiting: 1,
+    read_keep_ms: 60_000,
+    ..rules(10)
+  };
+  let served = Served::reading(gateway.config("stand-in"), chat.config(), rules).await;
+  let brain = brain_of(&served.client).await;
+  added(&served, brain, "fact", "The car is in the shed.").await;
+
+  chat.hold();
+  recalled(&served.client, brain, &turn("a", "one car")).await;
+  until(|| chat.asked() == 1).await;
+  recalled(&served.client, brain, &turn("b", "two cars")).await;
+  recalled(&served.client, brain, &turn("c", "red car")).await;
+  assert_eq!(readings(&served), (0, 1), "the oldest in line is given up");
+  later(61).await;
+  chat.release();
+  readings_ended(&served, 3).await;
+
+  assert_eq!(readings(&served), (1, 2));
+  assert_eq!(chat.asked(), 1);
 }

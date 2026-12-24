@@ -2416,7 +2416,7 @@ export interface components {
             read_chars: number;
             /**
              * Format: int64
-             * @description The most a reading is waited for, in milliseconds.
+             * @description The most an explained ask's reading is waited for, in milliseconds.
              * @default 20000
              */
             read_ms: number;
@@ -2434,7 +2434,7 @@ export interface components {
             read_rows: number;
             /**
              * Format: int64
-             * @description The most asks read at once; an ask past them is not read.
+             * @description The most asks read at once; an ask past them waits in line.
              * @default 8
              */
             reads_at_once: number;

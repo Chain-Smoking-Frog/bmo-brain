@@ -104,6 +104,19 @@ impl Config {
       ));
     }
 
+    if !(rules.reads_at_once >= 1
+      && rules.reads_waiting >= 0
+      && rules.read_keep_ms >= 0
+      && rules.read_wait_ms >= 0
+      && rules.read_retry_ms >= 0)
+    {
+      return Err(format!(
+        "{}: rules.reads_at_once is at least 1, and rules.reads_waiting, rules.read_keep_ms, \
+         rules.read_wait_ms and rules.read_retry_ms at least 0.",
+        path.display()
+      ));
+    }
+
     if rules.read_batch < 1 {
       return Err(format!("{}: rules.read_batch is at least 1.", path.display()));
     }

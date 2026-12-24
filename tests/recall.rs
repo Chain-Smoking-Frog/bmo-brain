@@ -1044,6 +1044,10 @@ async fn the_health_answer_carries_no_rule_an_earlier_client_does_not_know() {
     "answer_before_ms",
     "rank_rows",
     "rank_turn",
+    "reads_waiting",
+    "read_keep_ms",
+    "read_wait_ms",
+    "read_retry_ms",
   ] {
     assert!(!rules.contains_key(added), "{added}");
   }

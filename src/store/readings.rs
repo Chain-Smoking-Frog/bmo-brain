@@ -1,9 +1,9 @@
 //! The reading that follows an answer (docs/design.md, 「Recall」): the best rows of an ask put to the chat model
 //! in small questions asked at once, the ask kept with what was needed, and what the answer did not carry handed
-//! at the session's next ask.
+//! at the session's next ask. Asks past those read at once wait in a line the process holds.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use bmo_brain_client::{Moment, Only};
@@ -25,14 +25,32 @@ use crate::classifier::Model;
 const ANSWER_TOKENS: i64 = 100;
 /// How often one question is asked before its rows go unjudged.
 const TRIES: usize = 2;
-/// The longest the client waits for any answer; a reading's own wait is far shorter.
-const PATIENCE: Duration = Duration::from_secs(900);
+/// The longest the client waits for any answer, past what a rule makes a reading wait.
+const PATIENCE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The model the rows are read by, if any, and how many asks are being read.
+/// The model the rows are read by, if any, and the asks being read and waiting to be.
 #[derive(Debug, Default)]
 pub(super) struct Readings {
   model: Option<Model>,
-  running: AtomicI64,
+  line: Mutex<Line>,
+}
+
+/// The asks read at once, and those that wait for one of them to end, the newest last.
+#[derive(Debug, Default)]
+struct Line {
+  running: i64,
+  waiting: VecDeque<Job>,
+}
+
+/// A kept ask to be read.
+#[derive(Debug)]
+struct Job {
+  ask_id: i64,
+  question: Question,
+  scored: Vec<Scored>,
+  likeness: Likeness,
+  pieces: Vec<Vec<f32>>,
+  queued: Instant,
 }
 
 impl Readings {
@@ -44,7 +62,7 @@ impl Readings {
     });
     Self {
       model,
-      running: AtomicI64::new(0),
+      line: Mutex::default(),
     }
   }
 
@@ -53,25 +71,25 @@ impl Readings {
     self.model.as_ref().map(|model| &model.config)
   }
 
-  /// A place among the asks read at once, given back when it is dropped; none where `most` are taken.
-  fn slot(&self, most: i64) -> Option<Slot<'_>> {
-    self
-      .running
-      .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |running| (running < most).then_some(running + 1))
-      .ok()
-      .map(|_| Slot(&self.running))
+  fn line(&self) -> MutexGuard<'_, Line> {
+    self.line.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 }
 
-struct Slot<'a>(&'a AtomicI64);
+/// A place among the asks read at once, taken by an explained ask and passed on when it is dropped.
+struct Place<'a>(&'a Store);
 
-impl Drop for Slot<'_> {
+impl Drop for Place<'_> {
   fn drop(&mut self) {
-    self.0.fetch_sub(1, Ordering::SeqCst);
+    let next = self.0.next_job();
+    if let Some(job) = next {
+      self.0.read_from(job);
+    }
   }
 }
 
 /// One row a reading judges.
+#[derive(Debug)]
 pub(super) struct Candidate {
   pub(super) lineage: i64,
   pub(super) kind: String,
@@ -81,13 +99,14 @@ pub(super) struct Candidate {
 }
 
 /// A row an answer scored, for the reading to choose its candidates from.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub(super) struct Scored {
   pub(super) lineage: i64,
   pub(super) signals: Signals,
 }
 
 /// What a reading is asked of one ask.
+#[derive(Debug)]
 pub(super) struct Question {
   pub(super) brain_id: i64,
   pub(super) words: String,
@@ -100,6 +119,7 @@ pub(super) struct Question {
 }
 
 /// What tells two asks apart for one taking the other's result.
+#[derive(Debug)]
 pub(super) struct Likeness {
   pub(super) subject_ids: Vec<i64>,
   pub(super) only: Option<Only>,
@@ -188,7 +208,20 @@ impl Store {
 
   /// The lineages of the rows an ask needs, read now and kept nowhere; none where it could not be read.
   pub(super) async fn read_now(&self, question: &mut Question, scored: Vec<Scored>) -> Vec<i64> {
-    self.judged(question, scored).await.map(|judged| judged.needed).unwrap_or_default()
+    {
+      let mut line = self.readings.line();
+      if line.running >= self.rules.reads_at_once {
+        return Vec::new();
+      }
+      line.running += 1;
+    }
+    let _place = Place(self);
+    let wait = self.rules.read_ms;
+    self
+      .judged(question, scored, wait)
+      .await
+      .map(|judged| judged.needed)
+      .unwrap_or_default()
   }
 
   /// The ask kept, its session's next one to be handed what the reading picks beside `handed`.
@@ -222,24 +255,100 @@ impl Store {
     )
   }
 
-  /// The kept ask read on a task of its own, which no answer waits for.
+  /// The kept ask read on a task of its own, which no answer waits for; where `reads_at_once` are being read,
+  /// put in line, the oldest past `reads_waiting` given up.
   pub(super) fn read_later(
     &self,
     ask_id: i64,
-    mut question: Question,
+    question: Question,
     scored: Vec<Scored>,
     likeness: Likeness,
     pieces: Vec<Vec<f32>>,
   ) {
+    let job = Job {
+      ask_id,
+      question,
+      scored,
+      likeness,
+      pieces,
+      queued: Instant::now(),
+    };
+    let mut given_up = 0;
+    let started = {
+      let mut line = self.readings.line();
+      if line.running < self.rules.reads_at_once {
+        line.running += 1;
+        Some(job)
+      } else {
+        line.waiting.push_back(job);
+        let most = usize::try_from(self.rules.reads_waiting).unwrap_or(0);
+        while line.waiting.len() > most {
+          line.waiting.pop_front();
+          given_up += 1;
+        }
+        None
+      }
+    };
+    for _ in 0..given_up {
+      self.recalls.read_ended(false);
+    }
+    if let Some(job) = started {
+      self.read_from(job);
+    }
+  }
+
+  /// This ask read, and after it the newest in line, until none is left.
+  fn read_from(&self, job: Job) {
     let store = self.clone();
     tokio::spawn(async move {
-      let settled = store.settle_ask(ask_id, &mut question, scored, &likeness, pieces);
-      let read = settled.await.unwrap_or_else(|why| {
-        eprintln!("bmo-brain: ask {ask_id} is not read: {why}");
-        false
-      });
-      store.recalls.read_ended(read);
+      let mut next = Some(job);
+      while let Some(mut job) = next {
+        let ask_id = job.ask_id;
+        let reading = store.clone();
+        // A task of its own, so a reading that panics gives up no place.
+        let settled = tokio::spawn(async move {
+          let pieces = std::mem::take(&mut job.pieces);
+          let scored = std::mem::take(&mut job.scored);
+          reading.settle_ask(ask_id, &mut job.question, scored, &job.likeness, pieces).await
+        });
+        let read = match settled.await {
+          Ok(Ok(read)) => read,
+          Ok(Err(why)) => {
+            eprintln!("bmo-brain: ask {ask_id} is not read: {why}");
+            false
+          }
+          Err(why) => {
+            eprintln!("bmo-brain: ask {ask_id} is not read: {why}");
+            false
+          }
+        };
+        store.recalls.read_ended(read);
+        next = store.next_job();
+      }
     });
+  }
+
+  /// The newest ask in line, for the place that is free; the place is given back where none waits. An ask that
+  /// waited past `read_keep_ms` is given up.
+  fn next_job(&self) -> Option<Job> {
+    let keep = Duration::from_millis(u64::try_from(self.rules.read_keep_ms).unwrap_or(0));
+    let mut given_up = 0;
+    let next = {
+      let mut line = self.readings.line();
+      let mut next = line.waiting.pop_back();
+      while next.as_ref().is_some_and(|job| job.queued.elapsed() > keep) {
+        given_up += 1;
+        next = line.waiting.pop_back();
+      }
+      if next.is_none() {
+        line.running -= 1;
+      }
+      next
+    };
+    for _ in 0..given_up {
+      self.recalls.read_ended(false);
+    }
+    next
   }
 
   /// The ask's vectors and its reading's result written; whether it was read.
@@ -280,13 +389,13 @@ impl Store {
         passed,
         complete: true,
       }),
-      None => self.judged(question, scored).await,
+      None => self.judged(question, scored, self.rules.read_wait_ms).await,
     };
     let Some(judged) = judged else {
       return Ok(false);
     };
     // A fold that came meanwhile left nothing to wait for.
-    sqlx::query(
+    let written = sqlx::query(
       "UPDATE asks SET needed = $2, passed = $3, complete = $4, waiting = COALESCE(waiting, ARRAY(SELECT n \
        FROM UNNEST($2::bigint[]) WITH ORDINALITY AS read (n, place) WHERE n <> ALL(handed) ORDER BY place)) \
        WHERE id = $1",
@@ -297,7 +406,11 @@ impl Store {
     .bind(judged.complete)
     .execute(&self.pool)
     .await?;
-    if !vectors.is_empty() && !(judged.needed.is_empty() && judged.passed.is_empty()) {
+    // An ask gone while it waited is not held for the asks like it.
+    if written.rows_affected() > 0
+      && !vectors.is_empty()
+      && !(judged.needed.is_empty() && judged.passed.is_empty())
+    {
       self.experience.keep(question.brain_id, ask_id, vectors, self.rules.asks_kept);
     }
     Ok(true)
@@ -354,10 +467,9 @@ impl Store {
   }
 
   /// The rows judged, `read_batch` to a question and every question at once, each question's rows spread over
-  /// the order; none where too many asks are being read or no question answered.
-  async fn judged(&self, question: &mut Question, scored: Vec<Scored>) -> Option<Judged> {
+  /// the order, each question waited for `wait` milliseconds; none where no question answered.
+  async fn judged(&self, question: &mut Question, scored: Vec<Scored>, wait: i64) -> Option<Judged> {
     let model = self.readings.model.as_ref()?;
-    let _slot = self.readings.slot(self.rules.reads_at_once)?;
     question.candidates = match self.best(question.brain_id, &question.words, scored).await {
       Ok(candidates) => candidates,
       Err(why) => {
@@ -378,19 +490,27 @@ impl Store {
       .len()
       .div_ceil(usize::try_from(self.rules.read_batch).unwrap_or(1).max(1));
     let most_chars = usize::try_from(self.rules.read_chars).unwrap_or(0);
-    let until = Instant::now() + Duration::from_millis(u64::try_from(self.rules.read_ms).unwrap_or(0));
+    let until = Instant::now() + Duration::from_millis(u64::try_from(wait).unwrap_or(0));
+    let retry = Duration::from_millis(u64::try_from(self.rules.read_retry_ms).unwrap_or(0));
     let asked = (0..count).map(|first| {
       let rows: Vec<&Candidate> = question.candidates.iter().skip(first).step_by(count).collect();
       let words = prompt(&head, &name, &rows, most_chars);
       async move {
         let mut failure = "no answer in time".to_owned();
-        for _ in 0..TRIES {
-          let ask = model.ask::<Picked>(None, &words, ANSWER_TOKENS);
-          match tokio::time::timeout_at(until, ask).await {
-            Ok(Ok(picked)) => return Some((rows, picked)),
-            Ok(Err(why)) => failure = why,
-            Err(_) => break,
+        let tries = async {
+          for tried in 0..TRIES {
+            if tried > 0 {
+              tokio::time::sleep(retry).await;
+            }
+            match model.ask::<Picked>(None, &words, ANSWER_TOKENS).await {
+              Ok(picked) => return Some(picked),
+              Err(why) => failure = why,
+            }
           }
+          None
+        };
+        if let Ok(Some(picked)) = tokio::time::timeout_at(until, tries).await {
+          return Some((rows, picked));
         }
         eprintln!("bmo-brain: rows of an ask are not read: {failure}");
         None

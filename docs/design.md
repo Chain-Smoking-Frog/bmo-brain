@@ -497,21 +497,24 @@ The brain answers a block and a list of what it chose.
 - **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **An answer is followed by a reading,** where the configuration names a `[classifier]`, of an agent's own turn
   or step that has a vector, a session and is recorded; no answer waits for it. The `read_rows` rows first by
-  score, whether the floor cut them or not, those
-  the answer did not rank being ranked first (`rank_turn` to an ask, one such ask at a time in the process),
-  are put to the model in questions of `read_batch` rows asked at once,
-  each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
+  score, whether the floor cut them or not, those the answer did not rank being ranked first (`rank_turn` to an
+  ask, one such ask at a time in the process), are put to the model in questions of `read_batch` rows asked at
+  once, each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
   words as a message or a step (`moment`; a step where unsaid). Each question is asked again once after a
-  failure and all of them are waited for `read_ms` at most; the rows of one that did not answer are neither
-  needed nor passed over. At most `reads_at_once` asks are read at once and the rest are not read. An ask of the
-  same words, subjects and `only` whose questions all answered within `read_reuse_ms` gives its result instead.
+  failure, `read_retry_ms` later, and each is waited for `read_wait_ms` at most; the rows of one that did not
+  answer are neither needed nor passed over. An ask of the same words, subjects and `only` whose questions all
+  answered within `read_reuse_ms` gives its result instead.
+- **At most `reads_at_once` asks are read at once and the rest wait in line,** the newest read first. Past
+  `reads_waiting` the oldest is given up, and one found to have waited over `read_keep_ms` is given up when its
+  turn comes. The line is held in the process, so a restart loses it.
 - **The ask is kept:** its words, subjects and session, the vectors of its words' pieces, and by lineage what it
   was handed, what was needed, what was passed over and what waits.
 - **What the reading picked is handed at the session's next ask,** beyond what that answer carried: the live
   version of each row, after the rules owed and ahead of the found rows, marked `read`, out of the searched
   part's budget first. A row the session holds already is not handed; one an ask's `only` or budget left out
   waits on. A fold leaves nothing waiting. An explained recall reads its own rows, waits for them, answers them
-  past its block and keeps nothing.
+  past its block and keeps nothing; it reads only where fewer than
+  `reads_at_once` asks are being read, and waits `read_ms` at most.
 - **Two parts within one budget** of about one and a half to two thousand tokens: the fixed core, the few
   memories that stand on every turn of that room (its situation rules, the head of the sheet of everyone who
   spoke, and what a holder left), and the searched part, chosen by activation. No line of the core runs past

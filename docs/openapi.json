@@ -3383,7 +3383,7 @@
           },
           "read_ms": {
             "default": 20000,
-            "description": "The most a reading is waited for, in milliseconds.",
+            "description": "The most an explained ask's reading is waited for, in milliseconds.",
             "format": "int64",
             "type": "integer"
           },
@@ -3401,7 +3401,7 @@
           },
           "reads_at_once": {
             "default": 8,
-            "description": "The most asks read at once; an ask past them is not read.",
+            "description": "The most asks read at once; an ask past them waits in line.",
             "format": "int64",
             "type": "integer"
           },
