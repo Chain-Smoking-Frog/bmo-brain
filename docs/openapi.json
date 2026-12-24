@@ -51,6 +51,16 @@
         },
         "description": "`gone`: the stream was resumed from before the oldest event kept"
       },
+      "HolidaysUnknown": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WireError"
+            }
+          }
+        },
+        "description": "`holidays-unknown`: a schedule reads the public holidays of a country none are known for"
+      },
       "NoRoute": {
         "content": {
           "application/json": {
@@ -93,6 +103,66 @@
       }
     },
     "schemas": {
+      "AfterTurns": {
+        "oneOf": [
+          {
+            "enum": [
+              "paused"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "more",
+            "description": "Further turns.",
+            "type": "string"
+          },
+          {
+            "const": "waiting",
+            "description": "Something has to happen first.",
+            "type": "string"
+          },
+          {
+            "const": "ended",
+            "description": "No turn: the ones listed are the last.",
+            "type": "string"
+          },
+          {
+            "const": "unfound",
+            "description": "None found as far as is looked, though it has not ended.",
+            "type": "string"
+          }
+        ]
+      },
+      "Again": {
+        "additionalProperties": false,
+        "properties": {
+          "every": {
+            "$ref": "#/components/schemas/Span"
+          },
+          "times": {
+            "description": "The most tellings after the first.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Signal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What stops them, besides being said to be done."
+          }
+        },
+        "required": [
+          "every",
+          "times"
+        ],
+        "type": "object"
+      },
       "Audience": {
         "description": "Whom a reading of an org brain is for.",
         "oneOf": [
@@ -202,6 +272,31 @@
         "required": [
           "brains",
           "memories"
+        ],
+        "type": "object"
+      },
+      "Change": {
+        "additionalProperties": false,
+        "description": "One turn, named by the moment it had before it was moved, skipped or moved to `to`.",
+        "properties": {
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turn": {
+            "description": "In milliseconds since the epoch.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn"
         ],
         "type": "object"
       },
@@ -401,6 +496,147 @@
           "threshold",
           "consolidationDue"
         ],
+        "type": "object"
+      },
+      "CountFrom": {
+        "description": "What the next turn is counted from: the calendar, or when the last one was done.",
+        "enum": [
+          "calendar",
+          "done"
+        ],
+        "type": "string"
+      },
+      "DateRange": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "DayKind": {
+        "oneOf": [
+          {
+            "const": "weekday",
+            "description": "Monday to Friday.",
+            "type": "string"
+          },
+          {
+            "const": "weekend",
+            "description": "Saturday and Sunday.",
+            "type": "string"
+          },
+          {
+            "const": "workday",
+            "description": "Monday to Friday that is no public holiday.",
+            "type": "string"
+          },
+          {
+            "const": "off",
+            "description": "A weekend day or a public holiday.",
+            "type": "string"
+          }
+        ]
+      },
+      "DaySet": {
+        "additionalProperties": false,
+        "description": "The days that meet every member given; a member's list means any of its values.",
+        "properties": {
+          "dates": {
+            "description": "These dates alone.",
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "holiday": {
+            "description": "A public holiday, of one of these names where any is given.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/DayKind"
+            },
+            "type": "array"
+          },
+          "lunar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Lunar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthDays": {
+            "description": "Days of the month; -1 is the last. A day the month lacks is its last.",
+            "items": {
+              "format": "int8",
+              "maximum": 127,
+              "minimum": -128,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "nth": {
+            "description": "Such as the second Tuesday, or the last working day of the month.",
+            "items": {
+              "$ref": "#/components/schemas/Nth"
+            },
+            "type": "array"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateRange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Within these dates, both included."
+          },
+          "weekdays": {
+            "items": {
+              "$ref": "#/components/schemas/Weekday"
+            },
+            "type": "array"
+          },
+          "yearDays": {
+            "description": "Days of every year; a day the month lacks is its last.",
+            "items": {
+              "$ref": "#/components/schemas/MonthDay"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Declaration": {
@@ -619,6 +855,14 @@
         ],
         "type": "object"
       },
+      "Edge": {
+        "enum": [
+          "start",
+          "end",
+          "done"
+        ],
+        "type": "string"
+      },
       "EmbeddingHealth": {
         "description": "The embedding model the brain searches by meaning with, and what its vectors and asks came to.",
         "properties": {
@@ -761,6 +1005,45 @@
         "required": [
           "items",
           "more"
+        ],
+        "type": "object"
+      },
+      "Every": {
+        "additionalProperties": false,
+        "description": "Every `n` units. Minutes and hours are elapsed time; longer units are dates on the calendar.",
+        "properties": {
+          "days": {
+            "description": "The days a turn may fall on: any one of the sets. Where none is given, the day `start` names.",
+            "items": {
+              "$ref": "#/components/schemas/DaySet"
+            },
+            "type": "array"
+          },
+          "from": {
+            "$ref": "#/components/schemas/CountFrom",
+            "default": "calendar"
+          },
+          "n": {
+            "default": 1,
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "times": {
+            "description": "The times of such a day, for units of a day and longer. Where none is given, the time `start` names.",
+            "items": {
+              "$ref": "#/components/schemas/TimeSpec"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          }
+        },
+        "required": [
+          "n",
+          "unit",
+          "from"
         ],
         "type": "object"
       },
@@ -995,6 +1278,30 @@
         },
         "required": [
           "accountKey"
+        ],
+        "type": "object"
+      },
+      "HolidayYear": {
+        "description": "A year's public holidays as tabled.",
+        "properties": {
+          "country": {
+            "type": "string"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/TabledDay"
+            },
+            "type": "array"
+          },
+          "year": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "country",
+          "year",
+          "days"
         ],
         "type": "object"
       },
@@ -1375,6 +1682,17 @@
             },
             "type": "array"
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise the memory written makes."
+          },
           "sessionKey": {
             "description": "The session writing it, for which the row written is marked as handed out.",
             "type": [
@@ -1451,6 +1769,61 @@
           "concepts",
           "actorName",
           "labels"
+        ],
+        "type": "object"
+      },
+      "Lunar": {
+        "additionalProperties": false,
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/LunarCalendar"
+          },
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/LunarDate"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "calendar",
+          "dates"
+        ],
+        "type": "object"
+      },
+      "LunarCalendar": {
+        "enum": [
+          "korean",
+          "chinese"
+        ],
+        "type": "string"
+      },
+      "LunarDate": {
+        "additionalProperties": false,
+        "description": "A day of a lunar month: -1 is the last, and a 30th the month lacks is its last.",
+        "properties": {
+          "day": {
+            "format": "int8",
+            "maximum": 127,
+            "minimum": -128,
+            "type": "integer"
+          },
+          "leap": {
+            "default": false,
+            "description": "The day of the leap month of that number, not of the month itself.",
+            "type": "boolean"
+          },
+          "month": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "day",
+          "leap"
         ],
         "type": "object"
       },
@@ -1565,6 +1938,17 @@
             "format": "int64",
             "type": "integer"
           },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleReading"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The schedule read back, on the answer of a write alone."
+          },
           "reason": {
             "default": null,
             "description": "Why its status was moved, as the mover said; null where nothing was said.",
@@ -1588,6 +1972,17 @@
               "string",
               "null"
             ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise it makes: when the brain wakes the agent about it."
           },
           "shared": {
             "default": false,
@@ -2019,6 +2414,17 @@
               "null"
             ]
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise it makes: the old version's where not given, and a null clears it."
+          },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; the\nold version's where not given.",
             "type": [
@@ -2109,6 +2515,102 @@
           "step"
         ],
         "type": "string"
+      },
+      "MonthDay": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "month": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "day"
+        ],
+        "type": "object"
+      },
+      "Near": {
+        "additionalProperties": false,
+        "description": "`offset` from another's `edge`.",
+        "properties": {
+          "edge": {
+            "$ref": "#/components/schemas/Edge",
+            "default": "start"
+          },
+          "of": {
+            "$ref": "#/components/schemas/NearSource"
+          },
+          "offset": {
+            "$ref": "#/components/schemas/Span",
+            "default": {
+              "days": 0,
+              "hours": 0,
+              "minutes": 0,
+              "months": 0,
+              "weeks": 0,
+              "years": 0
+            }
+          }
+        },
+        "required": [
+          "of",
+          "edge",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "NearSource": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Another promise, by its memory's id.",
+            "properties": {
+              "memory": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "memory"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A time another unit keeps in the brain.",
+            "properties": {
+              "anchor": {
+                "additionalProperties": false,
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "unit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "unit",
+                  "key"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "anchor"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "NewBrain": {
         "description": "A brain to make.",
@@ -2251,6 +2753,17 @@
               "string",
               "null"
             ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise it makes."
           },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; false\nwhere none is given.",
@@ -2497,6 +3010,96 @@
         ],
         "type": "object"
       },
+      "Nth": {
+        "additionalProperties": false,
+        "description": "The `n`th such day of the month, 1 to 5; -1 is the last, -2 the one before it. A month that has no such\nday has no turn.",
+        "properties": {
+          "n": {
+            "format": "int8",
+            "maximum": 127,
+            "minimum": -128,
+            "type": "integer"
+          },
+          "of": {
+            "$ref": "#/components/schemas/NthOf"
+          }
+        },
+        "required": [
+          "n",
+          "of"
+        ],
+        "type": "object"
+      },
+      "NthOf": {
+        "enum": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday",
+          "saturday",
+          "sunday",
+          "weekday",
+          "workday"
+        ],
+        "type": "string"
+      },
+      "On": {
+        "additionalProperties": false,
+        "description": "A turn on `event` with its `subjects`, or once every one of `all` has happened.",
+        "properties": {
+          "all": {
+            "items": {
+              "$ref": "#/components/schemas/Signal"
+            },
+            "type": "array"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A turn at this moment where it has not happened by then."
+          },
+          "each": {
+            "default": false,
+            "description": "A turn each time it happens, not the first time alone; not with `all`.",
+            "type": "boolean"
+          },
+          "event": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "$ref": "#/components/schemas/Span",
+            "default": {
+              "days": 0,
+              "hours": 0,
+              "minutes": 0,
+              "months": 0,
+              "weeks": 0,
+              "years": 0
+            }
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "offset",
+          "each"
+        ],
+        "type": "object"
+      },
       "Only": {
         "description": "Which half of a recall an ask takes: the instructions (what a holder left, rules and situation rows), or\neverything else.",
         "enum": [
@@ -2559,6 +3162,23 @@
         ],
         "type": "object"
       },
+      "Pause": {
+        "additionalProperties": false,
+        "description": "Held back until `until`, or until resumed.",
+        "properties": {
+          "until": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "PersonJoin": {
         "additionalProperties": false,
         "description": "The keys one person is known by, to be joined in every brain.",
@@ -2611,6 +3231,30 @@
         ],
         "type": "object"
       },
+      "Place": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "format": "double",
+            "type": "number"
+          },
+          "lon": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "type": "object"
+      },
+      "Private": {
+        "enum": [
+          "private"
+        ],
+        "type": "string"
+      },
       "Probed": {
         "description": "Whether a probe's words bring up the row a learning wrote.",
         "properties": {
@@ -2636,6 +3280,38 @@
         "required": [
           "found",
           "rank"
+        ],
+        "type": "object"
+      },
+      "ReadTurn": {
+        "properties": {
+          "at": {
+            "description": "When it rings, in milliseconds since the epoch.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "shown": {
+            "description": "The same on the schedule's clocks, with their offset: `Fri 2027-01-02 09:00 +09:00`.",
+            "type": "string"
+          },
+          "turn": {
+            "description": "What a skip or a move names it by: the moment its rule gives it. None where it cannot be moved.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unconfirmed": {
+            "default": false,
+            "description": "Whether it rests on a year of public holidays nobody confirmed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "shown",
+          "unconfirmed"
         ],
         "type": "object"
       },
@@ -3325,6 +4001,18 @@
         ],
         "type": "string"
       },
+      "Room": {
+        "anyOf": [
+          {
+            "format": "int64",
+            "type": "integer"
+          },
+          {
+            "$ref": "#/components/schemas/Private"
+          }
+        ],
+        "description": "A room by its chat id, or a person's personal chat."
+      },
       "RoomMove": {
         "additionalProperties": false,
         "description": "A room whose number changed, and how its messages' numbers changed with it.",
@@ -3388,6 +4076,104 @@
           "subjectLinks",
           "memories"
         ],
+        "type": "object"
+      },
+      "Rule": {
+        "additionalProperties": false,
+        "description": "One rule: exactly one of `at`, `in`, `every`, `near` and `on`.",
+        "properties": {
+          "at": {
+            "description": "These dates and times.",
+            "items": {
+              "$ref": "#/components/schemas/WallTime"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "count": {
+            "description": "At most this many turns, those `except` or a change takes out included.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "every": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Every"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Span"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This long from the moment of writing; stored as `at`."
+          },
+          "near": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Near"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Before or after another promise or an anchor."
+          },
+          "on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/On"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When something happens."
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No turn before this, and where `every` counts from; settled to the moment of writing for `every` and\n`on`."
+          },
+          "until": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "No turn after this."
+          },
+          "zone": {
+            "description": "The rule's own zone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "Rules": {
@@ -3785,6 +4571,384 @@
         ],
         "type": "object"
       },
+      "RunStanding": {
+        "description": "What a stored schedule is doing.",
+        "oneOf": [
+          {
+            "enum": [
+              "paused"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "due",
+            "description": "A turn is to come.",
+            "type": "string"
+          },
+          {
+            "const": "waiting",
+            "description": "Something has to happen first.",
+            "type": "string"
+          },
+          {
+            "const": "ended",
+            "description": "No turn will come.",
+            "type": "string"
+          },
+          {
+            "const": "unfound",
+            "description": "None found as far as is looked, though it has not ended.",
+            "type": "string"
+          },
+          {
+            "const": "stopped",
+            "description": "Its memory is not an active one that carries it, so it does not ring.",
+            "type": "string"
+          }
+        ]
+      },
+      "Schedule": {
+        "additionalProperties": false,
+        "description": "When a memory's promise falls due, and where.",
+        "properties": {
+          "again": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Again"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Telling a turn again until it is said to be done."
+          },
+          "also": {
+            "description": "Turns added to the rules'.",
+            "items": {
+              "$ref": "#/components/schemas/WallTime"
+            },
+            "type": "array"
+          },
+          "changes": {
+            "description": "Single turns skipped or moved.",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "type": "array"
+          },
+          "condition": {
+            "description": "A condition in words, judged by whoever is woken.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "description": "The country whose public holidays it reads, as an ISO 3166 two-letter code.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "except": {
+            "description": "Days on which no turn of the rules falls.",
+            "items": {
+              "$ref": "#/components/schemas/DaySet"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Pause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "person": {
+            "description": "Whose personal chat a `private` room is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Place"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the sun rises and sets for it."
+          },
+          "room": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Room"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The room it wakes in."
+          },
+          "rules": {
+            "description": "The turns are the union of the rules'.",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "type": "array"
+          },
+          "shift": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Shift"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where a turn on a weekend or a public holiday moves to."
+          },
+          "unless": {
+            "description": "A turn does not ring where one of these happened since the turn before it.",
+            "items": {
+              "$ref": "#/components/schemas/Signal"
+            },
+            "type": "array"
+          },
+          "zone": {
+            "description": "An IANA time zone; settled to the configured or the machine's zone where none is given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
+      "ScheduleAction": {
+        "oneOf": [
+          {
+            "enum": [
+              "skip",
+              "move",
+              "pause",
+              "resume"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "done",
+            "description": "The turn told is done.",
+            "type": "string"
+          }
+        ]
+      },
+      "ScheduleChange": {
+        "description": "A change to one memory's promise.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ScheduleAction"
+          },
+          "actorName": {
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the turn moved rings, on the schedule's clocks."
+          },
+          "turn": {
+            "description": "The turn a skip or a move acts on, as a reading names it; the next one where none is given.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "until": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WallTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until when a pause holds; until resumed where none is given."
+          }
+        },
+        "required": [
+          "action",
+          "actorName"
+        ],
+        "type": "object"
+      },
+      "SchedulePreview": {
+        "description": "A schedule to read without storing it.",
+        "properties": {
+          "brainId": {
+            "description": "The brain whose memories a `near` rule names.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule"
+          }
+        },
+        "required": [
+          "schedule"
+        ],
+        "type": "object"
+      },
+      "ScheduleReading": {
+        "description": "A schedule read back: what it says in words, and the turns ahead.",
+        "properties": {
+          "then": {
+            "$ref": "#/components/schemas/AfterTurns",
+            "description": "What stands after them."
+          },
+          "turns": {
+            "description": "The next turns, five at most.",
+            "items": {
+              "$ref": "#/components/schemas/ReadTurn"
+            },
+            "type": "array"
+          },
+          "words": {
+            "description": "The schedule in English.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "turns",
+          "then"
+        ],
+        "type": "object"
+      },
+      "ScheduleStatus": {
+        "description": "A memory's promise with what it is doing.",
+        "properties": {
+          "lineageId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryId": {
+            "description": "The live memory carrying it: a change writes a new version, so this is the number to go on with.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "nextAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reading": {
+            "$ref": "#/components/schemas/ScheduleReading"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/RunStanding"
+          },
+          "tellings": {
+            "description": "The latest tellings, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/Telling"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "memoryId",
+          "lineageId",
+          "schedule",
+          "nextAt",
+          "standing",
+          "reading",
+          "tellings"
+        ],
+        "type": "object"
+      },
+      "ScheduledMemory": {
+        "description": "One promise as a brain lists it, ordered by the next turn, those with none last.",
+        "properties": {
+          "lineageId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nextAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/RunStanding"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "memoryId",
+          "lineageId",
+          "text",
+          "schedule",
+          "nextAt",
+          "standing"
+        ],
+        "type": "object"
+      },
+      "ScheduledMemoryPage": {
+        "description": "One page of a list, oldest first.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduledMemory"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "Whether anything stands past the last item.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
       "ScoreWeights": {
         "additionalProperties": false,
         "description": "The weight of each signal in the score of a row found by an ask that has a vector (docs/design.md,\n「Recall」).",
@@ -4109,6 +5273,20 @@
         ],
         "type": "object"
       },
+      "Shift": {
+        "oneOf": [
+          {
+            "const": "before",
+            "description": "To the working day before.",
+            "type": "string"
+          },
+          {
+            "const": "after",
+            "description": "To the working day after.",
+            "type": "string"
+          }
+        ]
+      },
       "SidebarSection": {
         "description": "The section of a console's sidebar a bundle's entry stands in, as bmo-ui's console bundle contract names it.",
         "oneOf": [
@@ -4123,6 +5301,25 @@
             "type": "string"
           }
         ]
+      },
+      "Signal": {
+        "additionalProperties": false,
+        "description": "Something that happens: an event about these subjects.",
+        "properties": {
+          "event": {
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "type": "object"
       },
       "Similar": {
         "description": "The likes of a candidate memory, and the nodes near it that it may be tied to.",
@@ -4207,6 +5404,51 @@
             "type": "string"
           }
         ]
+      },
+      "Span": {
+        "additionalProperties": false,
+        "description": "A length of time; negative members reach back.",
+        "properties": {
+          "days": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "hours": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "minutes": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "months": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "weeks": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
+          "years": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "years",
+          "months",
+          "weeks",
+          "days",
+          "hours",
+          "minutes"
+        ],
+        "type": "object"
       },
       "Standing": {
         "description": "Who writes into an org brain, as the caller checked it with the service that keeps the organisation.",
@@ -4343,6 +5585,50 @@
         ],
         "type": "object"
       },
+      "SunEvent": {
+        "enum": [
+          "rise",
+          "set"
+        ],
+        "type": "string"
+      },
+      "TabledDay": {
+        "additionalProperties": false,
+        "description": "One holiday's date and names.",
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "names"
+        ],
+        "type": "object"
+      },
+      "TabledHolidays": {
+        "additionalProperties": false,
+        "description": "The whole of one year's public holidays, which stands in place of what the brain computes.",
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/TabledDay"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "type": "object"
+      },
       "Tally": {
         "description": "One group of a tally.",
         "properties": {
@@ -4400,6 +5686,39 @@
           "subject"
         ],
         "type": "string"
+      },
+      "Telling": {
+        "description": "One telling of one turn.",
+        "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nth": {
+            "description": "0 for the first telling of the turn, each repeat the next.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "toldAt": {
+            "description": "When it was delivered; none while it is still owed.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "turn": {
+            "description": "The turn's fixed name: `at:<ms>`, `signal:<id>` or `deadline:<ms>`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn",
+          "nth",
+          "at",
+          "toldAt"
+        ],
+        "type": "object"
       },
       "Tending": {
         "description": "The latest tending of a brain, and what stands to be done.",
@@ -4544,6 +5863,114 @@
           "unchecked"
         ],
         "type": "object"
+      },
+      "TimeSpec": {
+        "description": "One or several times of a day. A window whose `to` is before its `from` runs past midnight and belongs to\nthe day it starts on.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "format": "partial-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "at"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Every so many minutes from `from` to `to`.",
+            "properties": {
+              "each": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "format": "partial-time",
+                    "type": "string"
+                  },
+                  "minutes": {
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "to": {
+                    "format": "partial-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to",
+                  "minutes"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "each"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Some moment from `from` until `to`, one for each day.",
+            "properties": {
+              "any": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "format": "partial-time",
+                    "type": "string"
+                  },
+                  "to": {
+                    "format": "partial-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "any"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Sunrise or sunset at the schedule's place, `offset` minutes after it, or before where negative.",
+            "properties": {
+              "sun": {
+                "additionalProperties": false,
+                "properties": {
+                  "event": {
+                    "$ref": "#/components/schemas/SunEvent"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "format": "int32",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "event",
+                  "offset"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "sun"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "Trail": {
         "description": "How a row came to a turn.",
@@ -4744,6 +6171,17 @@
             "format": "double",
             "type": "number"
           },
+          "reading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleReading"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The schedule read back, on the answer of a write alone."
+          },
           "reason": {
             "default": null,
             "description": "Why its status was moved, as the mover said; null where nothing was said.",
@@ -4767,6 +6205,17 @@
               "string",
               "null"
             ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise it makes: when the brain wakes the agent about it."
           },
           "shared": {
             "default": false,
@@ -4878,6 +6327,33 @@
           "taggedBy"
         ],
         "type": "object"
+      },
+      "Unit": {
+        "enum": [
+          "minute",
+          "hour",
+          "day",
+          "week",
+          "month",
+          "year"
+        ],
+        "type": "string"
+      },
+      "WallTime": {
+        "description": "A date and time on a zone's clocks, written `2027-01-02T09:00`, with seconds or without.",
+        "type": "string"
+      },
+      "Weekday": {
+        "enum": [
+          "monday",
+          "tuesday",
+          "wednesday",
+          "thursday",
+          "friday",
+          "saturday",
+          "sunday"
+        ],
+        "type": "string"
       },
       "WireError": {
         "description": "Every failure: its code and an English sentence saying what went wrong.",
@@ -5823,7 +7299,14 @@
             "description": "Created."
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -5844,6 +7327,7 @@
         ],
         "x-codes": [
           "bad-request",
+          "holidays-unknown",
           "unauthorized",
           "forbidden",
           "not-found",
@@ -6173,7 +7657,14 @@
             "description": "Created."
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6201,6 +7692,7 @@
         ],
         "x-codes": [
           "bad-request",
+          "holidays-unknown",
           "unauthorized",
           "forbidden",
           "not-found",
@@ -6639,7 +8131,14 @@
             "description": "Created."
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -6660,6 +8159,7 @@
         ],
         "x-codes": [
           "bad-request",
+          "holidays-unknown",
           "unauthorized",
           "forbidden",
           "not-found",
@@ -7180,6 +8680,146 @@
         "x-console": "screen"
       }
     },
+    "/brains/{brainId}/memories/{memoryId}/schedule": {
+      "get": {
+        "operationId": "readSchedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "memoryId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleStatus"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "One memory's promise: its schedule read back, what it is doing and its latest tellings.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "screen"
+      },
+      "patch": {
+        "operationId": "changeSchedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "memoryId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleStatus"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "summary": "Skip or move one turn, pause or resume, or mark the turn told done; a changed schedule is a new version of the memory, whose number the answer names.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "holidays-unknown",
+          "unauthorized",
+          "forbidden",
+          "not-found",
+          "conflict"
+        ],
+        "x-console": "screen"
+      }
+    },
     "/brains/{brainId}/memories/{memoryId}/versions": {
       "post": {
         "operationId": "writeMemoryVersion",
@@ -7225,7 +8865,14 @@
             "description": "Created."
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -7246,6 +8893,7 @@
         ],
         "x-codes": [
           "bad-request",
+          "holidays-unknown",
           "unauthorized",
           "forbidden",
           "not-found",
@@ -7290,7 +8938,14 @@
             "description": "Created."
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -7311,6 +8966,7 @@
         ],
         "x-codes": [
           "bad-request",
+          "holidays-unknown",
           "unauthorized",
           "forbidden",
           "not-found",
@@ -7810,6 +9466,85 @@
           "not-found"
         ],
         "x-console": "closed"
+      }
+    },
+    "/brains/{brainId}/schedules": {
+      "get": {
+        "operationId": "listSchedules",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The last id seen; the page begins after it.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "description": "The last id seen; the page begins after it.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "How many items at most: 50 where none is given, at most 500.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "description": "How many items at most: 50 where none is given, at most 500.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledMemoryPage"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The brain's promises that have a live memory, the next to ring first.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "screen"
       }
     },
     "/brains/{brainId}/shared/memories": {
@@ -9816,6 +11551,71 @@
         "x-console": "closed"
       }
     },
+    "/holidays/{country}/{year}": {
+      "put": {
+        "operationId": "tableHolidays",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "country",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TabledHolidays"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HolidayYear"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "Table the whole of one year's public holidays, in place of what the brain computes.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden"
+        ],
+        "x-console": "closed"
+      }
+    },
     "/org-topics": {
       "get": {
         "operationId": "listOrgTopics",
@@ -10161,6 +11961,64 @@
         ],
         "x-console": "closed"
       }
+    },
+    "/schedule-previews": {
+      "post": {
+        "operationId": "previewSchedule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchedulePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleReading"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WireError"
+                }
+              }
+            },
+            "description": "- `bad-request`: the body, the query or a key is not the shape the route takes\n- `holidays-unknown`: a schedule reads the public holidays of a country none are known for"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "A schedule read back and its next turns, without storing it.",
+        "tags": [
+          "schedules"
+        ],
+        "x-codes": [
+          "bad-request",
+          "holidays-unknown",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "screen"
+      }
     }
   },
   "security": [
@@ -10189,6 +12047,9 @@
     },
     {
       "name": "brain-memories"
+    },
+    {
+      "name": "schedules"
     },
     {
       "name": "recall"
@@ -10767,6 +12628,17 @@
               "null"
             ]
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise it makes."
+          },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; false\nwhere none is given.",
             "type": [
@@ -11285,6 +13157,17 @@
               "string",
               "null"
             ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise it makes: the old version's where not given, and a null clears it."
           },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; the\nold version's where not given.",
@@ -11886,6 +13769,17 @@
               "type": "integer"
             },
             "type": "array"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The promise the memory written makes."
           },
           "sessionKey": {
             "description": "The session writing it, for which the row written is marked as handed out.",

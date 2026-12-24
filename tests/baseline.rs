@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 13] = [
+const MIGRATED: [(i64, &str); 14] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -25,6 +25,7 @@ const MIGRATED: [(i64, &str); 13] = [
   (11, "asks"),
   (12, "unlisted brains"),
   (13, "recall pace"),
+  (14, "schedules"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -64,7 +65,7 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
-       memories.node boolean NO false, memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
+       memories.node boolean NO false, memories.schedule jsonb YES , memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
        memory_links.relation text NO , memory_links.declared text YES , memory_links.moved boolean NO false, memory_subjects",
     )
     .replace(
@@ -119,10 +120,18 @@ fn with_additions(laid: &str) -> String {
        CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
-    .replace("search_counts.brain_id bigint", &format!("{PAIR_VERDICTS}, {RECALL_PACE}, search_counts.brain_id bigint"))
+    .replace(
+      "search_counts.brain_id bigint",
+      &format!("{PAIR_VERDICTS}, {RECALL_PACE}, {SCHEDULING}, search_counts.brain_id bigint"),
+    )
+    .replace("holder_reaches.declared_at bigint NO , ", &format!("holder_reaches.declared_at bigint NO , {HOLIDAY_YEARS}, "))
     .replace(
       "CREATE UNIQUE INDEX search_counts_pkey",
-      &format!("{PAIR_INDEXES}, {RECALL_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+      &format!("{PAIR_INDEXES}, {RECALL_INDEXES}, {SCHEDULING_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+    )
+    .replace(
+      "CREATE UNIQUE INDEX layers_brain_id_name_key",
+      &format!("{HOLIDAY_INDEXES}, CREATE UNIQUE INDEX layers_brain_id_name_key"),
     ) + ", " + TENDING_INDEXES
 }
 
@@ -135,6 +144,11 @@ const ASKS_INDEXES: &str = "CREATE INDEX asks_by_session ON public.asks USING bt
 const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
 const RECALL_PACE: &str = "recall_changes.xid xid8 NO pg_current_xact_id(), recall_changes.brain_id bigint NO , recall_changes.row_id bigint NO , recall_times.id bigint NO , recall_times.brain_id bigint NO , recall_times.at bigint NO , recall_times.purpose text NO , recall_times.total_ms bigint NO , recall_times.reading_ms bigint NO , recall_times.embedding_ms bigint NO , recall_times.ranking_ms bigint NO , recall_times.choosing_ms bigint NO , recall_times.to_rank integer NO , recall_times.ranked integer NO , recall_times.by_meaning boolean YES , recall_times.outcome text NO ";
 const RECALL_INDEXES: &str = "CREATE INDEX recall_changes_by_brain ON public.recall_changes USING btree (brain_id, xid), CREATE INDEX recall_times_by_time ON public.recall_times USING btree (at), CREATE UNIQUE INDEX recall_times_pkey ON public.recall_times USING btree (id)";
+const HOLIDAY_YEARS: &str = "holiday_years.country text NO , holiday_years.year integer NO , holiday_years.days jsonb NO , holiday_years.updated_at bigint NO ";
+const HOLIDAY_INDEXES: &str =
+  "CREATE UNIQUE INDEX holiday_years_pkey ON public.holiday_years USING btree (country, year)";
+const SCHEDULING: &str = "schedule_anchors.unit text NO , schedule_anchors.key text NO , schedule_anchors.schedule jsonb NO , schedule_anchors.lasts jsonb YES , schedule_anchors.updated_at bigint NO , schedule_signals.id text NO , schedule_signals.event text NO , schedule_signals.subjects jsonb NO '[]'::jsonb, schedule_signals.at bigint NO , schedule_signals.agent_key text YES , schedule_tellings.lineage_id bigint NO , schedule_tellings.turn text NO , schedule_tellings.nth integer NO , schedule_tellings.at bigint NO , schedule_tellings.state text NO , schedule_tellings.told_at bigint YES , schedules.lineage_id bigint NO , schedules.brain_id bigint NO , schedules.seed bigint NO , schedules.schedule jsonb NO , schedules.rules jsonb NO , schedules.settled_at bigint NO , schedules.cursor bigint NO , schedules.told jsonb NO '{}'::jsonb, schedules.done jsonb NO '{}'::jsonb, schedules.open jsonb YES , schedules.next_turn text YES , schedules.next_at bigint YES , schedules.standing text NO ";
+const SCHEDULING_INDEXES: &str = "CREATE UNIQUE INDEX schedule_anchors_pkey ON public.schedule_anchors USING btree (unit, key), CREATE INDEX schedule_signals_by_event ON public.schedule_signals USING btree (event, at), CREATE UNIQUE INDEX schedule_signals_pkey ON public.schedule_signals USING btree (id), CREATE INDEX schedule_tellings_owed ON public.schedule_tellings USING btree (at) WHERE (state = 'owed'::text), CREATE UNIQUE INDEX schedule_tellings_pkey ON public.schedule_tellings USING btree (lineage_id, turn, nth), CREATE INDEX schedules_by_brain ON public.schedules USING btree (brain_id, next_at, lineage_id), CREATE INDEX schedules_by_next ON public.schedules USING btree (next_at) WHERE (next_at IS NOT NULL), CREATE UNIQUE INDEX schedules_pkey ON public.schedules USING btree (lineage_id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
 // The record's table as the migrator makes it.
@@ -254,7 +268,7 @@ async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>
   // The row as it stood before the migration, its labels, its word index, the holder's key and the fixed flag
   // aside: later migrations give every row those two, null and false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'schedule')::text FROM memories m ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await

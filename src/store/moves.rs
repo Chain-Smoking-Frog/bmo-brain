@@ -14,6 +14,7 @@ use sqlx::{FromRow, PgConnection};
 use super::brains::{brain_of, event_scope};
 use super::nodes::{ALWAYS_KEY, Link, NODE_ACTOR, hold_nodes, link, standing_node, unlinked};
 use super::rows::{link_subjects, subject_ids_of};
+use super::schedules::{hand_on_schedule, refresh_schedule};
 use super::subjects::{subject_found_or_made, subject_id};
 use super::vectors::{dot, unit};
 use super::versions::MemoryRow;
@@ -344,7 +345,7 @@ impl Store {
     let pairs = self.duplicate_pairs(brain_id).await?;
     let ids: Vec<i64> = pairs.iter().flat_map(|(a, b)| [*a, *b]).collect();
     let mut conn = self.connection().await?;
-    let rows: BTreeMap<i64, Movable> = rows_of(&mut conn, &ids)
+    let rows: BTreeMap<i64, (bool, Movable)> = rows_of(&mut conn, &ids)
       .await?
       .into_iter()
       .filter(|row| {
@@ -352,24 +353,27 @@ impl Store {
       })
       .filter(|row| !UNMOVED.contains(&row.kind.as_str()) && !UNMERGED.contains(&row.kind.as_str()))
       .map(|row| {
-        (
-          row.id,
-          Movable {
-            id: row.id,
-            kind: row.kind,
-            text: row.text,
-            condition: row.recall_condition,
-            ending_condition: row.release_condition,
-            held: false,
-            subjects: Vec::new(),
-          },
-        )
+        let promises = row.schedule.is_some();
+        let movable = Movable {
+          id: row.id,
+          kind: row.kind,
+          text: row.text,
+          condition: row.recall_condition,
+          ending_condition: row.release_condition,
+          held: false,
+          subjects: Vec::new(),
+        };
+        (row.id, (promises, movable))
       })
       .collect();
     Ok(
       pairs
         .into_iter()
-        .filter_map(|(a, b)| Some((rows.get(&a)?.clone(), rows.get(&b)?.clone())))
+        .filter_map(|(a, b)| {
+          let ((first_promises, first), (second_promises, second)) = (rows.get(&a)?, rows.get(&b)?);
+          // Two promises are two rows however alike they read.
+          (!(*first_promises && *second_promises)).then(|| (first.clone(), second.clone()))
+        })
         .collect(),
     )
   }
@@ -715,6 +719,10 @@ impl Store {
       let taken: Vec<i64> = olds.iter().map(|(old, _)| *old).collect();
       let into: Vec<i64> = rows_of(&mut tx, &taken).await?.iter().map(|row| row.lineage_id).collect();
       self.follow_lineages(&mut tx, brain, &[new.lineage_id], &into).await?;
+      let promised = rows_of(&mut tx, &taken).await?.into_iter().find(|row| row.schedule.is_some());
+      if let Some(promised) = &promised {
+        hand_on_schedule(&mut tx, new.lineage_id, promised.lineage_id).await?;
+      }
       sqlx::query(
         "UPDATE memories SET status = 'invalidated', valid_to = $2, superseded_at = $2 WHERE id = $1",
       )
@@ -745,6 +753,9 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         }
+      }
+      for lineage in into.iter().copied().chain([new.lineage_id]) {
+        refresh_schedule(&mut tx, brain, lineage, now()).await?;
       }
       for id in std::iter::once(merged).chain(olds.iter().map(|(old, _)| *old)) {
         let memory = self.member_of(&mut tx, brain, id).await?;

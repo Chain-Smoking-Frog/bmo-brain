@@ -20,6 +20,10 @@ use crate::{
   SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery,
   UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
 };
+use crate::{
+  Cursor, HolidayYear, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory,
+  TabledHolidays,
+};
 
 /// Whether the retry under the old token has been said once in this process.
 static RETRY_SAID: AtomicBool = AtomicBool::new(false);
@@ -433,6 +437,39 @@ impl BrainClient {
   pub async fn memory_move(&self, brain_id: i64, memory_id: i64, body: &MemoryMove) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string()];
     self.answered(self.send(Method::PATCH, &path, body)).await
+  }
+
+  /// `GET /brains/{brainId}/schedules`
+  pub async fn schedules(&self, brain_id: i64, cursor: &Cursor) -> Answer<Page<ScheduledMemory>> {
+    self.answered(self.get(&["brains", &brain_id.to_string(), "schedules"], cursor)).await
+  }
+
+  /// `GET /brains/{brainId}/memories/{memoryId}/schedule`
+  pub async fn schedule_status(&self, brain_id: i64, memory_id: i64) -> Answer<ScheduleStatus> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "schedule"];
+    self.answered(self.request(Method::GET, &path)).await
+  }
+
+  /// `PATCH /brains/{brainId}/memories/{memoryId}/schedule`
+  pub async fn schedule_change(
+    &self,
+    brain_id: i64,
+    memory_id: i64,
+    body: &ScheduleChange,
+  ) -> Answer<ScheduleStatus> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "schedule"];
+    self.answered(self.send(Method::PATCH, &path, body)).await
+  }
+
+  /// `POST /schedule-previews`
+  pub async fn schedule_preview(&self, body: &SchedulePreview) -> Answer<ScheduleReading> {
+    self.answered(self.send(Method::POST, &["schedule-previews"], body)).await
+  }
+
+  /// `PUT /holidays/{country}/{year}`
+  pub async fn holidays_put(&self, country: &str, year: i32, body: &TabledHolidays) -> Answer<HolidayYear> {
+    let path = ["holidays", country, &year.to_string()];
+    self.answered(self.send(Method::PUT, &path, body)).await
   }
 
   /// `POST /brains/{brainId}/memories/{memoryId}/restorations`

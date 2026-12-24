@@ -755,6 +755,7 @@ async fn a_step_hands_a_session_only_what_it_was_not_handed_and_no_core_row() {
   client.memory_add(brain, &rule).await.unwrap();
   let ending = NewMemory {
     release_condition: Some("orchard fence painted".to_owned()),
+    schedule: None,
     ..memory("Paint the orchard fence.", 5, &[])
   };
   let ending = client.memory_add(brain, &ending).await.unwrap();

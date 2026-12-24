@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::Labels;
-use crate::{Memory, Standing, SubjectKey};
+use crate::{Memory, Schedule, Standing, SubjectKey};
 use crate::{NodeRef, NodeWant};
 
 /// A turn, as recall reads it.
@@ -521,6 +521,9 @@ pub struct Learning {
   /// The situation that ends it, in words.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub release_condition: Option<String>,
+  /// The promise the memory written makes.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub schedule: Option<Schedule>,
   /// The situations that bring it to mind.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub situations: Vec<NodeWant>,

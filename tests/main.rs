@@ -38,6 +38,7 @@ mod rooms;
 mod schedule_days;
 mod schedule_holidays;
 mod schedule_rules;
+mod schedules;
 mod scoring;
 mod screen;
 mod shared;

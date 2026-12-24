@@ -4,6 +4,7 @@
 # `brain/removal:*` (an account's or a unit's brains let go), `brain/room:*` (a room moved), `brain/person:*`
 # (a person's keys joined), `brain/declaration:*` (a holder's standing set) and `brain/console:bundle` (the console
 # bundle's files).
+# no relation: `brain/holiday:*` (a year's public holidays tabled) is written with the service's token alone.
 
 [[relation]]
 subject = "service:agency"

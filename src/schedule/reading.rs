@@ -7,7 +7,7 @@ use bmo_brain_client::{
 use chrono::{Datelike, NaiveDateTime};
 use chrono_tz::Tz;
 
-use super::{Context, Invalid, Next, check, next, times};
+use super::{Context, Invalid, Name, Next, check, next, times};
 
 /// How many turns a reading lists.
 const TURNS: usize = 5;
@@ -33,6 +33,10 @@ pub fn read(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Sc
           at: due.at,
           shown: format!("{} {}", shown.format("%a %Y-%m-%d %H:%M"), chrono::Offset::fix(&offset)),
           unconfirmed: due.unconfirmed,
+          turn: match due.name {
+            Name::At(turn) => Some(turn),
+            Name::Signal(_) | Name::Deadline(_) => None,
+          },
         });
       }
       Next::Due(_) => break AfterTurns::More,

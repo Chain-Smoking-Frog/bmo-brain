@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use bmo_brain_client::{RoomMove, RoomRows};
 use sqlx::PgConnection;
 
+use super::schedules::move_scheduled_room;
 use super::subjects::{merge_subjects, publish_changed};
 use super::{Fault, Held, Store, count};
 
@@ -118,6 +119,7 @@ impl Store {
     let subjects = merged + i64::try_from(renamed.len()).unwrap_or(i64::MAX);
     let memories = moving.relabel(&mut tx).await?;
     standing.extend(renamed);
+    move_scheduled_room(&mut tx, body.from_room_id, body.to_room_id).await?;
     publish_changed(&mut tx, &standing).await?;
     self.commit(tx).await?;
     Ok(RoomRows {

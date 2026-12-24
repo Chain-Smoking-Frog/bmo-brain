@@ -450,6 +450,9 @@ pub struct ReadTurn {
   /// Whether it rests on a year of public holidays nobody confirmed.
   #[serde(default)]
   pub unconfirmed: bool,
+  /// What a skip or a move names it by: the moment its rule gives it. None where it cannot be moved.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub turn: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -464,4 +467,123 @@ pub enum AfterTurns {
   Ended,
   /// None found as far as is looked, though it has not ended.
   Unfound,
+}
+
+/// What a stored schedule is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RunStanding {
+  /// A turn is to come.
+  Due,
+  /// Something has to happen first.
+  Waiting,
+  Paused,
+  /// No turn will come.
+  Ended,
+  /// None found as far as is looked, though it has not ended.
+  Unfound,
+  /// Its memory is not an active one that carries it, so it does not ring.
+  Stopped,
+}
+
+/// One promise as a brain lists it, ordered by the next turn, those with none last.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduledMemory {
+  pub memory_id: i64,
+  pub lineage_id: i64,
+  pub text: String,
+  pub schedule: Schedule,
+  pub next_at: Option<i64>,
+  pub standing: RunStanding,
+}
+
+/// One telling of one turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Telling {
+  /// The turn's fixed name: `at:<ms>`, `signal:<id>` or `deadline:<ms>`.
+  pub turn: String,
+  /// 0 for the first telling of the turn, each repeat the next.
+  pub nth: i32,
+  pub at: i64,
+  /// When it was delivered; none while it is still owed.
+  pub told_at: Option<i64>,
+}
+
+/// A memory's promise with what it is doing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleStatus {
+  /// The live memory carrying it: a change writes a new version, so this is the number to go on with.
+  pub memory_id: i64,
+  pub lineage_id: i64,
+  pub schedule: Schedule,
+  pub next_at: Option<i64>,
+  pub standing: RunStanding,
+  pub reading: ScheduleReading,
+  /// The latest tellings, newest first.
+  pub tellings: Vec<Telling>,
+}
+
+/// A change to one memory's promise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleChange {
+  pub action: ScheduleAction,
+  pub actor_name: String,
+  /// The turn a skip or a move acts on, as a reading names it; the next one where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub turn: Option<i64>,
+  /// When the turn moved rings, on the schedule's clocks.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub to: Option<WallTime>,
+  /// Until when a pause holds; until resumed where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub until: Option<WallTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ScheduleAction {
+  Skip,
+  Move,
+  Pause,
+  Resume,
+  /// The turn told is done.
+  Done,
+}
+
+/// A schedule to read without storing it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SchedulePreview {
+  pub schedule: Schedule,
+  /// The brain whose memories a `near` rule names.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub brain_id: Option<i64>,
+}
+
+/// One holiday's date and names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TabledDay {
+  pub date: NaiveDate,
+  pub names: Vec<String>,
+}
+
+/// The whole of one year's public holidays, which stands in place of what the brain computes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TabledHolidays {
+  pub days: Vec<TabledDay>,
+}
+
+/// A year's public holidays as tabled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HolidayYear {
+  pub country: String,
+  pub year: i32,
+  pub days: Vec<TabledDay>,
 }

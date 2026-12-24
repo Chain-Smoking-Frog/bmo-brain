@@ -402,6 +402,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/memories/{memoryId}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One memory's promise: its schedule read back, what it is doing and its latest tellings. */
+        get: operations["readSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Skip or move one turn, pause or resume, or mark the turn told done; a changed schedule is a new version of the memory, whose number the answer names. */
+        patch: operations["changeSchedule"];
+        trace?: never;
+    };
     "/brains/{brainId}/memories/{memoryId}/versions": {
         parameters: {
             query?: never;
@@ -517,6 +535,23 @@ export interface paths {
         put?: never;
         /** What a turn is handed: the room's core and the searched part, under the budget. */
         post: operations["recall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/brains/{brainId}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The brain's promises that have a live memory, the next to ring first. */
+        get: operations["listSchedules"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -867,6 +902,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/holidays/{country}/{year}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Table the whole of one year's public holidays, in place of what the brain computes. */
+        put: operations["tableHolidays"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/org-topics": {
         parameters: {
             query?: never;
@@ -969,10 +1021,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedule-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A schedule read back and its next turns, without storing it. */
+        post: operations["previewSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AfterTurns: "paused" | "more" | "waiting" | "ended" | "unfound";
+        Again: {
+            every: components["schemas"]["Span"];
+            /**
+             * Format: uint32
+             * @description The most tellings after the first.
+             */
+            times: number;
+            /** @description What stops them, besides being said to be done. */
+            until?: components["schemas"]["Signal"] | null;
+        };
         /** @description Whom a reading of an org brain is for. */
         Audience: "internal" | "external";
         /**
@@ -1014,6 +1094,15 @@ export interface components {
             brains: number;
             /** Format: int64 */
             memories: number;
+        };
+        /** @description One turn, named by the moment it had before it was moved, skipped or moved to `to`. */
+        Change: {
+            to?: components["schemas"]["WallTime"] | null;
+            /**
+             * Format: int64
+             * @description In milliseconds since the epoch.
+             */
+            turn: number;
         };
         /** @description A source apart from a reading that confirmed memories. */
         Confirmations: {
@@ -1100,6 +1189,37 @@ export interface components {
              * @description How many rows of the brain were written after the moment asked as `since`; absent where none was asked.
              */
             writtenSince?: number | null;
+        };
+        /**
+         * @description What the next turn is counted from: the calendar, or when the last one was done.
+         * @enum {string}
+         */
+        CountFrom: "calendar" | "done";
+        DateRange: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        DayKind: "weekday" | "weekend" | "workday" | "off";
+        /** @description The days that meet every member given; a member's list means any of its values. */
+        DaySet: {
+            /** @description These dates alone. */
+            dates?: string[];
+            /** @description A public holiday, of one of these names where any is given. */
+            holiday?: string[] | null;
+            kinds?: components["schemas"]["DayKind"][];
+            lunar?: components["schemas"]["Lunar"] | null;
+            /** @description Days of the month; -1 is the last. A day the month lacks is its last. */
+            monthDays?: number[];
+            months?: number[];
+            /** @description Such as the second Tuesday, or the last working day of the month. */
+            nth?: components["schemas"]["Nth"][];
+            /** @description Within these dates, both included. */
+            range?: components["schemas"]["DateRange"] | null;
+            weekdays?: components["schemas"]["Weekday"][];
+            /** @description Days of every year; a day the month lacks is its last. */
+            yearDays?: components["schemas"]["MonthDay"][];
         };
         /** @description A holder's whole standing set, declared in one call. */
         Declaration: {
@@ -1200,6 +1320,8 @@ export interface components {
              */
             wordShare: number;
         };
+        /** @enum {string} */
+        Edge: "start" | "end" | "done";
         /** @description The embedding model the brain searches by meaning with, and what its vectors and asks came to. */
         EmbeddingHealth: {
             address: string;
@@ -1272,6 +1394,21 @@ export interface components {
             items: components["schemas"]["Event"][];
             /** @description Whether anything stands past the last item. */
             more: boolean;
+        };
+        /** @description Every `n` units. Minutes and hours are elapsed time; longer units are dates on the calendar. */
+        Every: {
+            /** @description The days a turn may fall on: any one of the sets. Where none is given, the day `start` names. */
+            days?: components["schemas"]["DaySet"][];
+            /** @default calendar */
+            from: components["schemas"]["CountFrom"];
+            /**
+             * Format: uint32
+             * @default 1
+             */
+            n: number;
+            /** @description The times of such a day, for units of a day and longer. Where none is given, the time `start` names. */
+            times?: components["schemas"]["TimeSpec"][];
+            unit: components["schemas"]["Unit"];
         };
         /** @description What an explained recall says beside its block. */
         Explained: {
@@ -1362,6 +1499,13 @@ export interface components {
             agentKey?: string | null;
             /** @description `agent` for the agents' brains of the account, `org` for the one org brain; `agent` where none is given. */
             kind?: components["schemas"]["BrainKind"] | null;
+        };
+        /** @description A year's public holidays as tabled. */
+        HolidayYear: {
+            country: string;
+            days: components["schemas"]["TabledDay"][];
+            /** Format: int32 */
+            year: number;
         };
         /** @description What an injection came to. */
         Injected: {
@@ -1520,6 +1664,8 @@ export interface components {
              * @default []
              */
             replaces: number[];
+            /** @description The promise the memory written makes. */
+            schedule?: components["schemas"]["Schedule"] | null;
             /** @description The session writing it, for which the row written is marked as handed out. */
             sessionKey?: string | null;
             /**
@@ -1546,6 +1692,24 @@ export interface components {
              * @description When it began holding; now where none is given.
              */
             validFrom?: number | null;
+        };
+        Lunar: {
+            calendar: components["schemas"]["LunarCalendar"];
+            dates: components["schemas"]["LunarDate"][];
+        };
+        /** @enum {string} */
+        LunarCalendar: "korean" | "chinese";
+        /** @description A day of a lunar month: -1 is the last, and a 30th the month lacks is its last. */
+        LunarDate: {
+            /** Format: int8 */
+            day: number;
+            /**
+             * @description The day of the leap month of that number, not of the month itself.
+             * @default false
+             */
+            leap: boolean;
+            /** Format: uint8 */
+            month: number;
         };
         /** @description One memory in one version. */
         Memory: {
@@ -1620,6 +1784,8 @@ export interface components {
              * @description Where it stands within its layer.
              */
             position: number;
+            /** @description The schedule read back, on the answer of a write alone. */
+            reading?: components["schemas"]["ScheduleReading"] | null;
             /**
              * @description Why its status was moved, as the mover said; null where nothing was said.
              * @default null
@@ -1635,6 +1801,8 @@ export interface components {
              * @default null
              */
             releaseCondition: string | null;
+            /** @description The promise it makes: when the brain wakes the agent about it. */
+            schedule?: components["schemas"]["Schedule"] | null;
             /**
              * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; false
              *     in an agent's brain.
@@ -1782,6 +1950,8 @@ export interface components {
             recallCondition?: string | null;
             /** @description The situation that ends it: the old version's where not given, and a null clears it. */
             releaseCondition?: string | null;
+            /** @description The promise it makes: the old version's where not given, and a null clears it. */
+            schedule?: components["schemas"]["Schedule"] | null;
             /**
              * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; the
              *     old version's where not given.
@@ -1812,6 +1982,38 @@ export interface components {
          * @enum {string}
          */
         Moment: "message" | "step";
+        MonthDay: {
+            /** Format: uint8 */
+            day: number;
+            /** Format: uint8 */
+            month: number;
+        };
+        /** @description `offset` from another's `edge`. */
+        Near: {
+            /** @default start */
+            edge: components["schemas"]["Edge"];
+            of: components["schemas"]["NearSource"];
+            /**
+             * @default {
+             *       "days": 0,
+             *       "hours": 0,
+             *       "minutes": 0,
+             *       "months": 0,
+             *       "weeks": 0,
+             *       "years": 0
+             *     }
+             */
+            offset: components["schemas"]["Span"];
+        };
+        NearSource: {
+            /** Format: int64 */
+            memory: number;
+        } | {
+            anchor: {
+                key: string;
+                unit: string;
+            };
+        };
         /** @description A brain to make. */
         NewBrain: {
             accountKey: string;
@@ -1867,6 +2069,8 @@ export interface components {
             recallCondition?: string | null;
             /** @description The situation that ends it, in words. */
             releaseCondition?: string | null;
+            /** @description The promise it makes. */
+            schedule?: components["schemas"]["Schedule"] | null;
             /**
              * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; false
              *     where none is given.
@@ -1954,6 +2158,41 @@ export interface components {
             text?: string | null;
         };
         /**
+         * @description The `n`th such day of the month, 1 to 5; -1 is the last, -2 the one before it. A month that has no such
+         *     day has no turn.
+         */
+        Nth: {
+            /** Format: int8 */
+            n: number;
+            of: components["schemas"]["NthOf"];
+        };
+        /** @enum {string} */
+        NthOf: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday" | "weekday" | "workday";
+        /** @description A turn on `event` with its `subjects`, or once every one of `all` has happened. */
+        On: {
+            all?: components["schemas"]["Signal"][];
+            /** @description A turn at this moment where it has not happened by then. */
+            by?: components["schemas"]["WallTime"] | null;
+            /**
+             * @description A turn each time it happens, not the first time alone; not with `all`.
+             * @default false
+             */
+            each: boolean;
+            event?: string | null;
+            /**
+             * @default {
+             *       "days": 0,
+             *       "hours": 0,
+             *       "minutes": 0,
+             *       "months": 0,
+             *       "weeks": 0,
+             *       "years": 0
+             *     }
+             */
+            offset: components["schemas"]["Span"];
+            subjects?: components["schemas"]["SubjectKey"][];
+        };
+        /**
          * @description Which half of a recall an ask takes: the instructions (what a holder left, rules and situation rows), or
          *     everything else.
          * @enum {string}
@@ -1978,6 +2217,10 @@ export interface components {
             /** @description Each pair as its two memory ids. */
             pairs: number[][];
         };
+        /** @description Held back until `until`, or until resumed. */
+        Pause: {
+            until?: components["schemas"]["WallTime"] | null;
+        };
         /** @description The keys one person is known by, to be joined in every brain. */
         PersonJoin: {
             /** @description Two to 50 keys, none twice; the subject under the first stands where a brain holds one. */
@@ -1993,6 +2236,14 @@ export interface components {
             standing?: components["schemas"]["Standing"] | null;
             text: string;
         };
+        Place: {
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lon: number;
+        };
+        /** @enum {string} */
+        Private: "private";
         /** @description Whether a probe's words bring up the row a learning wrote. */
         Probed: {
             /** @description Why the probe could not be asked, the row standing as written; absent where it was. */
@@ -2003,6 +2254,25 @@ export interface components {
              * @description Its place among the rows the probe's recall chose, from one; null where not found.
              */
             rank: number | null;
+        };
+        ReadTurn: {
+            /**
+             * Format: int64
+             * @description When it rings, in milliseconds since the epoch.
+             */
+            at: number;
+            /** @description The same on the schedule's clocks, with their offset: `Fri 2027-01-02 09:00 +09:00`. */
+            shown: string;
+            /**
+             * Format: int64
+             * @description What a skip or a move names it by: the moment its rule gives it. None where it cannot be moved.
+             */
+            turn?: number | null;
+            /**
+             * @description Whether it rests on a year of public holidays nobody confirmed.
+             * @default false
+             */
+            unconfirmed: boolean;
         };
         /** @description What a turn is handed. */
         Recall: {
@@ -2294,6 +2564,8 @@ export interface components {
          * @enum {string}
          */
         Role: "administrator" | "member";
+        /** @description A room by its chat id, or a person's personal chat. */
+        Room: number | components["schemas"]["Private"];
         /** @description A room whose number changed, and how its messages' numbers changed with it. */
         RoomMove: {
             /** Format: int64 */
@@ -2324,6 +2596,32 @@ export interface components {
              * @description The room's subjects, renamed or merged into the one standing for the new number.
              */
             subjects: number;
+        };
+        /** @description One rule: exactly one of `at`, `in`, `every`, `near` and `on`. */
+        Rule: {
+            /** @description These dates and times. */
+            at?: components["schemas"]["WallTime"][] | null;
+            /**
+             * Format: uint32
+             * @description At most this many turns, those `except` or a change takes out included.
+             */
+            count?: number | null;
+            every?: components["schemas"]["Every"] | null;
+            /** @description This long from the moment of writing; stored as `at`. */
+            in?: components["schemas"]["Span"] | null;
+            /** @description Before or after another promise or an anchor. */
+            near?: components["schemas"]["Near"] | null;
+            /** @description When something happens. */
+            on?: components["schemas"]["On"] | null;
+            /**
+             * @description No turn before this, and where `every` counts from; settled to the moment of writing for `every` and
+             *     `on`.
+             */
+            start?: components["schemas"]["WallTime"] | null;
+            /** @description No turn after this. */
+            until?: components["schemas"]["WallTime"] | null;
+            /** @description The rule's own zone. */
+            zone?: string | null;
         };
         /** @description The rules, key by key as the configuration writes them. */
         Rules: {
@@ -2664,6 +2962,106 @@ export interface components {
              */
             vector_candidates: number;
         };
+        /** @description What a stored schedule is doing. */
+        RunStanding: "paused" | "due" | "waiting" | "ended" | "unfound" | "stopped";
+        /** @description When a memory's promise falls due, and where. */
+        Schedule: {
+            /** @description Telling a turn again until it is said to be done. */
+            again?: components["schemas"]["Again"] | null;
+            /** @description Turns added to the rules'. */
+            also?: components["schemas"]["WallTime"][];
+            /** @description Single turns skipped or moved. */
+            changes?: components["schemas"]["Change"][];
+            /** @description A condition in words, judged by whoever is woken. */
+            condition?: string | null;
+            /** @description The country whose public holidays it reads, as an ISO 3166 two-letter code. */
+            country?: string | null;
+            /** @description Days on which no turn of the rules falls. */
+            except?: components["schemas"]["DaySet"][];
+            paused?: components["schemas"]["Pause"] | null;
+            /** @description Whose personal chat a `private` room is. */
+            person?: string | null;
+            /** @description Where the sun rises and sets for it. */
+            place?: components["schemas"]["Place"] | null;
+            /** @description The room it wakes in. */
+            room?: components["schemas"]["Room"] | null;
+            /** @description The turns are the union of the rules'. */
+            rules: components["schemas"]["Rule"][];
+            /** @description Where a turn on a weekend or a public holiday moves to. */
+            shift?: components["schemas"]["Shift"] | null;
+            /** @description A turn does not ring where one of these happened since the turn before it. */
+            unless?: components["schemas"]["Signal"][];
+            /** @description An IANA time zone; settled to the configured or the machine's zone where none is given. */
+            zone?: string | null;
+        };
+        ScheduleAction: ("skip" | "move" | "pause" | "resume") | "done";
+        /** @description A change to one memory's promise. */
+        ScheduleChange: {
+            action: components["schemas"]["ScheduleAction"];
+            actorName: string;
+            /** @description When the turn moved rings, on the schedule's clocks. */
+            to?: components["schemas"]["WallTime"] | null;
+            /**
+             * Format: int64
+             * @description The turn a skip or a move acts on, as a reading names it; the next one where none is given.
+             */
+            turn?: number | null;
+            /** @description Until when a pause holds; until resumed where none is given. */
+            until?: components["schemas"]["WallTime"] | null;
+        };
+        /** @description A schedule to read without storing it. */
+        SchedulePreview: {
+            /**
+             * Format: int64
+             * @description The brain whose memories a `near` rule names.
+             */
+            brainId?: number | null;
+            schedule: components["schemas"]["Schedule"];
+        };
+        /** @description A schedule read back: what it says in words, and the turns ahead. */
+        ScheduleReading: {
+            /** @description What stands after them. */
+            then: components["schemas"]["AfterTurns"];
+            /** @description The next turns, five at most. */
+            turns: components["schemas"]["ReadTurn"][];
+            /** @description The schedule in English. */
+            words: string;
+        };
+        /** @description A memory's promise with what it is doing. */
+        ScheduleStatus: {
+            /** Format: int64 */
+            lineageId: number;
+            /**
+             * Format: int64
+             * @description The live memory carrying it: a change writes a new version, so this is the number to go on with.
+             */
+            memoryId: number;
+            /** Format: int64 */
+            nextAt: number | null;
+            reading: components["schemas"]["ScheduleReading"];
+            schedule: components["schemas"]["Schedule"];
+            standing: components["schemas"]["RunStanding"];
+            /** @description The latest tellings, newest first. */
+            tellings: components["schemas"]["Telling"][];
+        };
+        /** @description One promise as a brain lists it, ordered by the next turn, those with none last. */
+        ScheduledMemory: {
+            /** Format: int64 */
+            lineageId: number;
+            /** Format: int64 */
+            memoryId: number;
+            /** Format: int64 */
+            nextAt: number | null;
+            schedule: components["schemas"]["Schedule"];
+            standing: components["schemas"]["RunStanding"];
+            text: string;
+        };
+        /** @description One page of a list, oldest first. */
+        ScheduledMemoryPage: {
+            items: components["schemas"]["ScheduledMemory"][];
+            /** @description Whether anything stands past the last item. */
+            more: boolean;
+        };
         /**
          * @description The weight of each signal in the score of a row found by an ask that has a vector (docs/design.md,
          *     「Recall」).
@@ -2825,8 +3223,14 @@ export interface components {
             subjects: components["schemas"]["SubjectKey"][];
             text: string;
         };
+        Shift: "before" | "after";
         /** @description The section of a console's sidebar a bundle's entry stands in, as bmo-ui's console bundle contract names it. */
         SidebarSection: "administration" | "application";
+        /** @description Something that happens: an event about these subjects. */
+        Signal: {
+            event: string;
+            subjects?: components["schemas"]["SubjectKey"][];
+        };
         /** @description The likes of a candidate memory, and the nodes near it that it may be tied to. */
         Similar: {
             memories: components["schemas"]["Memory"][];
@@ -2851,6 +3255,39 @@ export interface components {
         };
         /** @description Where a learning came from, which decides whether it stands as a fact on its own. */
         Source: "own" | "owner" | "told" | "inferred";
+        /** @description A length of time; negative members reach back. */
+        Span: {
+            /**
+             * Format: int32
+             * @default 0
+             */
+            days: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            hours: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            minutes: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            months: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            weeks: number;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            years: number;
+        };
         /** @description Who writes into an org brain, as the caller checked it with the service that keeps the organisation. */
         Standing: "member" | "head" | "person";
         /** @description Something a memory can be about, found by its type and key alone. */
@@ -2894,6 +3331,18 @@ export interface components {
             key: string;
             type: string;
         };
+        /** @enum {string} */
+        SunEvent: "rise" | "set";
+        /** @description One holiday's date and names. */
+        TabledDay: {
+            /** Format: date */
+            date: string;
+            names: string[];
+        };
+        /** @description The whole of one year's public holidays, which stands in place of what the brain computes. */
+        TabledHolidays: {
+            days: components["schemas"]["TabledDay"][];
+        };
         /** @description One group of a tally. */
         Tally: {
             /** Format: int64 */
@@ -2929,6 +3378,23 @@ export interface components {
          * @enum {string}
          */
         TallyBy: "status" | "type" | "layer" | "subject";
+        /** @description One telling of one turn. */
+        Telling: {
+            /** Format: int64 */
+            at: number;
+            /**
+             * Format: int32
+             * @description 0 for the first telling of the turn, each repeat the next.
+             */
+            nth: number;
+            /**
+             * Format: int64
+             * @description When it was delivered; none while it is still owed.
+             */
+            toldAt: number | null;
+            /** @description The turn's fixed name: `at:<ms>`, `signal:<id>` or `deadline:<ms>`. */
+            turn: string;
+        };
         /** @description The latest tending of a brain, and what stands to be done. */
         Tending: {
             counts: components["schemas"]["TendingCounts"];
@@ -3022,6 +3488,39 @@ export interface components {
              * @description Rows neither tied to a node nor judged to take none.
              */
             untied: number;
+        };
+        /**
+         * @description One or several times of a day. A window whose `to` is before its `from` runs past midnight and belongs to
+         *     the day it starts on.
+         */
+        TimeSpec: {
+            /** Format: partial-time */
+            at: string;
+        } | {
+            each: {
+                /** Format: partial-time */
+                from: string;
+                /** Format: uint32 */
+                minutes: number;
+                /** Format: partial-time */
+                to: string;
+            };
+        } | {
+            any: {
+                /** Format: partial-time */
+                from: string;
+                /** Format: partial-time */
+                to: string;
+            };
+        } | {
+            sun: {
+                event: components["schemas"]["SunEvent"];
+                /**
+                 * Format: int32
+                 * @default 0
+                 */
+                offset: number;
+            };
         };
         /** @description How a row came to a turn. */
         Trail: {
@@ -3143,6 +3642,8 @@ export interface components {
              * @description The expected value of consolidating it: gain × (1 + need).
              */
             priority: number;
+            /** @description The schedule read back, on the answer of a write alone. */
+            reading?: components["schemas"]["ScheduleReading"] | null;
             /**
              * @description Why its status was moved, as the mover said; null where nothing was said.
              * @default null
@@ -3158,6 +3659,8 @@ export interface components {
              * @default null
              */
             releaseCondition: string | null;
+            /** @description The promise it makes: when the brain wakes the agent about it. */
+            schedule?: components["schemas"]["Schedule"] | null;
             /**
              * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; false
              *     in an agent's brain.
@@ -3197,6 +3700,12 @@ export interface components {
             /** Format: int64 */
             validTo: number | null;
         };
+        /** @enum {string} */
+        Unit: "minute" | "hour" | "day" | "week" | "month" | "year";
+        /** @description A date and time on a zone's clocks, written `2027-01-02T09:00`, with seconds or without. */
+        WallTime: string;
+        /** @enum {string} */
+        Weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
         /** @description Every failure: its code and an English sentence saying what went wrong. */
         WireError: {
             /** @description The code, kebab-case. */
@@ -3254,6 +3763,15 @@ export interface components {
         };
         /** @description `gone`: the stream was resumed from before the oldest event kept */
         Gone: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["WireError"];
+            };
+        };
+        /** @description `holidays-unknown`: a schedule reads the public holidays of a country none are known for */
+        HolidaysUnknown: {
             headers: {
                 [name: string]: unknown;
             };
@@ -3725,7 +4243,18 @@ export interface operations {
                     "application/json": components["schemas"]["Injected"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -3884,7 +4413,18 @@ export interface operations {
                     "application/json": components["schemas"]["Learned"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -4027,7 +4567,18 @@ export interface operations {
                     "application/json": components["schemas"]["Memory"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -4249,6 +4800,76 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    readSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                memoryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    changeSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+                memoryId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleChange"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleStatus"];
+                };
+            };
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     writeMemoryVersion: {
         parameters: {
             query?: never;
@@ -4274,7 +4895,18 @@ export interface operations {
                     "application/json": components["schemas"]["Memory"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -4305,7 +4937,18 @@ export interface operations {
                     "application/json": components["schemas"]["Memory"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -4514,6 +5157,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recall"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSchedules: {
+        parameters: {
+            query?: {
+                /** @description The last id seen; the page begins after it. */
+                after?: number | null;
+                /** @description How many items at most: 50 where none is given, at most 500. */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledMemoryPage"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -5304,6 +5978,36 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    tableHolidays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                country: string;
+                year: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TabledHolidays"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HolidayYear"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listOrgTopics: {
         parameters: {
             query: {
@@ -5469,6 +6173,45 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    previewSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulePreview"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleReading"];
+                };
+            };
+            /**
+             * @description - `bad-request`: the body, the query or a key is not the shape the route takes
+             *     - `holidays-unknown`: a schedule reads the public holidays of a country none are known for
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WireError"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

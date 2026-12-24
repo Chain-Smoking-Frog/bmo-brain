@@ -19,7 +19,7 @@ use chrono_tz::Tz;
 pub use check::{Defaults, check, reads_holidays, settle};
 pub use holidays::{Year, holiday, knows, unknown_country};
 pub use reading::read;
-pub use times::{instant, local, machine_zone};
+pub use times::{instant, local, machine_zone, moved};
 
 use days::Holidays;
 use rules::{Reach, Turn};
@@ -46,6 +46,17 @@ pub enum Name {
   Signal(String),
   /// The deadline that passed.
   Deadline(i64),
+}
+
+impl Name {
+  /// The name as it is stored and sent.
+  pub fn key(&self) -> String {
+    match self {
+      Self::At(turn) => format!("at:{turn}"),
+      Self::Signal(id) => format!("signal:{id}"),
+      Self::Deadline(at) => format!("deadline:{at}"),
+    }
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

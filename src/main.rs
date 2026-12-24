@@ -174,7 +174,8 @@ async fn serve(config: &Config) -> Result<(), String> {
     .by(config.rules.clone())
     .embedding(config.embedding.clone())
     .reranking(config.reranker.clone())
-    .classifying(config.classifier.clone());
+    .classifying(config.classifier.clone())
+    .scheduling(config.schedule.clone());
   store.migrate().await.map_err(|why| format!("the migrations: {why}"))?;
   // The vectors of the current model read in, then the embedder standing: it first fills every live row lacking
   // one (docs/design.md, 「Vectors」).

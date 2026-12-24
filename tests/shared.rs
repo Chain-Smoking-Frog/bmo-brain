@@ -31,6 +31,7 @@ fn memory(kind: &str, text: &str, subjects: &[SubjectKey], marks: &[(&str, &str)
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    schedule: None,
     status: None,
     actor_name: "writer-a".to_owned(),
     labels: labels(marks),

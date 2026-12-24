@@ -250,6 +250,7 @@ async fn the_list_finds_the_unfiled_and_the_rows_a_version_superseded() {
         valid_from: None,
         recall_condition: None,
         release_condition: None,
+        schedule: None,
         actor_name: "writer-b".to_owned(),
         labels: None,
         internal_only: None,

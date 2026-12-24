@@ -76,6 +76,7 @@ fn learning(text: &str, situations: Vec<NodeWant>) -> Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    schedule: None,
     situations,
     matters: vec![],
     ends: vec![],

@@ -95,6 +95,7 @@ impl From<Fault> for ApiError {
       Fault::NotFound(_) => ErrorCode::NotFound,
       Fault::Conflict(_) => ErrorCode::Conflict,
       Fault::SimilarNode(..) => ErrorCode::SimilarNode,
+      Fault::HolidaysUnknown(_) => ErrorCode::HolidaysUnknown,
       Fault::Gone(_) => ErrorCode::Gone,
       Fault::Failed(_) => ErrorCode::Failed,
     };

@@ -78,6 +78,7 @@ fn learning(kind: &str, text: &str) -> bmo_brain_client::Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    schedule: None,
     situations: vec![],
     matters: vec![],
     ends: vec![],

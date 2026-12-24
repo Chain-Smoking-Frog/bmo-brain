@@ -42,6 +42,7 @@ fn learning(text: &str) -> Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    schedule: None,
     situations: vec![],
     matters: vec![],
     ends: vec![],
@@ -264,6 +265,7 @@ async fn a_turns_words_end_no_row_and_a_confirmation_is_recorded_on_it() {
   let brain = brain(client, BrainKind::Agent, "account-a", "agent-a").await;
   let ending = |fixed| NewMemory {
     release_condition: Some("orchard fence painted".to_owned()),
+    schedule: None,
     fixed: Some(fixed),
     ..memory("Paint the orchard fence.")
   };

@@ -33,6 +33,7 @@ pub mod rerank;
 pub mod rooms;
 mod rows;
 pub mod rules;
+mod schedules;
 pub mod score;
 pub(crate) mod shared;
 pub mod sheets;
@@ -75,6 +76,8 @@ pub enum Fault {
   Conflict(String),
   /// A node near the one a write would make stands already.
   SimilarNode(String, Vec<NodeRef>),
+  /// A schedule reads the public holidays of a country none are known for.
+  HolidaysUnknown(String),
   /// The member stood once and is let go of.
   Gone(String),
   /// The store failed.
@@ -89,6 +92,7 @@ impl std::fmt::Display for Fault {
       | Self::NotFound(why)
       | Self::Conflict(why)
       | Self::SimilarNode(why, _)
+      | Self::HolidaysUnknown(why)
       | Self::Gone(why)
       | Self::Failed(why) => out.write_str(why),
     }
@@ -121,6 +125,8 @@ pub struct Store {
   /// Whether a recall gathers the rows a tending checks: every row the words or nodes match stands, past no
   /// threshold and no scoring place.
   gathering: bool,
+  /// What a schedule takes where it names no zone or country.
+  pub(crate) scheduling: std::sync::Arc<schedules::Scheduling>,
   /// The brains a tending is running over.
   pub(crate) tending: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<i64>>>,
   moved: watch::Sender<u64>,
@@ -146,6 +152,7 @@ impl Store {
       readings: std::sync::Arc::default(),
       experience: std::sync::Arc::default(),
       gathering: false,
+      scheduling: std::sync::Arc::default(),
       tending: std::sync::Arc::default(),
       moved: watch::Sender::new(0),
     }
@@ -166,6 +173,12 @@ impl Store {
   /// The same store reading each answered ask's best rows again by the chat model named, or by none.
   pub fn classifying(mut self, config: Option<ClassifierConfig>) -> Self {
     self.readings = std::sync::Arc::new(readings::Readings::new(config));
+    self
+  }
+
+  /// The same store settling schedules by these defaults.
+  pub fn scheduling(mut self, config: Option<crate::config::ScheduleConfig>) -> Self {
+    self.scheduling = std::sync::Arc::new(schedules::Scheduling::of(config));
     self
   }
 

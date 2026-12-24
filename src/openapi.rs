@@ -19,6 +19,10 @@ use bmo_brain_client::{
   SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery, Tally, Tending, UnconsolidatedEpisode,
   UnconsolidatedQuery,
 };
+use bmo_brain_client::{
+  Cursor, HolidayYear, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory,
+  TabledHolidays,
+};
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
 use bmo_brain_client::{OrgUnitQuery, RemovalCounts, Removed};
@@ -196,7 +200,7 @@ fn body<Body: JsonSchema>(generator: &mut SchemaGenerator) -> Option<Schema> {
   Some(generator.subschema_for::<Body>())
 }
 
-use ErrorCode::{BadRequest, Conflict, Gone, NotFound, SimilarNode};
+use ErrorCode::{BadRequest, Conflict, Gone, HolidaysUnknown, NotFound, SimilarNode};
 
 fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
   let brain = |g: &mut SchemaGenerator| vec![id(g, "brainId")];
@@ -521,7 +525,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: brain(g),
       body: body::<NewMemory>(g),
       answers: vec![(201, json_answer::<Memory>(g))],
-      codes: vec![BadRequest, NotFound, Conflict],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound, Conflict],
       ..Default::default()
     },
     Route {
@@ -556,7 +560,65 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: under(g, "memoryId"),
       body: body::<MemoryVersion>(g),
       answers: vec![(201, json_answer::<Memory>(g))],
-      codes: vec![BadRequest, NotFound, Conflict],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/brains/{brainId}/schedules",
+      id: "listSchedules",
+      tag: "schedules",
+      summary: "The brain's promises that have a live memory, the next to ring first.",
+      parameters: [brain(g), query::<Cursor>(g)].concat(),
+      answers: vec![(200, json_answer::<Page<ScheduledMemory>>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/brains/{brainId}/memories/{memoryId}/schedule",
+      id: "readSchedule",
+      tag: "schedules",
+      summary: "One memory's promise: its schedule read back, what it is doing and its latest tellings.",
+      parameters: under(g, "memoryId"),
+      answers: vec![(200, json_answer::<ScheduleStatus>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "patch",
+      path: "/brains/{brainId}/memories/{memoryId}/schedule",
+      id: "changeSchedule",
+      tag: "schedules",
+      summary: "Skip or move one turn, pause or resume, or mark the turn told done; a changed schedule is a new \
+        version of the memory, whose number the answer names.",
+      parameters: under(g, "memoryId"),
+      body: body::<ScheduleChange>(g),
+      answers: vec![(200, json_answer::<ScheduleStatus>(g))],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound, Conflict],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/schedule-previews",
+      id: "previewSchedule",
+      tag: "schedules",
+      summary: "A schedule read back and its next turns, without storing it.",
+      body: body::<SchedulePreview>(g),
+      answers: vec![(200, json_answer::<ScheduleReading>(g))],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "put",
+      path: "/holidays/{country}/{year}",
+      id: "tableHolidays",
+      tag: "schedules",
+      summary: "Table the whole of one year's public holidays, in place of what the brain computes.",
+      parameters: vec![named(g, "country"), id(g, "year")],
+      body: body::<TabledHolidays>(g),
+      answers: vec![(200, json_answer::<HolidayYear>(g))],
+      codes: vec![BadRequest],
       ..Default::default()
     },
     Route {
@@ -568,7 +630,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: brain(g),
       body: body::<MemoryMerge>(g),
       answers: vec![(201, json_answer::<Memory>(g))],
-      codes: vec![BadRequest, NotFound, Conflict],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound, Conflict],
       ..Default::default()
     },
     Route {
@@ -704,7 +766,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: brain(g),
       body: body::<Learning>(g),
       answers: vec![(201, json_answer::<Learned>(g))],
-      codes: vec![BadRequest, NotFound, Conflict, SimilarNode],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound, Conflict, SimilarNode],
       ..Default::default()
     },
     Route {
@@ -986,7 +1048,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: brain(g),
       raw_body: Some("application/vnd.sqlite3"),
       answers: vec![(201, json_answer::<Injected>(g))],
-      codes: vec![BadRequest, NotFound, Conflict],
+      codes: vec![BadRequest, HolidaysUnknown, NotFound, Conflict],
       ..Default::default()
     },
   ]

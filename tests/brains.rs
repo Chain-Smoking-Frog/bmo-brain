@@ -1273,6 +1273,7 @@ async fn a_memory_carries_the_situation_that_recalls_it_and_the_one_that_ends_it
       &NewMemory {
         recall_condition: Some(recall.to_owned()),
         release_condition: Some(release.to_owned()),
+        schedule: None,
         ..memory("fact", "The member's field yields barley.")
       },
     )
@@ -1332,6 +1333,7 @@ async fn a_memory_carries_the_situation_that_recalls_it_and_the_one_that_ends_it
       &MemoryVersion {
         recall_condition: Some(Some("the bins come up".to_owned())),
         release_condition: Some(Some("the bins are collected".to_owned())),
+        schedule: None,
         actor_name: "writer-b".to_owned(),
         ..MemoryVersion::default()
       },
@@ -1355,6 +1357,7 @@ async fn a_memory_carries_the_situation_that_recalls_it_and_the_one_that_ends_it
       changed.id,
       &MemoryVersion {
         release_condition: Some(None),
+        schedule: None,
         actor_name: "writer-b".to_owned(),
         ..MemoryVersion::default()
       },
@@ -1382,6 +1385,7 @@ async fn a_memory_carries_the_situation_that_recalls_it_and_the_one_that_ends_it
       brain,
       &NewMemory {
         release_condition: Some("x".repeat(1001)),
+        schedule: None,
         ..memory("fact", "Nothing at all.")
       },
     )
@@ -1411,6 +1415,7 @@ async fn recall_brings_a_memory_out_by_its_situation_and_ends_the_one_a_turn_rel
       &NewMemory {
         recall_condition: Some("the fence comes up in conversation".to_owned()),
         release_condition: Some("the back fence is painted".to_owned()),
+        schedule: None,
         ..memory("promise", "Paint the back fence before the frost.")
       },
     )

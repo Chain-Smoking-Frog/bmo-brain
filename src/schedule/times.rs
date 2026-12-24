@@ -55,7 +55,7 @@ pub(super) fn add_days(date: NaiveDate, days: i64) -> Option<NaiveDate> {
 }
 
 /// `at` moved by `span`: its dates on the zone's calendar, then its hours and minutes as elapsed time.
-pub(super) fn moved(zone: Tz, at: i64, span: Span) -> i64 {
+pub fn moved(zone: Tz, at: i64, span: Span) -> i64 {
   let months = i64::from(span.years) * 12 + i64::from(span.months);
   let days = i64::from(span.weeks) * 7 + i64::from(span.days);
   let elapsed = (i64::from(span.hours) * 60 + i64::from(span.minutes)) * MINUTE_MS;

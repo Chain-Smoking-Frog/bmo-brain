@@ -225,6 +225,7 @@ impl Store {
           valid_from: Some(source.valid_from),
           recall_condition: source.recall_condition.clone(),
           release_condition: source.release_condition.clone(),
+          schedule: None,
           status: Some(MemoryStatus::Pending),
           actor_name: REVIEWER.to_owned(),
           labels,

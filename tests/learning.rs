@@ -36,6 +36,7 @@ fn learning(kind: &str, text: &str, source: Source) -> Learning {
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    schedule: None,
     situations: vec![],
     matters: vec![],
     ends: vec![],
@@ -364,6 +365,7 @@ async fn a_promise_a_check_and_a_followup_carry_the_same_two_situations() {
         &Learning {
           recall_condition: Some(when.to_owned()),
           release_condition: Some(ends.to_owned()),
+          schedule: None,
           ..learning(kind, text, Source::Own)
         },
       )
