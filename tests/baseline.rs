@@ -7,7 +7,7 @@ use crate::support::Bare;
 
 use bmo_brain::store::{MIGRATOR, Store, now};
 use sqlx::PgConnection;
-use sqlx::migrate::Migrator;
+use sqlx::migrate::{Migration, MigrationType, Migrator};
 
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 const HELD_BACK_ORDERS_UNDO: &str = include_str!("../docs/held-back-orders-undo.sql");
@@ -27,7 +27,7 @@ const MIGRATED: [(i64, &str); 14] = [
   (11, "asks"),
   (12, "unlisted brains"),
   (13, "recall pace"),
-  (14, "held back orders"),
+  (15, "held back orders"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -371,6 +371,57 @@ async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
       .unwrap_or_else(|why| panic!("short of {missing}: {why}"));
     assert_eq!(recorded(&mut db).await, migrated(), "short of {missing}");
   }
+}
+
+// The service's migrations and a made-up one of number 14, as a version holding another change's 14 has them.
+fn migrator_with_another_14() -> Migrator {
+  let another = Migration::new(
+    14,
+    "another change".into(),
+    MigrationType::Simple,
+    "CREATE TABLE public.another_change (id bigint PRIMARY KEY)".into(),
+    false,
+  );
+  let mut migrations: Vec<_> = MIGRATOR.iter().cloned().chain([another]).collect();
+  migrations.sort_by_key(|migration| migration.version);
+  Migrator {
+    migrations: migrations.into(),
+    ..Migrator::DEFAULT
+  }
+}
+
+#[tokio::test]
+async fn the_held_back_orders_go_in_before_and_after_another_change_numbered_14() {
+  let another = (14, "another change".to_owned());
+  let mut with_another = migrated();
+  with_another.insert(with_another.len() - 1, another);
+
+  // No 14 at all: the gap in the numbers stops nothing, on the first start or the next.
+  let bare = Bare::blank().await;
+  let mut db = bare.connect().await;
+  for _ in 0..2 {
+    MIGRATOR.run(&mut db).await.unwrap();
+    assert_eq!(recorded(&mut db).await, migrated());
+  }
+
+  // The held back orders first, the other 14 after them.
+  migrator_with_another_14().run(&mut db).await.unwrap();
+  assert_eq!(recorded(&mut db).await, with_another);
+  let late = shape(&mut db).await;
+
+  // The other 14 first, the held back orders after it.
+  let bare = Bare::blank().await;
+  let mut db = bare.connect().await;
+  let mut before = migrator_with_another_14();
+  before
+    .migrations
+    .to_mut()
+    .retain(|migration| migration.description != "held back orders");
+  before.run(&mut db).await.unwrap();
+  assert_eq!(recorded(&mut db).await, with_another[..with_another.len() - 1]);
+  migrator_with_another_14().run(&mut db).await.unwrap();
+  assert_eq!(recorded(&mut db).await, with_another);
+  assert_eq!(shape(&mut db).await, late);
 }
 
 // A row's status, reason, `valid_to` and `superseded_at`.
