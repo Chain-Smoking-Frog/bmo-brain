@@ -415,6 +415,16 @@ async fn a_step_of_no_room_is_handed_a_held_row_its_words_reach_once() {
 
   assert_eq!(client.recall(brain, &step).await.unwrap().chosen.len(), 1);
   assert!(client.recall(brain, &step).await.unwrap().chosen.is_empty());
+  // A room the brain holds no subject for was opened all the same, and its opening handed the row.
+  let in_a_room = RecallAsk {
+    room: Some(SubjectKey {
+      kind: "room".to_owned(),
+      key: "room:a".to_owned(),
+    }),
+    session_key: Some("run-b".to_owned()),
+    ..step
+  };
+  assert!(client.recall(brain, &in_a_room).await.unwrap().chosen.is_empty());
 }
 
 #[tokio::test]

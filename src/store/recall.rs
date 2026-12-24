@@ -345,7 +345,7 @@ impl Store {
 
   /// The instructions a turn is given before the sheet heads: of the room's situation rows and what holders
   /// left, those that attach, then every other instruction a matched node attaches. A step is given the matched
-  /// ones alone, the rest having stood at its turn's opening.
+  /// ones alone: the rows standing on every turn are its opening's, or searched where it has no room.
   async fn instructions(
     &self,
     conn: &mut PgConnection,
@@ -360,7 +360,7 @@ impl Store {
     let step = turn.purpose == Purpose::Step;
     let standing = self.standing_rows(conn, turn.brain_id, turn.situation.room).await?;
     let mut members = self.members(conn, standing).await?;
-    // A step is given what a measured node attaches alone: its turn's opening gave the rest.
+    // A step prints ahead of its search only what a measured node attaches.
     let now = |memory: &Memory| {
       matched.attaches(memory) && (!step || !matched.standing(memory) && matched.measured(memory))
     };
@@ -578,7 +578,7 @@ impl Store {
     core.retain(|memory| matched.standing(memory));
     core.retain(|memory| memory.held_by.is_some() || !owed.iter().any(|owed| owed.id == memory.id));
     let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
-    if purpose == Purpose::Step && situation.room.is_some() {
+    if purpose == Purpose::Step && ask.room.is_some() {
       let rows = self.standing_rows(&mut conn, brain_id, situation.room).await?;
       core_ids.extend(rows.into_iter().map(|row| row.id));
     }
@@ -1006,8 +1006,8 @@ impl Store {
     let mut core = self.instructions(&mut tx, turn, &matched).await?;
     core.retain(|memory| memory.held_by.is_some() || !owed.iter().any(|owed| owed.id == memory.id));
     let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
-    if purpose == Purpose::Probe || purpose == Purpose::Step && situation.room.is_some() {
-      // A room's step follows an opening that handed these rows; a step of no room had none.
+    if purpose == Purpose::Probe || purpose == Purpose::Step && ask.room.is_some() {
+      // A step naming a room follows an opening that handed these rows; a step naming none had no opening.
       let rows = self.standing_rows(&mut tx, brain_id, situation.room).await?;
       core_ids.extend(rows.into_iter().map(|row| row.id));
     }

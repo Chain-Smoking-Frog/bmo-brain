@@ -939,20 +939,14 @@ impl Store {
     let mut near = self.nearest(brain_id, units);
     near.truncate(kept.saturating_mul(SCANNED_PER_KEPT));
     let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
-    let dead = self.forget_dead(conn, &ids).await?;
-    near.retain(|(id, _)| !dead.contains(id));
-    Ok(near)
-  }
-
-  /// Those of these rows that are no longer live, let go of the index.
-  async fn forget_dead(&self, conn: &mut sqlx::PgConnection, ids: &[i64]) -> Held<Vec<i64>> {
     let dead: Vec<i64> = sqlx::query_scalar(
       "SELECT id FROM memories WHERE id = ANY($1) AND status NOT IN ('active', 'pending')",
     )
-    .bind(ids)
+    .bind(&ids)
     .fetch_all(&mut *conn)
     .await?;
     self.forget_vectors(&dead);
-    Ok(dead)
+    near.retain(|(id, _)| !dead.contains(id));
+    Ok(near)
   }
 }
