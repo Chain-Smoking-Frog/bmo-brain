@@ -6,7 +6,7 @@ use crate::support;
 use bmo_brain::waker;
 use bmo_brain_client::{
   AnchorBody, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Occurrence, PersonJoin,
-  RunStanding, Schedule, ScheduleAction, ScheduleChange, ScheduleStatus, WallTime,
+  Restoration, RunStanding, Schedule, ScheduleAction, ScheduleChange, ScheduleStatus, WallTime,
 };
 use chrono::DateTime;
 use serde_json::{Value, json};
@@ -939,7 +939,17 @@ async fn signals_told_late_in_a_pause_ring_once_as_it_ends() {
 async fn an_edit_in_a_pause_keeps_the_signal_it_holds_back() {
   let far = json!({ "at": ["2090-01-01T09:00"] });
   for each in [true, false] {
-    for edit in ["read again", "skipped", "worded", "ruled anew", "merged", "from the version before"] {
+    let edits = [
+      "read again",
+      "skipped",
+      "worded",
+      "ruled anew",
+      "merged",
+      "merged and undone",
+      "from the version before",
+      "skipped before another",
+    ];
+    for edit in edits {
       let case = format!("{edit}, each: {each}");
       let world = World::new().await;
       let ends = hours_on(6);
@@ -951,6 +961,11 @@ async fn an_edit_in_a_pause_keeps_the_signal_it_holds_back() {
       let skip = ScheduleAction::Skip;
       match edit {
         "skipped" => world.changed_so(promise, skip, Some(moment(2, "09:00")), None).await,
+        "skipped before another" => {
+          world.changed_so(promise, skip, Some(moment(2, "09:00")), None).await;
+          let now = bmo_brain::store::now();
+          world.signal("late too", "deployed", vec![], now - 3 * HOUR, None).await;
+        }
         "worded" => version.text = Some("Look at the last deployment".to_owned()),
         "ruled anew" => {
           // Its rules carry no `start`, so they start now, after the signal happened.
@@ -959,7 +974,7 @@ async fn an_edit_in_a_pause_keeps_the_signal_it_holds_back() {
           let anew = json!({ "rules": rules, "paused": { "until": wall(ends) } });
           version.schedule = Some(Some(schedule(anew)));
         }
-        "merged" => {
+        "merged" | "merged and undone" => {
           let other = NewMemory {
             kind: "fact".to_owned(),
             text: "The deployment is watched".to_owned(),
@@ -974,7 +989,17 @@ async fn an_edit_in_a_pause_keeps_the_signal_it_holds_back() {
             actor_name: "writer-a".to_owned(),
             ..MemoryMerge::default()
           };
-          world.served.client.memory_merge(world.brain, &merge).await.unwrap();
+          let merged = world.served.client.memory_merge(world.brain, &merge).await.unwrap().id;
+          if edit == "merged and undone" {
+            // As a run that merged them records it.
+            sqlx::query("INSERT INTO node_moves (run_id, memory_id, before, at) SELECT 'run', id, $2, 1 FROM UNNEST($1::bigint[]) AS id")
+              .bind(vec![promise, other])
+              .bind(json!({ "step": "merge", "merged": merged, "status": "active" }))
+              .execute(&world.served.store.pool)
+              .await
+              .unwrap();
+            assert_eq!(world.served.store.undo_moves("run").await.unwrap().unmerged, 2);
+          }
         }
         "from the version before" => {
           // The column as the migration that adds it leaves it.
@@ -1148,18 +1173,28 @@ async fn a_brain_file_carries_no_signal_held_back() {
 }
 
 #[tokio::test]
-async fn an_order_held_back_in_its_pause_owes_no_signal_once_approved() {
-  let world = World::new().await;
-  let ends = hours_on(6);
-  let paused = json!({ "rules": [deployed(true)], "paused": { "until": wall(ends) } });
-  let promise = world.written("rule", "Look at the deployment", paused).await;
-  world.tell_late().await;
+async fn a_promise_approved_or_restored_in_its_pause_owes_no_signal_from_before() {
+  for stopped in [MemoryStatus::Pending, MemoryStatus::Invalidated] {
+    let world = World::new().await;
+    let ends = hours_on(6);
+    let paused = json!({ "rules": [deployed(true)], "paused": { "until": wall(ends) } });
+    let promise = world.written("rule", "Look at the deployment", paused).await;
+    world.tell_late().await;
 
-  world.moved(promise, MemoryStatus::Pending).await;
-  world.served.store.prune_signals(ends).await.unwrap();
-  assert!(world.signals_kept().await.is_empty());
-  let now = bmo_brain::store::now();
-  world.signal("meanwhile", "deployed", vec![], now - 4 * HOUR, None).await;
-  world.moved(promise, MemoryStatus::Active).await;
-  assert_eq!(world.told_by(&[ends, ends + MINUTE]).await, [0, 0]);
+    world.moved(promise, stopped).await;
+    world.served.store.prune_signals(ends).await.unwrap();
+    assert!(world.signals_kept().await.is_empty());
+    let now = bmo_brain::store::now();
+    world.signal("meanwhile", "deployed", vec![], now - 4 * HOUR, None).await;
+    if stopped == MemoryStatus::Pending {
+      world.moved(promise, MemoryStatus::Active).await;
+    } else {
+      let restoration = Restoration {
+        actor_name: "writer-a".to_owned(),
+        ..Restoration::default()
+      };
+      console(&world.served).memory_restore(world.brain, promise, &restoration).await.unwrap();
+    }
+    assert_eq!(world.told_by(&[ends, ends + MINUTE]).await, [0, 0], "{stopped:?}");
+  }
 }
