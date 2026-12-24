@@ -284,6 +284,12 @@ impl Store {
     let only_confirms =
       text.is_empty() || (!confirms.is_empty() && body.strengthens.is_none() && body.replaces.is_empty());
     if only_confirms {
+      if body.schedule.is_some() {
+        return Err(Fault::BadRequest(
+          "A learning that only confirms writes no schedule; strengthen the memory, or change its schedule."
+            .to_owned(),
+        ));
+      }
       self.commit(tx).await?;
       return Ok(learned);
     }

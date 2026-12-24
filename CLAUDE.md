@@ -3,8 +3,8 @@
 This repository is the brain service, `bmo-brain`: an agent's long-term memory as a service. It keeps many
 brains, each an account's and one agent's, as subjects, layers and versioned memories its agent writes as it
 reads, hands a turn its recall block, renders a persona, and moves a brain in and out as a brain file;
-`docs/design.md` states the shape. It serves them over HTTP and publishes its own events. It never executes
-and calls no other unit. It publishes its client,
+`docs/design.md` states the shape. It serves them over HTTP and publishes its own events. It never executes,
+and calls one unit, the receiver, to wake an agent for a promise. It publishes its client,
 `bmo-brain-client`, and its harness plugin, `brain-harness`: the MCP server its binary starts as
 `bmo-brain mcp` and the skill under `skills/`. It is an upstream: bmo-chat's `docs/conventions.md` holds the
 rules it keeps.

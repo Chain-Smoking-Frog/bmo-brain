@@ -6,8 +6,8 @@ The brain service, `bmo-brain`: an agent's long-term memory as a service. It kee
 account's and one agent's, as subjects (what a memory is about, found by type and key), layers (the table of
 contents) and memories, one row a version, superseded and invalidated but never deleted. A turn asks a
 brain's recall for a block under a token budget, a persona is rendered as the same bytes until a piece
-changes, and a brain moves in and out as a brain file. The brain never executes and calls no other unit, and
-holds nothing outside a brain. Its harness plugin, `brain-harness`, is the MCP server the same binary starts
+changes, and a brain moves in and out as a brain file. A memory may hold a schedule, for which the brain wakes
+its agent. The brain never executes and calls one other unit, the receiver that wakes the agent. Its harness plugin, `brain-harness`, is the MCP server the same binary starts
 as `bmo-brain mcp` and the skill that tells a harness how to use it.
 
 `docs/design.md` states the shape and the rules the brain keeps; `docs/boundary-api.md` states every route,

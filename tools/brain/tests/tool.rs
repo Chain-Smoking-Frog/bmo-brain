@@ -1117,3 +1117,87 @@ async fn a_lesson_tied_to_a_node_is_found_by_its_situation_and_a_check_walks_the
   next["after"] = json!(page[1]);
   assert_eq!(ids(&call("brain_list", next)), [found[0]]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_is_refused_without_a_room_and_changed_by_each_action() {
+  let served = Served::new().await;
+  let brain = served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+    })
+    .await
+    .unwrap();
+  let call = |entry: &str, arguments: Value| called(&served, entry, arguments, "agent-a", "5");
+  let ok = |entry: &str, arguments: Value| {
+    let answer = call(entry, arguments);
+    assert_eq!(answer["isError"], json!(false), "{answer}");
+    answer["structuredContent"].clone()
+  };
+  let refusal = |entry: &str, arguments: Value| {
+    let answer = call(entry, arguments);
+    assert_eq!(answer["isError"], json!(true), "{answer}");
+    answer.to_string()
+  };
+  let daily = json!({ "zone": "UTC", "rules": [{ "every": { "unit": "day", "times": [{ "at": "09:00" }] },
+    "start": "2090-01-01T00:00" }] });
+  let mut roomed = daily.clone();
+  roomed["room"] = json!(5);
+  let promise = |schedule: &Value| json!({ "type": "promise", "text": "Water the plants.", "source": "own", "schedule": schedule });
+
+  assert!(refusal("brain_learn", promise(&daily)).contains("names no room"));
+  let learned = ok("brain_learn", promise(&roomed));
+  let written = &learned["written"];
+  assert_eq!(
+    written["reading"]["turns"][0]["shown"],
+    json!("Sun 2090-01-01 09:00 +00:00"),
+    "{learned}"
+  );
+  let id = written["id"].as_i64().unwrap();
+  let confirming = json!({ "type": "promise", "text": "Water the plants.", "source": "own", "schedule": roomed,
+    "confirms": [id] });
+  assert!(refusal("brain_learn", confirming).contains("writes no schedule"));
+
+  let listed = ok("brain_list", json!({ "type": "promise" }));
+  assert_eq!(listed["memories"][0]["nextAt"], json!("Sun 2090-01-01 09:00 +00:00"), "{listed}");
+  assert_eq!(listed["memories"][0]["schedule"]["room"], json!(5));
+
+  let previewed = ok("brain_schedule", json!({ "action": "preview", "schedule": daily }));
+  assert_eq!(previewed["reading"]["turns"][1]["shown"], json!("Mon 2090-01-02 09:00 +00:00"));
+
+  let mut id = id;
+  let mut change = |mut arguments: Value| {
+    arguments["memory_id"] = json!(id);
+    let answer = ok("brain_schedule", arguments);
+    id = answer["memoryId"].as_i64().unwrap();
+    answer
+  };
+  let next =
+    |answer: &Value| answer["reading"]["turns"][0]["shown"].as_str().unwrap_or_default().to_owned();
+  assert_eq!(next(&change(json!({ "action": "skip" }))), "Mon 2090-01-02 09:00 +00:00");
+  assert_eq!(
+    next(&change(json!({ "action": "move", "to": "2090-01-02T15:00" }))),
+    "Mon 2090-01-02 15:00 +00:00"
+  );
+  assert_eq!(change(json!({ "action": "pause" }))["standing"], json!("paused"));
+  assert_eq!(change(json!({ "action": "resume" }))["standing"], json!("due"));
+
+  let chain = json!({ "zone": "UTC", "room": "private",
+    "rules": [{ "every": { "unit": "day", "n": 3, "from": "done" } }] });
+  let chained = change(json!({ "action": "set", "schedule": chain }));
+  assert!(
+    chained["reading"]["words"].as_str().unwrap().contains("after the last one was done"),
+    "{chained}"
+  );
+  assert_eq!(change(json!({ "action": "done" }))["standing"], json!("due"));
+  change(json!({ "action": "remove" }));
+  let kept = served.client.memory(brain.id, id).await.unwrap();
+  assert_eq!((kept.text.as_str(), kept.schedule), ("Water the plants.", None));
+
+  let unroomed = json!({ "action": "set", "memory_id": id, "schedule": daily });
+  assert!(refusal("brain_schedule", unroomed).contains("names no room"));
+  assert!(refusal("brain_schedule", json!({ "action": "later", "memory_id": id })).contains("action is"));
+}

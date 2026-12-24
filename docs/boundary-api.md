@@ -11,7 +11,8 @@ bmo-chat's `docs/conventions.md`; this document takes them from there and states
 An agent's long-term memory as a service (`docs/design.md`). The service keeps many brains, each an
 account's and one agent's: its subjects, its layers and its memories, one row a version. A turn asks a
 brain's recall for a block under a token budget; a persona is rendered as the same bytes until a piece
-changes; a brain moves in and out as a brain file. The brain never executes and calls no other unit.
+changes; a brain moves in and out as a brain file. A memory may hold a schedule, for which the brain wakes its
+agent (`docs/design.md`, 「Schedules」). The brain never executes, and calls one unit, the receiver.
 
 - **A brain is keyed by `accountKey` and `agentKey`,** strings the caller gives and the brain never reads,
   and is of the kind `agent` or `org` (`docs/design.md`, 「Org brains」). Every subject, layer and memory
@@ -19,8 +20,9 @@ changes; a brain moves in and out as a brain file. The brain never executes and 
 - **Nothing is held outside a brain** (`docs/design.md`, 「What the brain holds besides brains」). A
   memory's `key` and `labels` and a subject's `type` and `key` are the caller's; the brain gives none of them
   a meaning, but that a room's move renames the room where they name it (「Moving a room」).
-- **Its clock is the one thing the brain acts on by itself:** every minute it prunes the event window and the
-  recall times, brings the brains it holds up to the database and wakes its embedder.
+- **The brain acts by itself on its clocks alone:** every minute it prunes the event window, the recall times and
+  the signals nothing reads, brings the brains it holds up to the database and wakes its embedder; and it tells
+  the receiver of each promise that falls due (「Schedules」).
 
 ## Configuration
 
@@ -43,9 +45,10 @@ the platform's `bmo` hands it no command.
 | console | `[console]` | the console bundle (「The console bundle」), where the brain serves one: `token`, the console's bearer token, which reaches what the screen uses; `bundle`, the folder the build of `client/` wrote the module, its stylesheet and its words into, the release's `console` where none is given; `calls`, the other services the screen calls through the console, each by the service name its own manifest gives it, which the manifest names under `calls`, none where none is given |
 | database | `database` | the address of the brain's own PostgreSQL database, which holds its tables and nothing else |
 | embedding | `[embedding]` | the embedding model the brain searches by meaning with (`docs/design.md`, 「Vectors」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/embeddings` it asks; `key_file`, the file holding the gateway's bearer key, read at each ask; `keyed`, whether the gateway takes the brain's key, asked first, and where unsaid whether `key_file` is `env/llm-gateway.key` under the data root, the platform gateway's own; `model`, the model name, `embedding` where none is given; `dims`, the vectors' length, 1024; `batch`, the most texts one ask carries, 32; `max_tokens`, where a text is cut by a conservative count (a CJK or Hangul character one token, any other three characters one), 480; `query_timeout_ms`, how long an ask waits for its query's vector before it goes by words alone, 500; `query_instruction`, the instruction a search's query is embedded after, `Given a question, retrieve memories that answer it`, none where it is empty; `recall_instruction`, the one a recall's words are embedded after, `Given what an assistant is asked or about to do, retrieve the rules, lessons, facts and current state it needs to do it right`, none where it is empty; `retry_pause_ms`, how long the embedder waits before it asks the gateway again after an answer that gave no vectors, 30000; `unknown_model_pause_ms`, how long it waits before looking again after the first answer that it does not know the model, 60000, doubled for each such answer up to `unknown_model_pause_most_ms`, 3600000, and while that state stands a search asks the gateway nothing at all |
+| schedule defaults | `[schedule]` | what a memory's schedule takes where it names none: `zone`, an IANA time zone, the machine's where none is given; `country`, the two-letter code of the public holidays that count, none where none is given |
 | reranker | `[reranker]` | the model recall's searched part is ranked again by (`docs/design.md`, 「Recall」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/rerank` it asks with `model`, `query` and `documents` and which answers `results`, each `index` and `relevance_score`; `key_file` and `keyed`, as for `[embedding]`; `model`, the model name, `reranker` where none is given; `max_tokens`, where the words and each row's text are cut, by the same conservative count, 480; `timeout_ms`, the most one ask waits for the answer, 500, less for a recall where the rules' `recall_ms` less `answer_reserve_ms` leaves less (`docs/design.md`, 「Recall」) |
 | classifier | `[classifier]` | the chat model the candidates of the base are judged by (`docs/design.md`, 「Raising a memory to the base」) and each answered ask's best rows are read by (「Recall」), none where it is not named: `address`, the LLM gateway's base address, whose `/v1/chat/completions` it asks; `key_file`, the file holding the gateway's bearer key, read at each ask; `keyed`, as for `[embedding]`; `model`, the registration's name; `max_tokens`, the answer's ceiling, 400; `concurrency`, how many asks stand at once, 4 |
-| data root | `data_root` | the data root whose `env/brain.env` the brain's tool reads the service's address and token from; the `tool-env` verb writes it |
+| data root | `data_root` | the data root whose `env/brain.env` the brain's tool reads the service's address and token from; the `tool-env` verb writes it. The service reads `env/receiver.env` under it at each telling: `RECEIVER_ADDRESS`, and `RECEIVER_TOKEN` for a brain with no key of its own |
 | rules | `[rules]` | the numbers the brain reads by (`docs/design.md`), each with a default: `budget_tokens`, `searched_share` (the share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1, a third), `recall_ms` (the time a recall keeps to, within what is left of which the reranker is waited for, 1000), `answer_reserve_ms` (how long before it the waits for the words' vector and the reranker end, 300), `short_before_ms` (how long before it a recall with no answer yet begins a short one, at least `answer_before_ms`, 150), `answer_before_ms` (how long before it what a recall has is sent, 50), `vector_candidates` (how many rows nearest in meaning join a search's candidates, 40), `recall_nearest` (the same for a recall, 100), `score_candidates` (the most rows of a recall with a vector that are scored, 100), `read_rows` (the most rows, first by score, the reading after an answer judges, 40), `read_batch` (the most rows of one of its questions, at least 1, 10), `read_chars` (the characters of a row a question carries, 320), `read_ms` (the most an explained ask's reading is waited for, 20000), `reads_at_once` (the most asks read at once, at least 1, 8), `reads_waiting` (the most asks in line past those, the oldest past it given up, 3000), `read_keep_ms` (how long an ask may wait in line and still be read, twelve hours), `read_wait_ms` (the most one question of a reading from the line is waited for, 900000), `read_retry_ms` (how long after a question failed it is asked again, 2000), `read_reuse_ms` (how long an ask of the same words takes a whole reading's result, a day), `asks_kept` (the newest asks read, of each brain, whose vectors are held for the asks like them, 5000), `past_floor` (the cosine with a past ask from which what it needed and had no need of counts, 0.45), `past_scale` (what a likeness past it is multiplied by, 5), `past_close` (the cosine with a past ask from which a row it needed takes one of the `score_active` places first, 0.75), `score_active` (the places among those kept for the most active of the rows words, nodes or the walk brought, 20), `recall_floor` (the score such a row of the searched part has at least, -2), `recall_rows` (the most such rows, 10), `score_reranked` and `score_unranked` (the score's weights where the reranker answered and where it did not, each a table of `constant`, `cosine`, `rerank`, `speaker`, `other_room`, `repository`, `other_repository`, `importance`, `age`, `needed`, `passed`; a table that is written names all of them), `rrf_k` (the rank offset of Reciprocal Rank Fusion, 60), `ppr_restart` (the share of recall's walk that restarts at the turn's seeds at each step, above 0 and at most 1, 0.5), `ppr_epsilon` (the residual per link below which the walk leaves a node unexpanded, above 0, 0.0001), `actr_decay` (how fast a use's part in a row's activation falls with its age in days, 0.5), `actr_threshold` (the activation a row of recall's searched part has at least, 0), `rerank_candidates` (the most rows of a recall with no vector the reranker is given, at least 1, 40), `rank_rows` (the most rows of a recall with a vector, first by score, the reranker is asked about within the recall, 48), `rank_turn` (the most rows of one ask of it, the asks made one after another, at least 1, 8), `rerank_cliff` (the least drop between two neighbouring reranker scores at which the searched part is cut, above 0, 0.3), `bm25_k1` (how far a matched stem's weight saturates with a row's length, 1.2), `bm25_b` (how much a row's length relative to the brain's mean weighs on a matched stem, 0.75), `mmr_lambda` (the weight recall's selection gives relevance against overlap with the rows already in, 0.7), `core_fact_cap` (the most facts of one speaker's sheet the core of a recall carries, 8), `hit_times_kept` (the most use moments a memory keeps, 64), `same_session_ms` (the span of one session, an hour: the window around a tag in the consolidation order), `tag_importance` (the importance at which an unconsolidated episode tags its room's episodes around it, 8), `misses_kept` (the most misses of its searches by words a brain keeps, the newest, 5000), `recall_times_days` (how many days the times of a recall are kept, 30), `previous_value_days`, `condition_share` (the share of a condition's words a turn holds before it matches, 0.5), `node_match` (the cosine at which a turn matches a node, 0.66), `node_instruction` (the lower one at which an instruction attaches, 0.52), `node_hops` (the steps crossed from a matched row by shared matters, 2), `common_stem_share` (0.05), `node_similarity` (the cosine at which a node a learning would make is near one that stands, 0.8), `consolidation_threshold`, `rumor_fade_days` (how long a live rumor stands neither used nor written before its rank fades, 30), `rumor_fade_weight` (the weight whose natural log a faded rumor's activation takes, 0.5), `duplicate_similarity` (the cosine at which two rows about one subject are a duplicate candidate, 0.88), `duplicate_word_share` (the stems' overlap at which they are, 0.6), `duplicate_rows_per_subject` (the newest rows of one subject compared, 400), `node_merge_similarity` (the cosine at which a tending compares two nodes of a kind, 0.85), `check_asks` (the newest different asks a tending checks, 150), `check_nearest` (the rows nearest under each embedding it gathers for one, 110) |
 
 Deployed, the file stands under the data root as `env/brain.toml`, and each release links to it as `brain.toml`.
@@ -322,7 +325,9 @@ injected), `type`, `text`, `layerId` (or null), `position`, `subjects` (each `id
 10), `useCount` (how often it was used: handed out, reported used, confirmed or read explicitly), `lastUsedAt`
 (its latest use, or null), `lastConfirmedAt`, `consolidatedAt`, `actorName`, `reason` (why its status was moved,
 as the mover said, or null), `labels`, `locked`, `internalOnly`, `shared`, `heldBy` (the key of the holder that
-left it, or null; 「Declarations and holders」), `fixed` (whether it may not be overwritten) and `createdAt`.
+left it, or null; 「Declarations and holders」), `fixed` (whether it may not be overwritten), `schedule` (the
+promise it makes, absent where it makes none; 「Schedules」) and `createdAt`. A write that stores a schedule also
+answers `reading`, the schedule read back.
 
 `locked`, `internalOnly` and `shared` are an org memory's marks (`docs/design.md`, 「Org brains」): no lower unit
 overrides its topic; it is kept from a room where someone outside the company sits; and it is a memory about a
@@ -547,6 +552,29 @@ position, joined by a blank line, with nothing that changes between calls. `laye
 names) narrows the rendering to those layers' pieces in the same order, so a caller that builds a prompt
 takes the base layer alone; a named layer that does not stand is 404.
 
+### Schedules
+
+A first version, a learning and a version take `schedule` (`docs/openapi.json`, `Schedule`); a version keeps
+the one it is written over unless it names one, and `null` removes it. A merge carries the one promise among
+its rows and is 409 `conflict` with two or more. A learning that only confirms takes none, 400 `bad-request`.
+An org brain's write of one, a `near` rule naming a memory or an anchor that does not stand, or an unreadable
+schedule is 400 `bad-request`; a country whose public holidays nothing knows is 400 `holidays-unknown`.
+
+| Route | Does | Answers |
+|---|---|---|
+| `GET /brains/{brainId}/schedules` | the brain's promises, the next to ring first | 200, a page |
+| `GET /brains/{brainId}/memories/{memoryId}/schedule` | one promise: its schedule, standing, next turn, reading and latest tellings | 200; 404 where the memory holds none |
+| `PATCH …/schedule` | `action` `skip`, `move` (`to`), `pause` (`until`), `resume` or `done`, by `actorName`; `turn` names the turn skipped or moved, else the next. Every change but `done` of an open turn writes a new version | 200, the status with the live `memoryId`; 409 where there is nothing to do it to |
+| `POST /schedule-previews` | a schedule, with `brainId` for a `near` rule's memory, read without being stored | 200, `words`, the next five `turns` and what stands `then` |
+| `PUT /holidays/{country}/{year}` | tables a year's public holidays in place of the computed ones and reckons the promises that read them | 200 |
+| `POST /signals` | `{id, event, subjects, at, agent?}`: something that happened; one id is taken once | 200, `new` |
+| `PUT /anchors/{unit}/{key}` | a time a unit keeps: a `schedule` of no `near` or `on` rule, and how long it `lasts`; promises near it follow it. A key writes its own unit's alone | 200; 403 for another unit's |
+| `DELETE /anchors/{unit}/{key}` | removes it | 200, `removed` |
+
+The telling of a turn is a `POST /instructions` to the receiver: `agentName` the brain's `agentKey`, `sort`
+`reminder`, `cause` `reply`, `publisher` `brain`, `kind` `schedule:<line>:<turn>:<nth>`, `once` true, `room`
+where the schedule comes to one, and the words, which open `PROMISE DUE.`
+
 ### Brain files
 
 | Route | Does | Answers |
@@ -556,7 +584,7 @@ takes the base layer alone; a named layer that does not stand is 404.
 
 The file is a SQLite database of the tables `brain_file` (`shape`, `exported_at`, `name`), `subjects`,
 `layers`, `memories`, `memory_subjects`, `memory_links` and `node_phrasings`, its ids local to the file; this
-brain writes shape 7 and reads shapes 1 to 7, a file of shape 1 to 6 holding no node, a shape-1 file's rows carrying no condition, a file of shape 1 or 2 a storage strength, which
+brain writes shape 8 and reads shapes 1 to 8, a file of shape 1 to 7 holding no schedule, a file of shape 1 to 6 holding no node, a shape-1 file's rows carrying no condition, a file of shape 1 or 2 a storage strength, which
 is not read, a file of shape 1 to 3 no mark, a file of shape 4 no `shared` mark and a file of shape 1 to 5 no
 `fixed` flag, its rows read unfixed. A fixed row of a file is fixed in either kind of brain, and supersedes an
 unfixed live row of its key even where the two are otherwise the same. Read into an agent's brain,
@@ -691,7 +719,7 @@ host's call protocol states.
 - **A run that works for a chat agent reads its brain and writes its lessons** through the narrower form the
   `brain.lessons` capability holds of four entries: `brain_list` without `order` or `after`, `brain_similar` whole,
   `brain_recall` without `explain`, and `brain_learn` without `room`, `grounds`, `validFrom` or `fixed`, since such a run stands in no room,
-  keeps no episode of its own and fixes no row.
+  keeps no episode of its own and fixes no row. It gives no `schedule` and holds no `brain_schedule`: a run promises nothing in another's room.
 - **A chat agent's sleep is a turn of the chat agent's own** (`docs/design.md`, 「Sleep」), outside every room: it
   reads and writes through the same entries, `brain_duplicates` and `brain_merge` among them, and since it
   stands in no room a learning links none unless it names one.
@@ -735,17 +763,21 @@ host's call protocol states.
   not answer within 1 second or answers anything but the pairs, or a partner's brain cannot be read.
 - **Its entries,** each one call: `brain_episode` (`POST /brains/{brainId}/memories`, type `episode`),
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
+  `brain_schedule` (`set` and `remove` by `POST …/versions`, `preview` by `POST /schedule-previews`, the other
+  actions by `PATCH …/schedule`),
   `brain_recall` (`POST …/recall`, the room the run's and the session key the call's), `brain_move`
   (`PATCH …/memories/{memoryId}`), `brain_confirm` (`POST …/confirmations`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
-  (`GET …/memories`, recording no use where `order` is `lastConfirmedAt`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
+  (`GET …/memories`, recording no use where `order` is `lastConfirmedAt`, and `GET …/schedules` for the next turns of the promises it lists), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
   (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
   has none), `brain_duplicates` (`GET …/duplicates`), `brain_merge` (`POST …/merges`) and `brain_apart`
   (`POST …/duplicates/apart`). It writes as
   `agent-session`.
+- **A stored schedule says where it wakes:** `brain_learn` with a `schedule` and `brain_schedule` `set` are
+  refused where it names no `room`, the run's room not standing in for it.
 - **The recall of each step has a switch:** where the record's `BMO_BRAIN_LOOP_RECALL` is `off`, a
   `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
 - **Its manual, `tools/brain/manual.md`, is how the entries are used:** reading the recall and looking up what
-  it does not hold, keeping episodes, judging a candidate against its likes and learning it, promises, checks,
+  it does not hold, keeping episodes, judging a candidate against its likes and learning it, promises and their schedules, checks,
   follow-ups and states, nodes and checking what still holds, lessons, names, consolidation, duplicates and merges, the
   language of a memory, and each refusal with what to do next. Every entry names it, so the tool host's
   describe answers it and the session is handed it with its first call of one; the deployment places it beside
@@ -862,6 +894,7 @@ Every failure is the common error shape, `code` and `error`.
 | 403 | `forbidden` | a key that holds nothing on the route's kind, or declares another unit's set; the console's token on a route the screen does not use, or without the role the screen needs; a write of a member's standing that an org brain takes from a head alone |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names |
+| 400 | `holidays-unknown` | a schedule reads the public holidays of a country that nothing computes or tables |
 | 409 | `similar-node` | a learning would make a node near one that stands; `nodes` names those |
 | 409 | `conflict` | the member's state does not allow the change, which includes every write that would change or close a memory a holder left standing; the sentence names that holder, and only the holder's next declaration or a withdrawal of its key ends the member |
 | 410 | `gone` | an event stream resumed from before the oldest event kept |

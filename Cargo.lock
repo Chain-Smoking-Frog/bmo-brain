@@ -308,6 +308,7 @@ dependencies = [
  "bmo-brain-client",
  "brain-tool-session",
  "chrono",
+ "chrono-tz",
  "futures-util",
  "reqwest",
  "serde",
