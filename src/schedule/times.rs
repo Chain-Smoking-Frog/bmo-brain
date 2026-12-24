@@ -24,20 +24,29 @@ pub fn instant(zone: Tz, local: NaiveDateTime) -> i64 {
     None => {
       // Read by the offset that held before the jump, which lands as far past it as the time was into it.
       let before = zone.offset_from_utc_datetime(&(local - TimeDelta::days(1))).fix();
-      (local - TimeDelta::seconds(i64::from(before.local_minus_utc()))).and_utc().timestamp_millis()
-    },
+      (local - TimeDelta::seconds(i64::from(before.local_minus_utc())))
+        .and_utc()
+        .timestamp_millis()
+    }
   }
 }
 
 /// What the clocks of `zone` show at `at`.
 pub fn local(zone: Tz, at: i64) -> NaiveDateTime {
-  DateTime::from_timestamp_millis(at).unwrap_or_default().with_timezone(&zone).naive_local()
+  DateTime::from_timestamp_millis(at)
+    .unwrap_or_default()
+    .with_timezone(&zone)
+    .naive_local()
 }
 
 /// `date` moved by whole months, to the month's end where the month lacks the day.
 pub(super) fn add_months(date: NaiveDate, months: i64) -> Option<NaiveDate> {
   let distance = Months::new(u32::try_from(months.unsigned_abs()).ok()?);
-  if months < 0 { date.checked_sub_months(distance) } else { date.checked_add_months(distance) }
+  if months < 0 {
+    date.checked_sub_months(distance)
+  } else {
+    date.checked_add_months(distance)
+  }
 }
 
 pub(super) fn add_days(date: NaiveDate, days: i64) -> Option<NaiveDate> {
@@ -55,7 +64,9 @@ pub(super) fn moved(zone: Tz, at: i64, span: Span) -> i64 {
   }
 
   let from = local(zone, at);
-  let date = add_months(from.date(), months).and_then(|date| add_days(date, days)).unwrap_or(from.date());
+  let date = add_months(from.date(), months)
+    .and_then(|date| add_days(date, days))
+    .unwrap_or(from.date());
 
   instant(zone, date.and_time(from.time())).saturating_add(elapsed)
 }
@@ -86,10 +97,11 @@ pub(super) fn of_day(spec: &TimeSpec, date: NaiveDate, clock: DayClock) -> Vec<i
       let drawn = hash.iter().take(8).fold(0u64, |sum, byte| (sum << 8) | u64::from(*byte));
       let width = window(from, to).unsigned_abs().max(1);
       vec![at(from, i64::try_from(drawn % width).unwrap_or(0))]
-    },
-    TimeSpec::Sun { event, offset } => {
-      sun(event, date, clock).map(|found| found + i64::from(offset) * MINUTE_MS).into_iter().collect()
-    },
+    }
+    TimeSpec::Sun { event, offset } => sun(event, date, clock)
+      .map(|found| found + i64::from(offset) * MINUTE_MS)
+      .into_iter()
+      .collect(),
   }
 }
 

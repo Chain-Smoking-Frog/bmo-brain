@@ -56,7 +56,12 @@ impl Reading<'_, '_> {
 
     self.left -= 1;
     if at > self.lo && at <= self.hi {
-      self.out.push(Turn { name, at, zone: self.zone, unconfirmed });
+      self.out.push(Turn {
+        name,
+        at,
+        zone: self.zone,
+        unconfirmed,
+      });
     }
 
     self.left > 0
@@ -82,7 +87,11 @@ impl Reading<'_, '_> {
   }
 
   fn clock(&self) -> DayClock<'_> {
-    DayClock { zone: self.zone, place: self.scan.schedule.place, seed: &self.seed }
+    DayClock {
+      zone: self.zone,
+      place: self.scan.schedule.place,
+      seed: &self.seed,
+    }
   }
 
   /// The moments of `date` the times name, in order.
@@ -146,7 +155,11 @@ fn listed(reading: &mut Reading, at: &[WallTime]) -> Reach {
     }
   }
 
-  if moments.last().is_some_and(|last| *last > reading.hi) { Reach::More } else { Reach::Ended }
+  if moments.last().is_some_and(|last| *last > reading.hi) {
+    Reach::More
+  } else {
+    Reach::Ended
+  }
 }
 
 fn step_of(every: &Every) -> i64 {
@@ -215,7 +228,11 @@ fn is_start_day(unit: Unit, start: NaiveDate, date: NaiveDate) -> bool {
 }
 
 fn times_of(every: &Every, start: NaiveDateTime) -> Vec<TimeSpec> {
-  if every.times.is_empty() { vec![TimeSpec::At(start.time())] } else { every.times.clone() }
+  if every.times.is_empty() {
+    vec![TimeSpec::At(start.time())]
+  } else {
+    every.times.clone()
+  }
 }
 
 /// The dates of the calendar, every so many days, weeks, months or years.
@@ -258,8 +275,9 @@ fn after_done(reading: &Reading, every: &Every, base: i64) -> Option<(i64, bool)
   let allows = |date: NaiveDate| every.days.is_empty() || days::any(&every.days, date, &holidays);
   if matches!(every.unit, Unit::Minute | Unit::Hour) {
     let step = step_of(every);
-    let found =
-      (1..=WALK as i64).map(|n| base + n * step).find(|at| allows(times::local(reading.zone, *at).date()));
+    let found = (1..=WALK as i64)
+      .map(|n| base + n * step)
+      .find(|at| allows(times::local(reading.zone, *at).date()));
     return found.map(|at| (at, holidays.take_unconfirmed()));
   }
 
@@ -317,7 +335,9 @@ fn chained(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach 
   // The chain is its own count from the base, so `start` no longer holds its turns back.
   reading.start = None;
   while let Some(last) = base {
-    let Some((at, unconfirmed)) = after_done(reading, every, last) else { return Reach::Unfound };
+    let Some((at, unconfirmed)) = after_done(reading, every, last) else {
+      return Reach::Unfound;
+    };
     if at > reading.hi || !reading.timed(at, unconfirmed) || reading.out.len() > WALK {
       break;
     }
@@ -338,7 +358,11 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
     hours: -near.offset.hours,
     minutes: -near.offset.minutes,
   };
-  let first = if reading.left == u32::MAX { Some(reading.lo).max(reading.start) } else { reading.start };
+  let first = if reading.left == u32::MAX {
+    Some(reading.lo).max(reading.start)
+  } else {
+    reading.start
+  };
   // Two days early, for a date the offset's months or a clock change do not take back exactly.
   let mut cursor = times::moved(reading.zone, first.unwrap_or(reading.lo), back).saturating_sub(2 * DAY_MS);
   for _ in 0..WALK {
@@ -353,7 +377,7 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
         if !reading.timed(at, false) {
           return Reach::Ended;
         }
-      },
+      }
       SourceTurn::At(_) | SourceTurn::Ended => return Reach::Ended,
       SourceTurn::Waiting => {
         return if reading.until.is_some_and(|until| until <= reading.after) {
@@ -361,7 +385,7 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
         } else {
           Reach::Waiting
         };
-      },
+      }
     }
   }
 
@@ -371,7 +395,10 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
 /// When it happens, and at its deadline where it has not.
 fn heard(reading: &mut Reading, on: &On) -> Reach {
   let wanted: Vec<Signal> = match &on.event {
-    Some(event) => vec![Signal { event: event.clone(), subjects: on.subjects.clone() }],
+    Some(event) => vec![Signal {
+      event: event.clone(),
+      subjects: on.subjects.clone(),
+    }],
     None => on.all.clone(),
   };
   let since = reading.start.unwrap_or(i64::MIN);
@@ -399,9 +426,11 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   let mut turns: Vec<(i64, Name)> = missed.map(|by| (by, Name::Deadline(by))).into_iter().collect();
   // A missed deadline is the one turn of a rule that rings once.
   if on.each || missed.is_none() {
-    turns.extend(happened.into_iter().map(|(at, id)| {
-      (times::moved(reading.zone, at, on.offset), Name::Signal(id))
-    }));
+    turns.extend(
+      happened
+        .into_iter()
+        .map(|(at, id)| (times::moved(reading.zone, at, on.offset), Name::Signal(id))),
+    );
   }
 
   turns.sort();

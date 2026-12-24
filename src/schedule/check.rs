@@ -104,9 +104,15 @@ fn settle_start(rule: &mut Rule, zone: Tz, now: i64) {
 /// Whether a settled schedule can be read.
 pub fn check(schedule: &Schedule) -> Result<(), Invalid> {
   zone(schedule.zone.as_deref().unwrap_or_default())?;
-  require(!schedule.rules.is_empty() || !schedule.also.is_empty(), "A schedule names at least one turn.")?;
+  require(
+    !schedule.rules.is_empty() || !schedule.also.is_empty(),
+    "A schedule names at least one turn.",
+  )?;
   if let Some(place) = schedule.place {
-    require(place.lat.abs() <= 90.0 && place.lon.abs() <= 180.0, "`place` is a latitude and a longitude.")?;
+    require(
+      place.lat.abs() <= 90.0 && place.lon.abs() <= 180.0,
+      "`place` is a latitude and a longitude.",
+    )?;
   }
 
   let condition = schedule.condition.as_deref();
@@ -163,7 +169,10 @@ fn check_rule(rule: &Rule, schedule: &Schedule) -> Result<(), Invalid> {
   )?;
   require(rule.after.is_none(), "`in` is settled into `at` as the schedule is written.")?;
   rule.zone.as_deref().map(zone).transpose()?;
-  require(rule.count.is_none_or(|count| (1..=MOST_COUNT).contains(&count)), "`count` is from 1 to 100000.")?;
+  require(
+    rule.count.is_none_or(|count| (1..=MOST_COUNT).contains(&count)),
+    "`count` is from 1 to 100000.",
+  )?;
   require(rule.at.as_ref().is_none_or(|at| !at.is_empty()), "`at` names a date and time.")?;
 
   if let Some(every) = &rule.every {
@@ -195,7 +204,10 @@ fn check_rule(rule: &Rule, schedule: &Schedule) -> Result<(), Invalid> {
   if let Some(on) = &rule.on {
     bounded(on.offset)?;
     require(on.event.is_some() == on.all.is_empty(), "`on` takes one of `event` and `all`.")?;
-    require(on.event.is_some() || on.subjects.is_empty(), "With `all`, each signal names its subjects.")?;
+    require(
+      on.event.is_some() || on.subjects.is_empty(),
+      "With `all`, each signal names its subjects.",
+    )?;
     require(on.event.is_some() || !on.each, "`all` happens once; it takes no `each`.")?;
     require(on.event.as_deref() != Some(""), "A signal names its event.")?;
     for signal in &on.all {
@@ -221,12 +233,12 @@ fn check_time(spec: &TimeSpec, schedule: &Schedule) -> Result<(), Invalid> {
         schedule.condition.is_none() || i64::from(minutes) >= CONDITION_MINUTES,
         "With a `condition`, turns are 5 minutes apart or more.",
       )
-    },
+    }
     TimeSpec::Any { from, to } => require(from != to, "A window's `from` and `to` differ."),
     TimeSpec::Sun { offset, .. } => {
       require(schedule.place.is_some(), "A time by the sun needs the schedule's `place`.")?;
       require(offset.abs() <= 12 * 60, "A time by the sun is within 12 hours of it.")
-    },
+    }
   }
 }
 
@@ -236,19 +248,29 @@ fn check_days(set: &DaySet) -> Result<(), Invalid> {
     set.month_days.iter().all(|day| *day != 0 && (-31..=31).contains(day)),
     "A day of the month is from 1 to 31, or -1 to -31 from its end.",
   )?;
-  require(set.nth.iter().all(|nth| nth.n != 0 && (-5..=5).contains(&nth.n)), "`nth.n` is 1 to 5 or -1 to -5.")?;
+  require(
+    set.nth.iter().all(|nth| nth.n != 0 && (-5..=5).contains(&nth.n)),
+    "`nth.n` is 1 to 5 or -1 to -5.",
+  )?;
   require(set.months.iter().all(|month| (1..=12).contains(month)), "A month is from 1 to 12.")?;
   require(
-    set.year_days.iter().all(|day| (1..=12).contains(&day.month) && (1..=31).contains(&day.day)),
+    set
+      .year_days
+      .iter()
+      .all(|day| (1..=12).contains(&day.month) && (1..=31).contains(&day.day)),
     "A day of the year is a month and a day of it.",
   )?;
-  require(set.range.is_none_or(|range| range.from <= range.to), "A range ends on or after its start.")?;
+  require(
+    set.range.is_none_or(|range| range.from <= range.to),
+    "A range ends on or after its start.",
+  )?;
   if let Some(lunar) = &set.lunar {
     require(!lunar.dates.is_empty(), "`lunar` names its dates.")?;
     require(
-      lunar.dates.iter().all(|date| {
-        (1..=12).contains(&date.month) && date.day != 0 && (-30..=30).contains(&date.day)
-      }),
+      lunar
+        .dates
+        .iter()
+        .all(|date| (1..=12).contains(&date.month) && date.day != 0 && (-30..=30).contains(&date.day)),
       "A lunar date is a month from 1 to 12 and a day from 1 to 30, or -1 from the month's end.",
     )?;
   }
@@ -278,6 +300,10 @@ fn set_reads_holidays(set: &DaySet) -> bool {
 
 /// Whether reading the schedule asks which days are public holidays.
 pub fn reads_holidays(schedule: &Schedule) -> bool {
-  let days = schedule.rules.iter().filter_map(|rule| rule.every.as_ref()).flat_map(|every| &every.days);
+  let days = schedule
+    .rules
+    .iter()
+    .filter_map(|rule| rule.every.as_ref())
+    .flat_map(|every| &every.days);
   schedule.shift.is_some() || days.chain(&schedule.except).any(set_reads_holidays)
 }

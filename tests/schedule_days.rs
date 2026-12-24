@@ -62,7 +62,10 @@ fn a_day_the_month_lacks_is_its_last() {
 
 #[test]
 fn the_last_working_day_passes_over_weekends_and_holidays() {
-  let world = World { holidays: vec![date("2026-12-31")], ..World::default() };
+  let world = World {
+    holidays: vec![date("2026-12-31")],
+    ..World::default()
+  };
   let last = ruled(json!({
     "every": { "unit": "month", "days": [{ "nth": [{ "n": -1, "of": "workday" }] }], "times": [{ "at": "09:00" }] }
   }));
@@ -94,7 +97,10 @@ fn a_skipped_hour_rings_after_the_jump_and_a_repeated_one_once() {
   };
   let utc = |schedule| {
     let found = turns(&schedule, written(), 3, &World::default());
-    found.iter().map(|due| local(chrono_tz::UTC, due.at).format("%m-%d %H:%M").to_string()).collect::<Vec<_>>()
+    found
+      .iter()
+      .map(|due| local(chrono_tz::UTC, due.at).format("%m-%d %H:%M").to_string())
+      .collect::<Vec<_>>()
   };
 
   assert_eq!(utc(daily("2027-03-14T00:00", "02:30")), ["03-14 07:30", "03-15 06:30"]);
@@ -118,7 +124,8 @@ fn the_sun_rises_on_the_local_date() {
 
 #[test]
 fn any_time_of_a_window_is_drawn_once_for_each_day() {
-  let some = ruled(json!({ "every": { "unit": "day", "times": [{ "any": { "from": "13:00", "to": "15:00" } }] } }));
+  let some =
+    ruled(json!({ "every": { "unit": "day", "times": [{ "any": { "from": "13:00", "to": "15:00" } }] } }));
   let drawn = shown(&some, 5, &World::default());
 
   assert_eq!(drawn, shown(&some, 5, &World::default()));

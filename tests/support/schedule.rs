@@ -30,7 +30,10 @@ impl Context for World {
 
   fn holiday(&self, _: &str, date: NaiveDate) -> DayHoliday {
     let names = self.holidays.contains(&date).then(|| "holiday".to_owned()).into_iter().collect();
-    DayHoliday { names, confirmed: !self.unconfirmed.contains(&date.year()) }
+    DayHoliday {
+      names,
+      confirmed: !self.unconfirmed.contains(&date.year()),
+    }
   }
 
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard> {
@@ -57,7 +60,10 @@ impl Context for World {
 
 /// A moment of Seoul's clocks, written `2027-01-02 09:00`.
 pub fn at(shown: &str) -> i64 {
-  instant(SEOUL, chrono::NaiveDateTime::parse_from_str(shown, "%Y-%m-%d %H:%M").expect("a date and time"))
+  instant(
+    SEOUL,
+    chrono::NaiveDateTime::parse_from_str(shown, "%Y-%m-%d %H:%M").expect("a date and time"),
+  )
 }
 
 pub fn date(shown: &str) -> NaiveDate {
@@ -71,7 +77,10 @@ pub fn written() -> i64 {
 
 pub fn settled(schedule: Value) -> Schedule {
   let schedule = serde_json::from_value(schedule).expect("the grammar");
-  let defaults = Defaults { zone: "Asia/Seoul", country: Some("KR") };
+  let defaults = Defaults {
+    zone: "Asia/Seoul",
+    country: Some("KR"),
+  };
   settle(schedule, written(), defaults).expect("a schedule")
 }
 
@@ -101,5 +110,8 @@ pub fn turns(schedule: &Schedule, after: i64, most: usize, world: &World) -> Vec
 /// The turns as Seoul's clocks show them.
 pub fn shown(schedule: &Schedule, most: usize, world: &World) -> Vec<String> {
   let found = turns(schedule, written(), most, world);
-  found.iter().map(|due| local(SEOUL, due.at).format("%Y-%m-%d %H:%M").to_string()).collect()
+  found
+    .iter()
+    .map(|due| local(SEOUL, due.at).format("%Y-%m-%d %H:%M").to_string())
+    .collect()
 }

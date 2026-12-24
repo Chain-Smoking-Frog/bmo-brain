@@ -18,7 +18,11 @@ pub(super) struct Holidays<'a> {
 
 impl<'a> Holidays<'a> {
   pub(super) fn new(context: &'a dyn Context, country: &'a str) -> Self {
-    Self { context, country, unconfirmed: Cell::new(false) }
+    Self {
+      context,
+      country,
+      unconfirmed: Cell::new(false),
+    }
   }
 
   /// Whether an unconfirmed answer was given since this was last asked.
@@ -141,7 +145,9 @@ fn lunar_day<C: AsCalendar>(date: Date<C>) -> LunarDay {
 
 fn is_lunar_day(date: NaiveDate, lunar: &Lunar) -> bool {
   // A chrono date's month and day always make an ISO date.
-  let Ok(iso) = Date::try_new_iso(date.year(), date.month() as u8, date.day() as u8) else { return false };
+  let Ok(iso) = Date::try_new_iso(date.year(), date.month() as u8, date.day() as u8) else {
+    return false;
+  };
   let here = match lunar.calendar {
     LunarCalendar::Korean => lunar_day(iso.to_calendar(KoreanTraditional::new())),
     LunarCalendar::Chinese => lunar_day(iso.to_calendar(ChineseTraditional::new())),
@@ -163,7 +169,11 @@ fn is_lunar_day(date: NaiveDate, lunar: &Lunar) -> bool {
 pub(super) fn working_day(date: NaiveDate, forward: bool, holidays: &Holidays) -> NaiveDate {
   (0..=31)
     .filter_map(|step| {
-      if forward { date.checked_add_days(Days::new(step)) } else { date.checked_sub_days(Days::new(step)) }
+      if forward {
+        date.checked_add_days(Days::new(step))
+      } else {
+        date.checked_sub_days(Days::new(step))
+      }
     })
     .find(|day| !holidays.is_off(*day))
     .unwrap_or(date)

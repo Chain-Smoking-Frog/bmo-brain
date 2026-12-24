@@ -146,7 +146,7 @@ impl Scan<'_> {
       Some(shift) if holidays.is_off(shown.date()) => {
         let date = days::working_day(shown.date(), shift == Shift::After, &holidays);
         times::instant(turn.zone, date.and_time(shown.time()))
-      },
+      }
       _ => turn.at,
     };
 
@@ -169,10 +169,16 @@ impl Scan<'_> {
     });
     let added = self.schedule.also.iter().filter_map(|also| {
       let at = times::instant(self.zone, also.0);
-      (at > after).then_some(Due { name: Name::At(at), at, unconfirmed: false })
+      (at > after).then_some(Due {
+        name: Name::At(at),
+        at,
+        unconfirmed: false,
+      })
     });
 
-    moved.chain(added).min_by(|one, other| (one.at, &one.name).cmp(&(other.at, &other.name)))
+    moved
+      .chain(added)
+      .min_by(|one, other| (one.at, &one.name).cmp(&(other.at, &other.name)))
   }
 
   /// Whether the rules give a turn of this name that `except` leaves.
@@ -218,7 +224,11 @@ impl Scan<'_> {
       let found = ringing
         .iter()
         .filter(|(at, (name, _))| **at > after && **at <= settled && !self.is_changed(name))
-        .map(|(at, (name, unconfirmed))| Due { name: name.clone(), at: *at, unconfirmed: *unconfirmed })
+        .map(|(at, (name, unconfirmed))| Due {
+          name: name.clone(),
+          at: *at,
+          unconfirmed: *unconfirmed,
+        })
         .next();
       let beaten = by_hand.as_ref().is_some_and(|due| due.at <= settled);
       if found.is_some() || beaten || !more || hi.saturating_sub(after) > HORIZON {
@@ -242,7 +252,11 @@ impl Scan<'_> {
 pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Next, Invalid> {
   check(schedule)?;
   let zone = check::zone(schedule.zone.as_deref().unwrap_or_default())?;
-  let scan = Scan { schedule, context, zone };
+  let scan = Scan {
+    schedule,
+    context,
+    zone,
+  };
   let mut after = after;
   if let Some(pause) = schedule.paused {
     let Some(until) = pause.until else { return Ok(Next::Paused) };
@@ -254,7 +268,10 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
     let found = scan.first_after(after);
     let Next::Due(due) = &found else { return Ok(found) };
     let stopped = schedule.unless.iter().any(|signal| {
-      context.heard(signal, after.saturating_add(1)).first().is_some_and(|heard| heard.at <= due.at)
+      context
+        .heard(signal, after.saturating_add(1))
+        .first()
+        .is_some_and(|heard| heard.at <= due.at)
     });
     if !stopped {
       return Ok(found);

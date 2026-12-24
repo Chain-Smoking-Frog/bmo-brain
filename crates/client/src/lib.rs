@@ -39,13 +39,13 @@ pub use recall::{
   SharedRecallAsk, SharedSimilarAsk, SheetQuery, SimilarAsk, Source, Trail, UnconsolidatedEpisode,
   UnconsolidatedQuery,
 };
-pub use schedule::{
-  Again, Change, CountFrom, DateRange, DayKind, DaySet, Edge, Every, Lunar, LunarCalendar, LunarDate, MonthDay,
-  Near, NearSource, Nth, NthOf, On, Pause, Place, Private, Room, Rule, Schedule, Shift, Signal, Span, SunEvent,
-  TimeSpec, Unit, WallTime, Weekday,
-};
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;
+pub use schedule::{
+  Again, Change, CountFrom, DateRange, DayKind, DaySet, Edge, Every, Lunar, LunarCalendar, LunarDate,
+  MonthDay, Near, NearSource, Nth, NthOf, On, Pause, Place, Private, Room, Rule, Schedule, Shift, Signal,
+  Span, SunEvent, TimeSpec, Unit, WallTime, Weekday,
+};
 pub use tending::{Tending, TendingCounts, TendingLeft};
 pub use wire::{
   ConsoleManifest, ConsoleWords, Cursor, EmbeddingHealth, ErrorCode, Event, EventsQuery, Health,
