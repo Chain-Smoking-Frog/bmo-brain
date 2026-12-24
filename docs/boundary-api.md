@@ -109,6 +109,8 @@ recalls that ended in the last quarter hour went: `recalls`, `late` (past `recal
 `readingMs`, `embeddingMs`, `rankingMs` and `choosingMs` (`docs/design.md`, 「Recall」). The service is ready
 where its database answers. `rules` leaves out `recall_times_days`, `answer_reserve_ms`, `short_before_ms`,
 `answer_before_ms`, `rank_rows`, `rank_turn`, `reads_waiting`, `read_keep_ms`, `read_wait_ms` and `read_retry_ms`, which a client of an earlier release would refuse.
+The Rust client reads `rules` whatever its shape, so the rest of the answer is read where a setting is added,
+removed or renamed.
 
 ## Events
 

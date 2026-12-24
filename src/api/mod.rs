@@ -292,7 +292,7 @@ async fn health(State(brain): State<Brain>) -> Json<Health> {
     ready: reason.is_none(),
     reason,
     version: crate::VERSION.to_owned(),
-    rules: brain.store.rules.clone(),
+    rules: serde_json::json!(brain.store.rules),
     searches,
     embedding,
     reranker: brain.store.reranker.health(),

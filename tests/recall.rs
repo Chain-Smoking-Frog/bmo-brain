@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
 use bmo_brain_client::{
-  BrainClient, BrainsQuery, Hits, MemoryMove, MemoryStatus, NewMemory, NewNode, NodeLinking, Recall,
-  RecallAsk, RecallPart, RecallState, Relation, Rules, SimilarAsk, SubjectKey,
+  BrainClient, BrainsQuery, Health, Hits, MemoryMove, MemoryStatus, NewMemory, NewNode, NodeLinking,
+  Recall, RecallAsk, RecallPart, RecallState, Relation, Rules, SimilarAsk, SubjectKey,
 };
 use sqlx::PgPool;
 use support::{Served, TOKEN, brain_of, later, subject};
@@ -1076,6 +1076,33 @@ async fn the_health_answer_carries_no_rule_an_earlier_client_does_not_know() {
   ] {
     assert!(!rules.contains_key(added), "{added}");
   }
+}
+
+#[tokio::test]
+async fn a_client_reads_the_health_answer_of_a_brain_whose_rules_differ_from_its_own() {
+  let served = Served::new().await;
+  let mut answer: serde_json::Value = reqwest::Client::new()
+    .get(format!("{}/health", served.base))
+    .bearer_auth(TOKEN)
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+  let recall = answer["recall"].clone();
+  let rules = answer["rules"].as_object_mut().unwrap();
+  rules.insert("a_later_rule".to_owned(), 1.into());
+  assert!(rules.remove("recall_ms").is_some());
+  assert!(rules.remove("score_unranked").is_some());
+  let weights = rules["score_reranked"].as_object_mut().unwrap();
+  weights.insert("a_later_signal".to_owned(), 1.into());
+  assert!(weights.remove("cosine").is_some());
+
+  let health: Health = serde_json::from_value(answer).unwrap();
+
+  assert!(!recall.is_null());
+  assert_eq!(serde_json::to_value(health.recall).unwrap(), recall);
 }
 
 #[tokio::test]

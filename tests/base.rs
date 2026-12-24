@@ -219,6 +219,27 @@ fn a_keyed_gateway_setting_reads_the_brain_s_key_from_the_data_root() {
 }
 
 #[test]
+fn a_rules_table_naming_an_unknown_setting_is_refused_by_that_name() {
+  let file = std::env::temp_dir().join(format!("bmo-brain-rules-{}.toml", std::process::id()));
+  let read = |rules: &str| {
+    let written = format!("listen = \"127.0.0.1:0\"\ntoken = \"t\"\ndatabase = \"d\"\n{rules}");
+    std::fs::write(&file, written).unwrap();
+    bmo_brain::config::Config::read(&file)
+  };
+  let weights = "[rules.score_reranked]\nconstant = 0.0\ncosine = 0.0\nrerank = 0.0\nspeaker = 0.0\n\
+                 other_room = 0.0\nrepository = 0.0\nother_repository = 0.0\nimportance = 0.0\nage = 0.0\n\
+                 needed = 0.0\npassed = 0.0\n";
+
+  assert_eq!(read("[rules]\nrank_rows = 7\n").unwrap().rules.rank_rows, 7);
+  let refused = read("[rules]\nrank_row = 7\n").unwrap_err();
+  assert!(refused.contains("unknown field `rank_row`"), "{refused}");
+  assert!(read(weights).is_ok());
+  let refused = read(&format!("{weights}cosin = 0.0\n")).unwrap_err();
+  assert!(refused.contains("unknown field `cosin`"), "{refused}");
+  std::fs::remove_file(file).unwrap();
+}
+
+#[test]
 fn a_setting_written_before_keyed_takes_the_brain_s_key_at_the_platforms_gateway_alone() {
   let root = &std::env::temp_dir().join(format!("bmo-brain-unsaid-keyed-{}", std::process::id()));
   std::fs::create_dir_all(root.join("env/identity")).unwrap();
