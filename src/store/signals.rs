@@ -8,7 +8,7 @@ use chrono_tz::Tz;
 use sqlx::types::Json;
 
 use super::brains::given;
-use super::schedules::{events, refresh_reading};
+use super::schedules::{events, hold_reading, refresh_schedule};
 use super::{Fault, Held, Store, now};
 use crate::schedule;
 
@@ -48,7 +48,6 @@ impl Store {
       return Err(Fault::BadRequest(format!("subjects names more than {SUBJECTS_MOST}.")));
     }
 
-    let at = now();
     let mut tx = self.begin().await?;
     let taken = sqlx::query(
       "INSERT INTO schedule_signals (id, event, subjects, at, heard_at, agent_key) VALUES ($1, $2, $3, $4, $5, $6) \
@@ -58,7 +57,7 @@ impl Store {
     .bind(&body.event)
     .bind(Json(&body.subjects))
     .bind(body.at)
-    .bind(at)
+    .bind(now())
     .bind(&body.agent)
     .execute(&mut *tx)
     .await?;
@@ -66,7 +65,24 @@ impl Store {
       return Ok(SignalTaken { new: false });
     }
 
-    refresh_reading(&mut tx, at, |schedule| events(schedule).contains(&body.event)).await?;
+    let listening = hold_reading(&mut tx, |schedule| events(schedule).contains(&body.event)).await?;
+    // Another write or a ring may have read a promise past the signal's moment while the brains were waited for, so
+    // the signal is heard now, and after each of those readings.
+    let at = now();
+    let lineages: Vec<i64> = listening.iter().map(|(_, lineage)| *lineage).collect();
+    sqlx::query(
+      "UPDATE schedule_signals SET heard_at = GREATEST($2, \
+       (SELECT MAX(read_at) + 1 FROM schedules WHERE lineage_id = ANY($3))) WHERE id = $1",
+    )
+    .bind(&body.id)
+    .bind(at)
+    .bind(lineages)
+    .execute(&mut *tx)
+    .await?;
+    for (brain_id, lineage) in listening {
+      refresh_schedule(&mut tx, brain_id, lineage, at).await?;
+    }
+
     self.commit(tx).await?;
     Ok(SignalTaken { new: true })
   }

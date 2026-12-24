@@ -87,8 +87,12 @@ impl World {
   }
 
   async fn done(&self, memory: i64) {
+    self.changed(memory, ScheduleAction::Done).await;
+  }
+
+  async fn changed(&self, memory: i64, action: ScheduleAction) {
     let change = ScheduleChange {
-      action: ScheduleAction::Done,
+      action,
       actor_name: "writer-a".to_owned(),
       turn: None,
       to: None,
@@ -591,6 +595,44 @@ async fn a_promise_worded_anew_as_it_rings_is_told_and_takes_its_new_words() {
   versioned.unwrap();
   let owed = store.owed_tellings(nine).await.unwrap();
   assert_eq!(owed.iter().map(|owed| owed.text.as_str()).collect::<Vec<_>>(), ["Water the ferns"]);
+}
+
+#[tokio::test]
+async fn a_signal_reaches_a_promise_resumed_or_rung_while_it_waits_for_a_brain() {
+  let world = World::new().await;
+  let deployed = || json!({ "rules": [{ "on": { "event": "deployed" } }] });
+  world.promise("Look at the deployment", deployed()).await;
+  let first = world.brain;
+  let world = World {
+    brain: brain_for(&world.served.client, "agent-b").await,
+    ..world
+  };
+  let resumed = world.promise("Tell the team", deployed()).await;
+  world.changed(resumed, ScheduleAction::Pause).await;
+  let mut either = deployed();
+  either["rules"].as_array_mut().unwrap().push(json!({ "at": ["2090-01-01T09:00"] }));
+  let rung = world.promise("Write the notes", either).await;
+  let mut holding = PgConnection::connect(&world.served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+  sqlx::raw_sql(&format!("BEGIN; SELECT id FROM brains WHERE id = {first} FOR UPDATE"))
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  // The signal waits for the first brain, and both promises of the second are read past its moment meanwhile.
+  let nine = moment(1, "09:00");
+  let read_past = async {
+    locked_out(&mut watching, 1).await;
+    world.changed(resumed, ScheduleAction::Resume).await;
+    world.served.store.ring(nine).await.unwrap();
+    sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+  };
+  tokio::join!(world.signal("seen", "deployed", vec![], bmo_brain::store::now(), None), read_past);
+
+  for promise in [resumed, rung] {
+    let status = world.status(promise).await;
+    assert_eq!(status.standing, RunStanding::Due, "{}", status.memory_id);
+  }
 }
 
 #[tokio::test]

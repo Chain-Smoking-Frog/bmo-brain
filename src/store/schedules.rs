@@ -791,21 +791,29 @@ async fn running(conn: &mut PgConnection, reads: impl Fn(&Schedule) -> bool) -> 
   Ok(taken.map(|(brain_id, lineage, _)| (brain_id, lineage)).collect())
 }
 
-/// Every running promise whose schedule `reads` takes reckoned again, its brain held first. They are listed anew
-/// once the brains are held, since one may have been written meanwhile; no other brain is taken then, which would
-/// break the order of the ids.
+/// Every running promise whose schedule `reads` takes, as `running` answers them, its brain held first. They are
+/// listed anew once the brains are held, since one may have been written meanwhile; no other brain is taken then,
+/// which would break the order of the ids.
+pub(super) async fn hold_reading(
+  conn: &mut PgConnection,
+  reads: impl Fn(&Schedule) -> bool,
+) -> Held<Vec<(i64, i64)>> {
+  let held: BTreeSet<i64> =
+    running(conn, &reads).await?.into_iter().map(|(brain_id, _)| brain_id).collect();
+  hold_each_brain(conn, held.iter().copied()).await?;
+  let listed = running(conn, &reads).await?;
+
+  Ok(listed.into_iter().filter(|(brain_id, _)| held.contains(brain_id)).collect())
+}
+
+/// Every running promise whose schedule `reads` takes reckoned again, once `hold_reading` holds its brain.
 pub(super) async fn refresh_reading(
   conn: &mut PgConnection,
   at: i64,
   reads: impl Fn(&Schedule) -> bool,
 ) -> Held<()> {
-  let held: BTreeSet<i64> =
-    running(conn, &reads).await?.into_iter().map(|(brain_id, _)| brain_id).collect();
-  hold_each_brain(conn, held.iter().copied()).await?;
-  for (brain_id, lineage) in running(conn, &reads).await? {
-    if held.contains(&brain_id) {
-      refresh_schedule(conn, brain_id, lineage, at).await?;
-    }
+  for (brain_id, lineage) in hold_reading(conn, reads).await? {
+    refresh_schedule(conn, brain_id, lineage, at).await?;
   }
 
   Ok(())
