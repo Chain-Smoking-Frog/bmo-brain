@@ -105,6 +105,18 @@ fn a_change_takes_out_or_moves_one_turn_wherever_it_goes() {
   assert_eq!(shown(&later, 2, &world), ["2026-12-26 09:00", "2026-12-26 18:00"]);
 }
 
+/// Those the weekend's shift brings to the same moment go with the turn they are known by.
+#[test]
+fn a_turn_taken_out_takes_those_shifted_onto_it() {
+  let skipped = settled(json!({
+    "rules": [daily_at("09:00")],
+    "shift": "before",
+    "changes": [{ "turn": at("2026-12-25 09:00") }]
+  }));
+
+  assert_eq!(shown(&skipped, 1, &World::default()), ["2026-12-28 09:00"]);
+}
+
 #[test]
 fn added_turns_ring_beside_the_rules_and_after_them() {
   let added = settled(json!({
@@ -438,6 +450,40 @@ fn a_late_signal_rings_after_a_pause_its_rule_let_a_turn_go_by_in() {
   rang.told.insert(0, Told { last, count: 1 });
   assert_eq!(first(&paused_to_noon(json!({ "event": "deployed" })), written(), &rang), Next::Ended);
   assert_eq!(first(&paused_to_noon(both), written(), &world_of(vec![told_late()])), Next::Waiting);
+}
+
+#[test]
+fn a_change_of_the_turn_as_a_pause_ends_leaves_the_signal_held_back() {
+  let noon = at("2026-12-25 12:00");
+  let signal = |moment: i64| (moment, Name::Signal("s1".to_owned()), vec![1]);
+  let clock = |moment: i64, turn: i64| (moment, Name::At(turn), vec![0]);
+  let (later, tomorrow) = (at("2026-12-25 15:00"), at("2026-12-26 12:00"));
+  let changes = [
+    (json!({ "turn": noon }), vec![signal(noon), clock(tomorrow, tomorrow)]),
+    (
+      json!({ "turn": noon, "to": "2026-12-25T15:00" }),
+      vec![signal(noon), clock(later, noon)],
+    ),
+  ];
+  for (change, expected) in changes {
+    for (told, minutes) in [("10:00", 0), ("11:50", 30)] {
+      for each in [true, false] {
+        let on = json!({ "event": "deployed", "each": each, "offset": { "minutes": minutes } });
+        let schedule = settled(json!({
+          "rules": [daily_at("12:00"), { "on": on }],
+          "paused": { "until": "2026-12-25T12:00" },
+          "changes": [change]
+        }));
+        let world =
+          world_of(vec![late("deployed", "s1", "2026-12-25 08:00", &format!("2026-12-25 {told}"))]);
+        let found: Vec<_> = turns(&schedule, written(), 2, &world)
+          .into_iter()
+          .map(|due| (due.at, due.name, due.rules.into_iter().collect::<Vec<_>>()))
+          .collect();
+        assert_eq!(found, expected, "{change}, told {told}, each: {each}");
+      }
+    }
+  }
 }
 
 #[test]

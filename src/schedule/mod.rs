@@ -1,6 +1,7 @@
 //! A promise's schedule (`bmo_brain_client::Schedule`) read into turns. A turn has a name, the moment its rule
 //! gave it, and rings at that moment unless `shift` or a change moves it. The rules' turns are taken together,
-//! then `except`, `shift`, the turns that fell on one moment, `changes` and `also` act in that order.
+//! then `except`, `shift`, the turns that fell on one moment, `changes` and `also` act in that order. A change
+//! leaves the turn of a signal or a deadline that fell on the same moment.
 
 mod check;
 mod days;
@@ -70,10 +71,10 @@ pub struct Due {
   pub unconfirmed: bool,
 }
 
-/// The turns that ring at one moment, as one.
+/// One of the turns that ring at a moment.
 struct Ringing {
   name: Name,
-  rules: BTreeSet<usize>,
+  rule: usize,
   unconfirmed: bool,
 }
 
@@ -143,6 +144,10 @@ pub trait Context {
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn;
   /// The tellings of the turns the rule at `rule` gave.
   fn told(&self, rule: usize) -> Told;
+  /// The last turn that was rung or read past; none for a schedule not read before.
+  fn cursor(&self) -> Option<i64> {
+    None
+  }
   /// When a turn of the rule at `rule` was last said to be done.
   fn done(&self, rule: usize) -> Option<i64>;
 }
@@ -214,6 +219,20 @@ impl<'a> Scan<'a> {
     matches!(name, Name::At(turn) if self.schedule.changes.iter().any(|change| change.turn == *turn))
   }
 
+  /// The turns that ring at `at` as one, under the least of their names; none where a change takes them out.
+  fn rung_at(&self, at: i64, turns: &[Ringing]) -> Option<Due> {
+    let least = turns.iter().map(|turn| &turn.name).min()?;
+    let changed = self.is_changed(least);
+    let left = || turns.iter().filter(|turn| !changed || !matches!(turn.name, Name::At(_)));
+
+    Some(Due {
+      name: left().map(|turn| &turn.name).min()?.clone(),
+      at,
+      rules: left().map(|turn| turn.rule).collect(),
+      unconfirmed: left().any(|turn| turn.unconfirmed),
+    })
+  }
+
   /// The turns a change moved or `also` added that ring after `after`.
   fn set_by_hand(&self, after: i64) -> Option<Due> {
     let moved = self.schedule.changes.iter().filter_map(|change| {
@@ -261,8 +280,8 @@ impl<'a> Scan<'a> {
   fn first_after(&self, after: i64) -> Next {
     let margin = if self.schedule.shift.is_some() { SHIFT_REACH } else { 2 * DAY_MS };
     let by_hand = self.set_by_hand(after);
-    // Turns by the moment they ring; those of one moment are one, under the least of their names.
-    let mut ringing: BTreeMap<i64, Ringing> = BTreeMap::new();
+    // Turns by the moment they ring.
+    let mut ringing: BTreeMap<i64, Vec<Ringing>> = BTreeMap::new();
     let mut read_to = after.saturating_sub(margin);
     let mut width = margin + 2 * DAY_MS;
     let (found, reaches) = loop {
@@ -277,29 +296,19 @@ impl<'a> Scan<'a> {
         .collect();
       for turn in turns {
         let Some((at, unconfirmed)) = self.placed(&turn) else { continue };
-        let entry = ringing.entry(at).or_insert_with(|| Ringing {
-          name: turn.name.clone(),
-          rules: BTreeSet::new(),
+        ringing.entry(at).or_default().push(Ringing {
+          name: turn.name,
+          rule: turn.rule,
           unconfirmed,
         });
-        entry.name = entry.name.clone().min(turn.name);
-        entry.rules.insert(turn.rule);
-        entry.unconfirmed |= unconfirmed;
       }
 
       read_to = hi;
       let more = reaches.contains(&Reach::More);
       // Past this moment a turn not yet read could still be shifted in front of one already read.
       let settled = if more { hi.saturating_sub(margin) } else { i64::MAX };
-      let found = ringing
-        .iter()
-        .find(|(at, turn)| **at > after && **at <= settled && !self.is_changed(&turn.name))
-        .map(|(at, turn)| Due {
-          name: turn.name.clone(),
-          at: *at,
-          rules: turn.rules.clone(),
-          unconfirmed: turn.unconfirmed,
-        });
+      let mut ahead = ringing.iter().filter(|(at, _)| **at > after && **at <= settled);
+      let found = ahead.find_map(|(at, turns)| self.rung_at(*at, turns));
       let beaten = by_hand.as_ref().is_some_and(|due| due.at <= settled);
       if found.is_some() || beaten || !more || hi.saturating_sub(after) > HORIZON {
         break (found, reaches);

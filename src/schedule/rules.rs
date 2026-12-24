@@ -526,7 +526,20 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   turns.sort();
   let told = scan.context.told(reading.index).last.filter(|_| !on.each);
   if let Some(told) = told {
-    turns.retain(|(at, _)| *at <= told);
+    // The turn it rang for rang by then, wherever `shift` put it. A telling may come later than its turn, so what
+    // happened between the two is past what was read.
+    let read_to = scan.context.cursor().map_or(told, |cursor| told.min(cursor));
+    turns.retain(|(at, name)| {
+      let turn = Turn {
+        name: name.clone(),
+        at: *at,
+        date: times::local(zone, *at).date(),
+        rule: reading.index,
+        zone,
+        unconfirmed: false,
+      };
+      scan.placed(&turn).is_some_and(|(at, _)| at <= read_to)
+    });
   }
   if !on.each {
     turns.truncate(1);

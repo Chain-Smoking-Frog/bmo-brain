@@ -316,6 +316,10 @@ impl Context for Facts {
     self.told.get(&rule).copied().unwrap_or_default()
   }
 
+  fn cursor(&self) -> Option<i64> {
+    self.marks.map(|marks| marks.cursor)
+  }
+
   fn done(&self, rule: usize) -> Option<i64> {
     self.done.get(&rule).copied()
   }

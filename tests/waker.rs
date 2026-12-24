@@ -772,7 +772,8 @@ async fn a_ring_that_waited_behind_a_signal_tells_of_it_once_and_loses_none_told
 
 #[tokio::test]
 async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
-  for ringing in [false, true] {
+  for (ringing, ahead) in [(false, 1), (false, MINUTE), (true, 1), (true, MINUTE)] {
+    let case = format!("ringing: {ringing}, {ahead} ms ahead");
     let world = World::new().await;
     let mut either = daily();
     let deployed = json!({ "on": { "event": "deployed", "each": true } });
@@ -787,8 +788,8 @@ async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
       .await
       .unwrap();
 
-    // The second signal's moment, and the ring's, are later than the edit's own.
-    let asked = now() + MINUTE;
+    // The second signal's moment, and the ring's: gone by as the edit is made, or later than the edit's own.
+    let asked = now() + ahead;
     let ring = async {
       if ringing {
         world.served.store.ring(asked).await.unwrap();
@@ -809,14 +810,15 @@ async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
     };
     tokio::join!(world.signal("second", "deployed", vec![], asked, None), waiting);
 
-    // The ring tells of both signals as one; without it the edit rings the first, due by then, and the second
-    // comes in its time.
+    // The ring, or an edit both were due by, tells of the two as one; else the edit rings the first, and the
+    // second comes in its time.
     let told = world.told_by(&[2, 3, 4].map(|minutes| now() + minutes * MINUTE)).await;
     let said = world.said();
-    assert_eq!(told[1..], if ringing { [1, 1] } else { [2, 2] }, "{ringing}: {said:?}");
+    let together = ringing || ahead == 1;
+    assert_eq!(told[1..], if together { [1, 1] } else { [2, 2] }, "{case}: {said:?}");
     let as_one = said.iter().filter(|said| said.contains("missed before it: 1")).count();
-    assert_eq!(as_one, usize::from(ringing), "{ringing}: {said:?}");
-    assert_eq!(world.next_at(promise).await, Some(moment(2, "09:00")));
+    assert_eq!(as_one, usize::from(together), "{case}: {said:?}");
+    assert_eq!(world.next_at(promise).await, Some(moment(2, "09:00")), "{case}");
   }
 }
 
@@ -1055,6 +1057,91 @@ async fn a_signal_held_back_rings_once_wherever_its_pause_comes_to_end() {
     world.changed(promise, ScheduleAction::Resume).await;
     assert_eq!(world.told_by(&[last + 1, last + MINUTE]).await, [1, 1], "each: {each}");
   }
+}
+
+#[tokio::test]
+async fn a_signal_held_back_rings_though_the_turn_as_the_pause_ends_is_changed() {
+  for (action, told) in [(ScheduleAction::Skip, [0, 1, 1, 1]), (ScheduleAction::Move, [0, 1, 1, 2])] {
+    let world = World::new().await;
+    let ends = hours_on(6);
+    let own = json!({ "at": [wall(ends), "2090-01-01T09:00"] });
+    let promise = world.told_late(json!([own, deployed(true)]), ends).await;
+    let change = ScheduleChange {
+      action,
+      actor_name: "writer-a".to_owned(),
+      turn: Some(ends),
+      to: (action == ScheduleAction::Move).then(|| WallTime(wall(ends + 3 * HOUR).parse().unwrap())),
+      until: None,
+    };
+    world.served.client.schedule_change(world.brain, promise, &change).await.unwrap();
+
+    let moments = [ends - MINUTE, ends, ends + HOUR, ends + 3 * HOUR];
+    assert_eq!(world.told_by(&moments).await, told, "{action:?}");
+  }
+}
+
+#[tokio::test]
+async fn a_rule_that_rings_once_rings_once_though_written_anew_in_the_pause_and_told_of_late() {
+  let far = json!({ "at": ["2090-01-01T09:00"] });
+  for before in [true, false] {
+    let world = World::new().await;
+    let ends = hours_on(6);
+    let promise = world.told_late(json!([deployed(false), far]), ends).await;
+    let anew =
+      json!({ "rules": [{ "on": { "event": "deployed" } }, far], "paused": { "until": wall(ends) } });
+    let version = MemoryVersion {
+      actor_name: "writer-a".to_owned(),
+      schedule: Some(Some(schedule(anew))),
+      ..MemoryVersion::default()
+    };
+    world.served.client.memory_version(world.brain, promise, &version).await.unwrap();
+
+    // Another happens between the end of the pause and the late ring, heard before that ring or after it.
+    let second = || world.signal("second", "deployed", vec![], ends + 2 * MINUTE, None);
+    if before {
+      second().await;
+    }
+    assert_eq!(world.told_by(&[ends + 5 * MINUTE]).await, [1], "before: {before}");
+    if !before {
+      second().await;
+    }
+    assert_eq!(world.told_by(&[ends + 6 * MINUTE, ends + HOUR]).await, [1, 1], "before: {before}");
+    assert!(!world.said()[0].contains("missed before it"), "{before}: {:?}", world.said());
+  }
+}
+
+#[tokio::test]
+async fn a_promise_near_one_rung_early_for_a_day_off_still_rings() {
+  for late in [0, 5 * MINUTE] {
+    let world = World::new().await;
+    // Two days after a Thursday, on a Saturday, so it rings on the Friday.
+    let on = json!({ "event": "deployed", "offset": { "days": 2 } });
+    let early = json!({ "rules": [{ "on": on }], "shift": "before", "country": "KR" });
+    let early = world.promise("Look at the deployment", early).await;
+    let near = json!({ "rules": [{ "near": { "of": { "memory": early }, "offset": { "days": 1 } } }] });
+    let after = world.promise("Tell the team", near).await;
+    world.signal("seen", "deployed", vec![], moment(5, "11:00"), None).await;
+    assert_eq!(world.next_at(early).await, Some(moment(6, "11:00")));
+
+    assert_eq!(world.told_by(&[moment(6, "11:00") + late]).await, [1]);
+    assert_eq!(world.next_at(after).await, Some(moment(7, "11:00")), "{late} ms late");
+    assert_eq!(world.told_by(&[moment(7, "11:00"), moment(9, "11:00")]).await, [2, 2], "{late} ms late");
+  }
+}
+
+#[tokio::test]
+async fn a_pause_without_an_end_loses_no_signal_whose_offset_ends_after_the_resume() {
+  let world = World::new().await;
+  let on = json!({ "event": "deployed", "each": true, "offset": { "hours": 8 } });
+  let endless = json!({ "rules": [{ "on": on, "start": "2020-01-01T00:00" }], "paused": {} });
+  let promise = world.promise("Look at the deployment", endless).await;
+  world.tell_late().await;
+  world.changed(promise, ScheduleAction::Resume).await;
+
+  // Four hours ago, so four hours from now.
+  let due = world.next_at(promise).await.expect("a turn");
+  assert!((due - bmo_brain::store::now() - 4 * HOUR).abs() < MINUTE);
+  assert_eq!(world.told_by(&[due - MINUTE, due, due + HOUR]).await, [0, 1, 1]);
 }
 
 #[tokio::test]
