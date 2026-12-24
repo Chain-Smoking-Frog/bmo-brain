@@ -23,7 +23,7 @@ const MIGRATED: [(i64, &str); 12] = [
   (9, "unindexed words"),
   (10, "nodes"),
   (11, "asks"),
-  (12, "held back orders"),
+  (14, "held back orders"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
