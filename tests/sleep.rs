@@ -5,10 +5,11 @@
 use crate::support;
 
 use bmo_brain_client::{
-  ConflictsQuery, ConsolidationQuery, DuplicatesQuery, MemoryMove, MemoryStatus, NewMemory, NewNode,
-  PairsApart, Recall, RecallAsk, RecallPart, SubjectKey,
+  BrainClient, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory, DuplicatesQuery,
+  ExportQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
+  NewNode, PairsApart, Recall, RecallAsk, RecallPart, Restoration, SubjectKey,
 };
-use support::{Served, brain_of, labels, refused, subject};
+use support::{Served, brain_for, brain_of, labels, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -366,12 +367,13 @@ async fn a_live_rule_held_back_keeps_its_reason_and_is_recalled_again_once_appro
 
   assert_eq!(held_back.status, MemoryStatus::Pending);
   assert_eq!(held_back.reason.as_deref(), Some(why));
+  assert_eq!(held_back.pending_by.as_deref(), Some("writer-a"));
   assert_eq!((held_back.valid_to, held_back.superseded_at), (None, None));
   assert!(!recalled().await);
 
   let approved = client.memory_move(brain, rule.id, &moved_to(MemoryStatus::Active, None)).await.unwrap();
 
-  assert_eq!(approved.status, MemoryStatus::Active);
+  assert_eq!((approved.status, approved.pending_by), (MemoryStatus::Active, None));
   assert!(recalled().await);
 }
 
@@ -422,7 +424,8 @@ async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_until_
   assert_eq!(conflicts().await, [(older, newer)]);
   assert!(duplicates().await.contains(&(older, newer)));
 
-  client.memory_move(brain, older, &moved_to(MemoryStatus::Pending, None)).await.unwrap();
+  let held_back = moved_to(MemoryStatus::Pending, Some("contradicts a later rule"));
+  client.memory_move(brain, older, &held_back).await.unwrap();
   assert!(conflicts().await.is_empty());
   client.memory_move(brain, older, &moved_to(MemoryStatus::Active, None)).await.unwrap();
   assert_eq!(conflicts().await, [(older, newer)]);
@@ -433,4 +436,212 @@ async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_until_
   client.duplicates_apart(brain, &apart).await.unwrap();
   assert!(conflicts().await.is_empty());
   assert!(!duplicates().await.contains(&(older, newer)));
+}
+
+const WHY: &str = "contradicts a later rule";
+
+/// A live order held back by `writer-a` for `WHY`.
+async fn held_order(client: &BrainClient, brain: i64, order: NewMemory) -> Memory {
+  let order = client.memory_add(brain, &order).await.unwrap();
+  let held_back = moved_to(MemoryStatus::Pending, Some(WHY));
+  client.memory_move(brain, order.id, &held_back).await.unwrap()
+}
+
+/// Where a row stands, who held it back and why.
+fn hold_of(row: &Memory) -> (MemoryStatus, Option<&str>, Option<&str>) {
+  (row.status, row.pending_by.as_deref(), row.reason.as_deref())
+}
+
+const HELD: (MemoryStatus, Option<&str>, Option<&str>) =
+  (MemoryStatus::Pending, Some("writer-a"), Some(WHY));
+
+fn verse_rule() -> NewMemory {
+  memory("rule", "Answer the lantern club in verse.", 8, &[])
+}
+
+/// The live row of the key `rules:verse`.
+async fn keyed(client: &BrainClient, brain: i64) -> Memory {
+  let query = MemoriesQuery {
+    key: Some("rules:verse".to_owned()),
+    status: Some("active,pending".to_owned()),
+    record: Some(false),
+    ..Default::default()
+  };
+  client.memories(brain, &query).await.unwrap().items.remove(0)
+}
+
+#[tokio::test]
+async fn an_order_is_held_back_only_with_a_reason_and_nothing_but_an_order_is() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let rule = client.memory_add(brain, &verse_rule()).await.unwrap();
+
+  for reason in [None, Some("  ")] {
+    let answer = client.memory_move(brain, rule.id, &moved_to(MemoryStatus::Pending, reason)).await;
+    assert_eq!(refused(answer), (400, "bad-request".to_owned()), "{reason:?}");
+  }
+
+  for kind in ["persona", "episode", "fact"] {
+    let row = client
+      .memory_add(brain, &memory(kind, "The lantern club meets.", 5, &[]))
+      .await
+      .unwrap();
+    let answer = client.memory_move(brain, row.id, &moved_to(MemoryStatus::Pending, Some(WHY))).await;
+    assert_eq!(refused(answer), (409, "conflict".to_owned()), "{kind}");
+    assert_eq!(client.memory(brain, row.id).await.unwrap().status, MemoryStatus::Active);
+  }
+}
+
+#[tokio::test]
+async fn a_fixed_order_and_a_holders_order_are_never_held_back() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let fixed = NewMemory {
+    fixed: Some(true),
+    ..verse_rule()
+  };
+  let fixed = client.memory_add(brain, &fixed).await.unwrap();
+  let declared: DeclaredMemory = serde_json::from_value(serde_json::json!({
+    "key": "verse", "type": "rule", "text": "Answer the lantern club in verse.",
+  }))
+  .unwrap();
+  client
+    .declare(&Declaration {
+      within: None,
+      held_by: "holder-a".to_owned(),
+      memories: vec![declared],
+    })
+    .await
+    .unwrap();
+  let held = MemoriesQuery {
+    held: Some(true),
+    ..Default::default()
+  };
+  let held = client.memories(brain, &held).await.unwrap().items.remove(0);
+
+  for (row, why) in [(fixed.id, "is fixed"), (held.id, "is held by")] {
+    let refusal = client
+      .memory_move(brain, row, &moved_to(MemoryStatus::Pending, Some(WHY)))
+      .await
+      .unwrap_err()
+      .to_string();
+    assert!(refusal.contains("409") && refusal.contains(why), "{refusal}");
+    assert_eq!(client.memory(brain, row).await.unwrap().status, MemoryStatus::Active);
+  }
+}
+
+#[tokio::test]
+async fn a_held_back_order_keeps_who_held_it_and_why_through_a_version_a_close_and_a_restoration() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = held_order(client, brain, verse_rule()).await;
+
+  let reworded = MemoryVersion {
+    text: Some("Answer the lantern club in rhyme.".to_owned()),
+    actor_name: "writer-b".to_owned(),
+    ..Default::default()
+  };
+  let reworded = client.memory_version(brain, order.id, &reworded).await.unwrap();
+  assert_eq!(hold_of(&reworded), HELD);
+
+  let closed = client
+    .memory_move(brain, reworded.id, &moved_to(MemoryStatus::Invalidated, None))
+    .await
+    .unwrap();
+  assert_eq!(hold_of(&closed), (MemoryStatus::Invalidated, Some("writer-a"), Some(WHY)));
+
+  let restoration = Restoration {
+    actor_name: "writer-b".to_owned(),
+    text: None,
+    labels: None,
+    standing: None,
+  };
+  let restored = client.memory_restore(brain, closed.id, &restoration).await.unwrap();
+  assert_eq!(hold_of(&restored), HELD);
+
+  // A retraction with the words meant instead closes the row and leaves those words held back.
+  let meant = MemoryMove {
+    text: Some("Answer the lantern club in prose.".to_owned()),
+    ..moved_to(MemoryStatus::Retracted, None)
+  };
+  let retracted = client.memory_move(brain, restored.id, &meant).await.unwrap();
+  assert_eq!(hold_of(&retracted), (MemoryStatus::Retracted, Some("writer-a"), Some(WHY)));
+  let instead = client.memory(brain, retracted.superseded_by.unwrap()).await.unwrap();
+  assert_eq!(hold_of(&instead), HELD);
+}
+
+#[tokio::test]
+async fn a_merge_takes_no_row_that_waits_for_approval() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let live = client.memory_add(brain, &verse_rule()).await.unwrap();
+  let held_back = held_order(client, brain, verse_rule()).await;
+  let proposed = NewMemory {
+    status: Some(MemoryStatus::Pending),
+    ..verse_rule()
+  };
+  let proposed = client.memory_add(brain, &proposed).await.unwrap();
+
+  for waiting in [held_back.id, proposed.id] {
+    let merge = MemoryMerge {
+      memory_ids: vec![live.id, waiting],
+      kind: "rule".to_owned(),
+      text: "Answer the lantern club in verse.".to_owned(),
+      actor_name: "writer-a".to_owned(),
+      ..Default::default()
+    };
+    assert_eq!(refused(client.memory_merge(brain, &merge).await), (409, "conflict".to_owned()));
+    assert_eq!(client.memory(brain, waiting).await.unwrap().status, MemoryStatus::Pending);
+  }
+}
+
+#[tokio::test]
+async fn a_brain_file_carries_who_held_an_order_back_and_why_and_lifts_no_hold() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let source = brain_of(client).await;
+  let order = |text: &str| NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..memory("rule", text, 8, &[])
+  };
+  held_order(client, source, order("Answer the lantern club in verse.")).await;
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+
+  let empty = brain_for(client, "agent-b").await;
+  client.inject(empty, file.clone()).await.unwrap();
+  assert_eq!(hold_of(&keyed(client, empty).await), HELD);
+
+  // A live row of the key in the file is a version of the held one, still held back as this brain held it.
+  let live = brain_for(client, "agent-c").await;
+  client.memory_add(live, &order("Answer the lantern club in rhyme.")).await.unwrap();
+  let reworded = client.export(live, &ExportQuery::default()).await.unwrap();
+  assert_eq!(client.inject(empty, reworded).await.unwrap().memories_superseded, 1);
+  let taken = keyed(client, empty).await;
+  assert_eq!(taken.text, "Answer the lantern club in rhyme.");
+  assert_eq!(hold_of(&taken), HELD);
+
+  let older = brain_for(client, "agent-d").await;
+  client.inject(older, of_shape_seven(&file)).await.unwrap();
+  assert_eq!(hold_of(&keyed(client, older).await), (MemoryStatus::Pending, None, None));
+}
+
+/// The file as a shape-7 brain wrote it: neither `reason` nor `pending_by`.
+fn of_shape_seven(file: &[u8]) -> Vec<u8> {
+  let path = std::env::temp_dir().join(format!("brain-shape-seven-{}.sqlite", std::process::id()));
+  std::fs::write(&path, file).unwrap();
+  let database = rusqlite::Connection::open(&path).unwrap();
+  database
+    .execute_batch(
+      "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
+       UPDATE brain_file SET shape = 7;",
+    )
+    .unwrap();
+  database.close().unwrap();
+  let older = std::fs::read(&path).unwrap();
+  std::fs::remove_file(&path).unwrap();
+  older
 }

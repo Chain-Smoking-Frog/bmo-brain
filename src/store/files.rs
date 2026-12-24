@@ -22,9 +22,12 @@ use super::{Fault, Held, Store, now, publish};
 /// The version of the file's shape, written in every file and checked on every read; a shape-1 file holds no
 /// memory condition, its rows carrying none, a file of shape 1 or 2 holds a storage strength, which is not
 /// read, a file of shape 1 to 3 holds no org memory's marks, a file of shape 4 no `shared` mark, a file of
-/// shape 1 to 5 no `fixed` flag, its rows read unfixed, and a file of shape 1 to 6 no node, its rows read as
-/// no node and tied to none.
-pub const SHAPE: i64 = 7;
+/// shape 1 to 5 no `fixed` flag, its rows read unfixed, a file of shape 1 to 6 no node, its rows read as
+/// no node and tied to none, and a file of shape 1 to 7 neither a row's reason nor who held it back.
+pub const SHAPE: i64 = 8;
+
+/// The first shape holding a row's reason and who held it back.
+const HOLD_SHAPE: i64 = 8;
 
 /// The first shape holding nodes, their phrasings and the links to them.
 const NODE_SHAPE: i64 = 7;
@@ -51,7 +54,7 @@ CREATE TABLE memories (id INTEGER PRIMARY KEY, key TEXT, type TEXT NOT NULL, tex
   last_hit_at INTEGER, last_confirmed_at INTEGER, actor_name TEXT NOT NULL, \
   labels TEXT NOT NULL, recall_condition TEXT, release_condition TEXT, created_at INTEGER NOT NULL, \
   locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL, \
-  node INTEGER NOT NULL);
+  node INTEGER NOT NULL, reason TEXT, pending_by TEXT);
 CREATE TABLE memory_links (memory_id INTEGER NOT NULL, node_id INTEGER NOT NULL, relation TEXT NOT NULL, moved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (memory_id, node_id, relation));
 CREATE TABLE node_phrasings (node_id INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (node_id, text));
 CREATE TABLE memory_subjects (memory_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, PRIMARY KEY (memory_id, subject_id));
@@ -97,6 +100,8 @@ struct FileMemory {
   fixed: bool,
   subject_ids: Vec<i64>,
   node: bool,
+  reason: Option<String>,
+  pending_by: Option<String>,
   /// The file's node ids it is tied to, each with its relation.
   links: Vec<(i64, String, bool)>,
   /// The ways it is said, where it is a node.
@@ -155,9 +160,10 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
       .execute(
         "INSERT INTO memories (id, key, type, text, layer_id, position, status, lineage_id, superseded_by, \
          valid_from, valid_to, importance, hits, last_hit_at, last_confirmed_at, actor_name, labels, \
-         recall_condition, release_condition, created_at, locked, internal_only, shared, fixed, node) \
+         recall_condition, release_condition, created_at, locked, internal_only, shared, fixed, node, \
+         reason, pending_by) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, \
-         ?21, ?22, ?23, ?24, ?25)",
+         ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
         params![
           row.id,
           row.key,
@@ -183,7 +189,9 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
           row.internal_only,
           row.shared,
           row.fixed,
-          row.node
+          row.node,
+          row.reason,
+          row.pending_by
         ],
       )
       .map_err(failed)?;
@@ -260,6 +268,7 @@ fn read_file(path: &Path) -> Held<FileRead> {
   };
   let fixed = if shape >= FIXED_SHAPE { "fixed" } else { "0" };
   let node = if shape >= NODE_SHAPE { "node" } else { "0" };
+  let hold = if shape >= HOLD_SHAPE { "reason, pending_by" } else { "NULL, NULL" };
   let mut ties: BTreeMap<i64, Vec<(i64, String, bool)>> = BTreeMap::new();
   let mut phrasings: BTreeMap<i64, Vec<String>> = BTreeMap::new();
   if shape >= NODE_SHAPE {
@@ -287,7 +296,7 @@ fn read_file(path: &Path) -> Held<FileRead> {
   let memories = file
     .prepare(&format!(
       "SELECT id, key, type, text, layer_id, position, status, valid_from, importance, actor_name, labels, \
-       {conditions}, {marks}, {fixed}, {node} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
+       {conditions}, {marks}, {fixed}, {node}, {hold} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
     ))
     .and_then(|mut s| {
       s.query_map([], |r| {
@@ -317,6 +326,8 @@ fn read_file(path: &Path) -> Held<FileRead> {
           fixed: r.get(16)?,
           subject_ids: vec![],
           node: r.get(17)?,
+          reason: r.get(18)?,
+          pending_by: r.get(19)?,
           links: vec![],
           phrasings: vec![],
         })
@@ -558,6 +569,8 @@ async fn inject_memory(
           created_at: at,
           marks,
           fixed: memory.fixed,
+          reason: old.hold_reason(),
+          pending_by: old.pending_by.as_deref(),
           ..Default::default()
         },
       )
@@ -596,6 +609,8 @@ async fn inject_memory(
           created_at: at,
           marks,
           fixed: memory.fixed,
+          reason: memory.reason.as_deref(),
+          pending_by: memory.pending_by.as_deref().filter(|_| status == MemoryStatus::Pending),
           ..Default::default()
         },
       )

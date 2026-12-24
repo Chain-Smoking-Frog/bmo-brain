@@ -16,7 +16,7 @@ use super::words::{index_words, overlap, stems};
 use super::{Held, Store, limit_within};
 
 /// The types an order is written as.
-const ORDER_TYPES: [&str; 2] = ["rule", "situation"];
+pub(super) const ORDER_TYPES: [&str; 2] = ["rule", "situation"];
 
 /// The types of the subjects an order is about.
 const ORDER_SUBJECTS: [&str; 2] = ["person", "room"];

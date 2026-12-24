@@ -11,6 +11,7 @@ use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 
 use super::brains::{brain_of, event_scope, given};
+use super::conflicts::ORDER_TYPES;
 use super::filter::{Filter, order, push_page};
 use super::layers::layer_of;
 use super::misses::Asked;
@@ -70,6 +71,11 @@ impl MemoryRow {
   pub(crate) fn status(&self) -> Held<MemoryStatus> {
     MemoryStatus::named(&self.status)
       .ok_or_else(|| Fault::Failed(format!("Row {} holds no known status: {}.", self.id, self.status)))
+  }
+
+  /// Why the row was held back while it was live; none for a row that was not.
+  pub(super) fn hold_reason(&self) -> Option<&str> {
+    self.pending_by.as_ref().and(self.reason.as_deref())
   }
 
   pub(crate) fn member(
@@ -668,6 +674,8 @@ impl Store {
         marks,
         fixed,
         node: old.node,
+        reason: old.hold_reason(),
+        pending_by: old.pending_by.as_deref(),
         ..Default::default()
       },
     )
@@ -700,7 +708,7 @@ impl Store {
     Ok(memory)
   }
 
-  /// A merge within a transaction: the new row starts a lineage and keeps the most the merged rows had
+  /// A merge of active rows within a transaction: the new row starts a lineage and keeps the most the merged rows had
   /// earned; each merged row becomes superseded, pointing at it.
   pub(crate) async fn merge_in(
     &self,
@@ -732,6 +740,11 @@ impl Store {
       let status = row.status()?;
       if !status.is_live() {
         return Err(Fault::Conflict(format!("Memory {id} is {}; a merge takes live rows.", status.name())));
+      }
+      if status == MemoryStatus::Pending {
+        return Err(Fault::Conflict(format!(
+          "Memory {id} is pending; approve or close it before a merge takes it."
+        )));
       }
       super::held::held(&row, "merge")?;
       super::held::fixed(&row, "merge")?;
@@ -965,7 +978,7 @@ impl Store {
     sqlx::query("UPDATE memories SET status = 'retracted', valid_to = $2, reason = $3 WHERE id = $1")
       .bind(id)
       .bind(at)
-      .bind(&body.reason)
+      .bind(body.reason.as_deref().or(old.hold_reason()))
       .execute(&mut *tx)
       .await?;
     let memory = self.member_of(&mut *tx, brain_id, id).await?;
@@ -973,9 +986,10 @@ impl Store {
     Ok(memory)
   }
 
-  /// A closed lineage restored: a new active version written after its newest version, which is `done` or
+  /// A closed lineage restored: a new version written after its newest version, which is `done` or
   /// `invalidated` and stays as it was with what its close wrote; the new version takes the restorer's labels
-  /// where it names them, else the closed row's.
+  /// where it names them, else the closed row's. It is active, or `pending` still where the row was closed
+  /// while held back.
   pub async fn memory_restore(&self, brain_id: i64, id: i64, body: &Restoration) -> Held<Memory> {
     given("actorName", &body.actor_name)?;
     if let Some(words) = &body.text {
@@ -1019,6 +1033,7 @@ impl Store {
       }
     }
     let subject_ids = subject_ids_of(&mut tx, &[id]).await?;
+    let status = if closed.pending_by.is_some() { MemoryStatus::Pending } else { MemoryStatus::Active };
     let new_id = insert_row(
       &mut tx,
       NewRow {
@@ -1028,7 +1043,7 @@ impl Store {
         text: body.text.as_ref().unwrap_or(&closed.text),
         layer_id: closed.layer_id,
         position: closed.position,
-        status: MemoryStatus::Active.name(),
+        status: status.name(),
         lineage_id: Some(closed.lineage_id),
         valid_from: at,
         recall_condition: closed.recall_condition.as_deref(),
@@ -1044,6 +1059,8 @@ impl Store {
         created_at: at,
         marks: Marks::of(&closed),
         node: closed.node,
+        reason: closed.hold_reason(),
+        pending_by: closed.pending_by.as_deref(),
         ..Default::default()
       },
     )
@@ -1140,6 +1157,20 @@ impl Store {
     if row.node && body.status == MemoryStatus::Pending {
       return Err(Fault::Conflict(format!("Memory {id} is a node; a node is never held back as pending.")));
     }
+    if body.status == MemoryStatus::Pending {
+      if !ORDER_TYPES.contains(&row.kind.as_str()) {
+        return Err(Fault::Conflict(format!(
+          "Memory {id} is a {}; only a {} is held back as pending.",
+          row.kind,
+          ORDER_TYPES.join(" or a ")
+        )));
+      }
+      if body.reason.is_none() {
+        return Err(Fault::BadRequest(
+          "reason is missing; a memory is held back with the reason it is held for.".to_owned(),
+        ));
+      }
+    }
     let at = body.at.unwrap_or_else(now);
     if row.node && !body.status.is_live() {
       not_always(&row)?;
@@ -1150,14 +1181,22 @@ impl Store {
       MemoryStatus::Done | MemoryStatus::Invalidated | MemoryStatus::Retracted => (Some(at), Some(now())),
       _ => (None, None),
     };
+    // A row closed while held back keeps who held it, and why where the close gives no reason of its own.
+    let (pending_by, reason) = match body.status {
+      MemoryStatus::Pending => (Some(body.actor_name.as_str()), body.reason.as_deref()),
+      MemoryStatus::Active => (None, body.reason.as_deref()),
+      _ => (row.pending_by.as_deref(), body.reason.as_deref().or(row.hold_reason())),
+    };
     sqlx::query(
-      "UPDATE memories SET status = $2, valid_to = $3, superseded_at = $4, reason = $5 WHERE id = $1",
+      "UPDATE memories SET status = $2, valid_to = $3, superseded_at = $4, reason = $5, pending_by = $6 \
+       WHERE id = $1",
     )
     .bind(id)
     .bind(body.status.name())
     .bind(valid_to)
     .bind(superseded_at)
-    .bind(&body.reason)
+    .bind(reason)
+    .bind(pending_by)
     .execute(&mut *tx)
     .await?;
     let memory = self.member_of(&mut *tx, brain_id, id).await?;
