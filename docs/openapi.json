@@ -239,6 +239,11 @@
             "$ref": "#/components/schemas/Order",
             "description": "The order given first."
           },
+          "reopened": {
+            "default": false,
+            "description": "Whether the owner was told of the pair and one of the two has since been approved, unfixed or worded anew.",
+            "type": "boolean"
+          },
           "second": {
             "$ref": "#/components/schemas/Order"
           },
@@ -269,12 +274,13 @@
           "second",
           "subjectIds",
           "vectorSimilarity",
-          "wordShare"
+          "wordShare",
+          "reopened"
         ],
         "type": "object"
       },
       "ConflictsSettled": {
-        "description": "Pairs of orders judged alike, so that no later reading offers them while neither order changes.",
+        "description": "Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken\nonly of a pair with an order held back or fixed.",
         "properties": {
           "pairs": {
             "description": "Each pair as its two memory ids.",
@@ -5555,6 +5561,23 @@
                 "null"
               ]
             }
+          },
+          {
+            "description": "The pairs settled so, both orders live, in place of those still to judge.",
+            "in": "query",
+            "name": "verdict",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/OrderVerdict"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The pairs settled so, both orders live, in place of those still to judge."
+            }
           }
         ],
         "responses": {
@@ -5584,7 +5607,7 @@
             "$ref": "#/components/responses/NotFound"
           }
         },
-        "summary": "The pairs of the owner's live orders about one person or room that may contradict each other.",
+        "summary": "The pairs of the owner's live orders about one person or room that may contradict each other, or those settled by the verdict named.",
         "tags": [
           "writing"
         ],
@@ -5643,6 +5666,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         },
         "summary": "Record what the two orders of each pair were judged to be, so no later reading offers them while neither changes.",
@@ -5653,7 +5679,8 @@
           "bad-request",
           "unauthorized",
           "forbidden",
-          "not-found"
+          "not-found",
+          "conflict"
         ],
         "x-console": "closed"
       }
@@ -12332,7 +12359,7 @@
       "route": "POST /brains/{brainId}/consolidated"
     },
     {
-      "description": "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, hold back the one given first of two that do and tell the owner.",
+      "description": "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, hold back the one given first of two that do and tell the owner. A reopened pair is asked of the owner. With verdict, the live pairs settled so.",
       "input": {
         "description": "A brain and what a route of it takes.",
         "properties": {
@@ -12347,6 +12374,17 @@
               "integer",
               "null"
             ]
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pairs settled so, both orders live, in place of those still to judge."
           }
         },
         "required": [
@@ -12364,7 +12402,7 @@
       "route": "GET /brains/{brainId}/conflicts"
     },
     {
-      "description": "Record what pairs of the owner's orders were judged to be, together where both can be kept or told where they contradict and the owner was told, so no later reading offers them while neither changes.",
+      "description": "Record what pairs of the owner's orders were judged to be, together where both can be kept or told where they contradict, one is held back or fixed and the owner was told, so no later reading offers them while neither changes.",
       "input": {
         "description": "A brain and what a route of it takes.",
         "properties": {

@@ -98,7 +98,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The pairs of the owner's live orders about one person or room that may contradict each other. */
+        /** The pairs of the owner's live orders about one person or room that may contradict each other, or those settled by the verdict named. */
         get: operations["listConflicts"];
         put?: never;
         post?: never;
@@ -1043,6 +1043,11 @@ export interface components {
         ConflictCandidate: {
             /** @description The order given first. */
             first: components["schemas"]["Order"];
+            /**
+             * @description Whether the owner was told of the pair and one of the two has since been approved, unfixed or worded anew.
+             * @default false
+             */
+            reopened: boolean;
             second: components["schemas"]["Order"];
             /** @description The people and rooms the two share. */
             subjectIds: number[];
@@ -1057,7 +1062,10 @@ export interface components {
              */
             wordShare: number;
         };
-        /** @description Pairs of orders judged alike, so that no later reading offers them while neither order changes. */
+        /**
+         * @description Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken
+         *     only of a pair with an order held back or fixed.
+         */
         ConflictsSettled: {
             /** @description Each pair as its two memory ids. */
             pairs: number[][];
@@ -3623,6 +3631,8 @@ export interface operations {
             query?: {
                 /** @description Fifty where none is given, at most five hundred. */
                 limit?: number | null;
+                /** @description The pairs settled so, both orders live, in place of those still to judge. */
+                verdict?: components["schemas"]["OrderVerdict"] | null;
             };
             header?: never;
             path: {
@@ -3675,6 +3685,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     markConsolidated: {

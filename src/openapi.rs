@@ -872,7 +872,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       path: "/brains/{brainId}/conflicts",
       id: "listConflicts",
       tag: "writing",
-      summary: "The pairs of the owner's live orders about one person or room that may contradict each other.",
+      summary: "The pairs of the owner's live orders about one person or room that may contradict each other, or those settled by the verdict named.",
       parameters: {
         let mut parameters = brain(g);
         parameters.extend(query::<ConflictsQuery>(g));
@@ -891,7 +891,7 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
       parameters: brain(g),
       body: body::<ConflictsSettled>(g),
       answers: vec![(200, json_answer::<Recorded>(g))],
-      codes: vec![BadRequest, NotFound],
+      codes: vec![BadRequest, NotFound, Conflict],
       ..Default::default()
     },
     Route {

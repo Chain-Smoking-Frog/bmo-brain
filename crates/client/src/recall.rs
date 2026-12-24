@@ -723,6 +723,9 @@ pub struct ConflictsQuery {
   /// Fifty where none is given, at most five hundred.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub limit: Option<i64>,
+  /// The pairs settled so, both orders live, in place of those still to judge.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub verdict: Option<OrderVerdict>,
 }
 
 /// Pairs of rows a reader judged to say two different things, so no later reading offers them.
@@ -746,6 +749,9 @@ pub struct ConflictCandidate {
   pub vector_similarity: Option<f64>,
   /// The Jaccard overlap of their stems.
   pub word_share: f64,
+  /// Whether the owner was told of the pair and one of the two has since been approved, unfixed or worded anew.
+  #[serde(default)]
+  pub reopened: bool,
 }
 
 /// What two orders that may contradict each other were judged to be.
@@ -771,7 +777,8 @@ impl OrderVerdict {
   }
 }
 
-/// Pairs of orders judged alike, so that no later reading offers them while neither order changes.
+/// Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken
+/// only of a pair with an order held back or fixed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictsSettled {

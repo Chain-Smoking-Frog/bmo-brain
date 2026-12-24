@@ -6,22 +6,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bmo_brain_client::{
-  ConflictCandidate, ConflictsSettled, Memory, MemoryStatus, Order, Rules, Source, Wording,
+  ConflictCandidate, ConflictsQuery, ConflictsSettled, Memory, MemoryStatus, Order, OrderVerdict, Rules,
+  Source, Wording,
 };
 use sqlx::PgConnection;
 
 use super::brains::brain_of;
-use super::duplicates::{CANDIDATES, CANDIDATES_MOST, Listed};
+use super::duplicates::{CANDIDATES, CANDIDATES_MOST, Found, Listed, Verdict};
 use super::vectors::{cut, dot, row_text, unit};
 use super::versions::EARLIER_THAN_LIVE;
 use super::words::{index_words, overlap, row_stems};
-use super::{Held, Store, limit_within};
+use super::{Fault, Held, Store, limit_within};
 
 /// The types an order is written as.
 pub(super) const ORDER_TYPES: [&str; 2] = ["rule", "situation"];
 
 /// The types of the subjects an order is about.
 const ORDER_SUBJECTS: [&str; 2] = ["person", "room"];
+
+/// The verdict of a pair its owner was told of and one of whose orders has changed since; no caller gives it.
+pub(super) const REOPENED: &str = "reopened";
 
 /// The newest orders about a new one's subjects that it is compared with, and the most answered beside it.
 const RELATED_READ: i64 = 500;
@@ -37,38 +41,21 @@ fn on_one_topic(rules: &Rules, words: f64, vector: Option<f64>) -> bool {
 }
 
 impl Store {
-  /// The order conflict candidates of a brain, closest first, at most the limit.
-  pub async fn conflicts(&self, brain_id: i64, limit: Option<i64>) -> Held<Vec<ConflictCandidate>> {
-    let limit = limit_within(limit, CANDIDATES, CANDIDATES_MOST)?;
+  /// The order conflict candidates of a brain, the reopened first and then closest first, or the pairs settled by
+  /// the verdict named; at most the limit.
+  pub async fn conflicts(&self, brain_id: i64, query: &ConflictsQuery) -> Held<Vec<ConflictCandidate>> {
+    let limit = limit_within(query.limit, CANDIDATES, CANDIDATES_MOST)?;
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
     index_words(&mut tx, brain_id).await?;
-    let listed: Vec<Listed> = sqlx::query_as(
-      "SELECT subject_id, id, words FROM ( \
-         SELECT ms.subject_id, m.id, m.words, \
-           ROW_NUMBER() OVER (PARTITION BY ms.subject_id ORDER BY m.id DESC) AS place \
-         FROM memory_subjects ms JOIN memories m ON m.id = ms.memory_id JOIN subjects s ON s.id = ms.subject_id \
-         WHERE m.brain_id = $1 AND m.status = 'active' AND NOT m.node AND m.held_by IS NULL \
-           AND m.type = ANY($2) AND m.labels->>'source' = 'owner' AND s.type = ANY($3) \
-       ) ranked WHERE place <= $4 ORDER BY subject_id, id",
-    )
-    .bind(brain_id)
-    .bind(ORDER_TYPES.map(str::to_owned).to_vec())
-    .bind(ORDER_SUBJECTS.map(str::to_owned).to_vec())
-    .bind(self.rules.duplicate_rows_per_subject.max(2))
-    .fetch_all(&mut *tx)
-    .await?;
-    let mut found = self.pairs_among(listed, |words, vector| on_one_topic(&self.rules, words, vector));
-    let settled: BTreeSet<(i64, i64)> = sqlx::query_as(
-      "SELECT v.first_id, v.second_id FROM order_verdicts v JOIN memories m ON m.id = v.first_id \
-       WHERE m.brain_id = $1",
-    )
-    .bind(brain_id)
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .collect();
-    found.retain(|pair| !settled.contains(&(pair.first, pair.second)));
+    let judged = orders_judged(&mut tx, brain_id).await?;
+    let mut found = match query.verdict {
+      Some(verdict) => {
+        let settled = judged.into_iter().filter(|row| row.2 == verdict.name()).collect();
+        self.pairs_judged(&mut tx, settled, Some(&ORDER_SUBJECTS)).await?
+      }
+      None => self.orders_to_judge(&mut tx, brain_id, judged).await?,
+    };
     found.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     let ids: BTreeSet<i64> = found.iter().flat_map(|pair| [pair.first, pair.second]).collect();
     let orders = self.orders_of(&mut tx, brain_id, &ids.into_iter().collect::<Vec<_>>()).await?;
@@ -84,6 +71,7 @@ impl Store {
           subject_ids: pair.subjects,
           vector_similarity: pair.vector,
           word_share: pair.words,
+          reopened: pair.open,
         })
       })
       .collect();
@@ -91,9 +79,51 @@ impl Store {
     Ok(candidates)
   }
 
-  /// The pairs of orders judged alike, answered with how many of them are two rows of this brain.
+  /// The reopened pairs, whatever their closeness and source, then the owner's orders on one topic that no verdict
+  /// settles.
+  async fn orders_to_judge(
+    &self,
+    conn: &mut PgConnection,
+    brain_id: i64,
+    judged: Vec<Verdict>,
+  ) -> Held<Vec<Found>> {
+    let listed: Vec<Listed> = sqlx::query_as(
+      "SELECT subject_id, id, words FROM ( \
+         SELECT ms.subject_id, m.id, m.words, \
+           ROW_NUMBER() OVER (PARTITION BY ms.subject_id ORDER BY m.id DESC) AS place \
+         FROM memory_subjects ms JOIN memories m ON m.id = ms.memory_id JOIN subjects s ON s.id = ms.subject_id \
+         WHERE m.brain_id = $1 AND m.status = 'active' AND NOT m.node AND m.held_by IS NULL \
+           AND m.type = ANY($2) AND m.labels->>'source' = 'owner' AND s.type = ANY($3) \
+       ) ranked WHERE place <= $4 ORDER BY subject_id, id",
+    )
+    .bind(brain_id)
+    .bind(ORDER_TYPES.map(str::to_owned).to_vec())
+    .bind(ORDER_SUBJECTS.map(str::to_owned).to_vec())
+    .bind(self.rules.duplicate_rows_per_subject.max(2))
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut fresh = self.pairs_among(listed, |words, vector| on_one_topic(&self.rules, words, vector));
+    let known: BTreeSet<(i64, i64)> = judged.iter().map(|row| (row.0, row.1)).collect();
+    fresh.retain(|pair| !known.contains(&(pair.first, pair.second)));
+    let reopened = judged.into_iter().filter(|row| row.2 == REOPENED).collect();
+    let mut found = self.pairs_judged(conn, reopened, Some(&ORDER_SUBJECTS)).await?;
+    found.append(&mut fresh);
+    Ok(found)
+  }
+
+  /// The pairs of orders judged alike, answered with how many of them are two rows of this brain. A pair is `told`
+  /// only where one of its orders is held back or fixed: two left as they are would stand settled and unseen.
   pub async fn settle_conflicts(&self, brain_id: i64, body: &ConflictsSettled) -> Held<i64> {
-    self.judge_pairs(brain_id, "order_verdicts", &body.pairs, body.verdict.name()).await
+    let mut tx = self.begin().await?;
+    brain_of(&mut tx, brain_id).await?;
+    if body.verdict == OrderVerdict::Told {
+      told_of(&mut tx, brain_id, &body.pairs).await?;
+    }
+    let judged = self
+      .judge_pairs(&mut tx, brain_id, "order_verdicts", &body.pairs, body.verdict.name())
+      .await?;
+    self.commit(tx).await?;
+    Ok(judged)
   }
 
   /// These rows as orders, by id: each with its wordings across its versions and the orders merged into it. A
@@ -193,6 +223,75 @@ impl Store {
     let embedded = self.embed_words(vec![cut(&row_text(text, condition), most)]).await;
     embedded.values().next().and_then(|vector| unit(vector))
   }
+}
+
+/// The pairs of a brain's live orders that hold a verdict.
+async fn orders_judged(conn: &mut PgConnection, brain_id: i64) -> Held<Vec<Verdict>> {
+  Ok(
+    sqlx::query_as(
+      "SELECT v.first_id, v.second_id, v.verdict, a.words, b.words FROM order_verdicts v \
+       JOIN memories a ON a.id = v.first_id JOIN memories b ON b.id = v.second_id \
+       WHERE a.brain_id = $1 AND a.status = 'active' AND b.status = 'active' \
+         AND a.type = ANY($2) AND b.type = ANY($2)",
+    )
+    .bind(brain_id)
+    .bind(ORDER_TYPES.map(str::to_owned).to_vec())
+    .fetch_all(conn)
+    .await?,
+  )
+}
+
+/// Refuses the pairs where one is two rows of the brain, neither held back nor fixed. The rows stay locked, so no
+/// approval passes between this reading and the verdict; the lock lets a verdict that names them be written.
+async fn told_of(conn: &mut PgConnection, brain_id: i64, pairs: &[[i64; 2]]) -> Held<()> {
+  let kept: BTreeMap<i64, bool> = sqlx::query_as(
+    "SELECT id, fixed OR (status = 'pending' AND pending_by IS NOT NULL) FROM memories \
+     WHERE brain_id = $1 AND id = ANY($2) ORDER BY id FOR NO KEY UPDATE",
+  )
+  .bind(brain_id)
+  .bind(pairs.as_flattened())
+  .fetch_all(conn)
+  .await?
+  .into_iter()
+  .collect();
+  for [one, other] in pairs {
+    if one != other && kept.get(one) == Some(&false) && kept.get(other) == Some(&false) {
+      return Err(Fault::Conflict(format!(
+        "Neither memory {one} nor memory {other} is held back or fixed; hold one back before the pair is told."
+      )));
+    }
+  }
+  Ok(())
+}
+
+/// The pairs of a row its owner was told of, to be judged again: what settled them, a hold or a fix, is lifted.
+pub(super) async fn reopen(conn: &mut PgConnection, id: i64) -> Held<()> {
+  sqlx::query(
+    "UPDATE order_verdicts SET verdict = $2 WHERE verdict = 'told' AND (first_id = $1 OR second_id = $1)",
+  )
+  .bind(id)
+  .bind(REOPENED)
+  .execute(conn)
+  .await?;
+  Ok(())
+}
+
+/// The pairs of the rows a new row follows that were told of or reopened, reopened with the new row in their place.
+/// A pair with an order still held back is read by no list until that order is approved.
+pub(super) async fn reopen_as(conn: &mut PgConnection, from: &[i64], id: i64) -> Held<()> {
+  sqlx::query(
+    "INSERT INTO order_verdicts (first_id, second_id, verdict) \
+     SELECT DISTINCT p.other, $2, $3 FROM ( \
+       SELECT CASE WHEN first_id = ANY($1) THEN second_id ELSE first_id END AS other FROM order_verdicts \
+       WHERE verdict IN ('told', $3) AND (first_id = ANY($1) OR second_id = ANY($1)) \
+     ) p WHERE NOT (p.other = ANY($1))",
+  )
+  .bind(from)
+  .bind(id)
+  .bind(REOPENED)
+  .execute(conn)
+  .await?;
+  Ok(())
 }
 
 /// The newest live orders about a person or a room the written row is about, whatever their source, less that

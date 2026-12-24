@@ -448,7 +448,7 @@ pub fn tools() -> Vec<BrainTool> {
     ),
     tool(
       "brain_conflicts",
-      "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, hold back the one given first of two that do and tell the owner.",
+      "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, hold back the one given first of two that do and tell the owner. A reopened pair is asked of the owner. With verdict, the live pairs settled so.",
       "GET /brains/{brainId}/conflicts",
       |client, Within { brain_id, body }: Within<ConflictsQuery>| async move {
         client.conflicts(brain_id, &body).await
@@ -456,7 +456,7 @@ pub fn tools() -> Vec<BrainTool> {
     ),
     tool(
       "brain_conflicts_settled",
-      "Record what pairs of the owner's orders were judged to be, together where both can be kept or told where they contradict and the owner was told, so no later reading offers them while neither changes.",
+      "Record what pairs of the owner's orders were judged to be, together where both can be kept or told where they contradict, one is held back or fixed and the owner was told, so no later reading offers them while neither changes.",
       "POST /brains/{brainId}/conflicts/settled",
       |client, Within { brain_id, body }: Within<ConflictsSettled>| async move {
         client.conflicts_settled(brain_id, &body).await

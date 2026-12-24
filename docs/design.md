@@ -418,9 +418,18 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   row and one written behind a live one are left out. The one given first is `first`. Rewording an order moves neither
   its `givenAt` nor its place in the pair, and whether a wording changed what is asked is the agent's to read.
 - **Its verdicts are its own.** A pair is settled as `together`, both can be kept, or `told`, they contradict and
-  their owner was told, and is offered no more while neither order changes. A new version of either brings it back,
-  and lifting the fix of either brings back a pair that was `told`. A pair of duplicates judged apart is still a
-  candidate here, and a settled pair may still be a duplicate candidate.
+  their owner was told, and is offered no more while neither order changes. A pair of duplicates judged apart is
+  still a candidate here, and a settled pair may still be a duplicate candidate.
+- **`told` is taken only of a pair with an order held back or fixed.** Of two orders both followed and free to be
+  held back the whole call is refused, and the pair stays a candidate.
+- **A pair told of comes back `reopened` once it changes:** as its held-back order is approved, a fix on either is
+  lifted, or either is followed by a new row, a version, a merge, a restoration or a brain file's row of its key.
+  While one of the two is still held back it waits unlisted. Reopened pairs stand first and are answered whatever
+  their closeness and their orders' source. A pair settled as `together` whose order is worded anew is an ordinary
+  candidate again.
+- **Settled pairs are read by their verdict.** Asked with `together` or `told`, the brain answers the pairs settled
+  so whose orders are both live. A pair told of whose fixed order kept both live is read there, so two live orders
+  whose owner was told of them are always in one list or the other.
 - **An order beside a new one is read more widely.** A sleep pairs the orders of the source `owner` alone; the orders
   answered beside one the owner has just given (「Rooms, people and rules」) are of any source. Both are compared by
   their text and recall condition.

@@ -818,15 +818,25 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         .await
         .map(|folded| json!({ "clearedCount": folded.cleared_count }))
     }
-    "brain_conflicts" => client
-      .conflicts(
-        brain,
-        &ConflictsQuery {
-          limit: integer(arguments, "limit"),
+    "brain_conflicts" => {
+      let verdict = match string(arguments, "verdict") {
+        None => None,
+        Some(named) => match OrderVerdict::named(&named) {
+          None => return Ok(Answer::refusal("verdict is together or told")),
+          known => known,
         },
-      )
-      .await
-      .map(|pairs| conflict_pairs(&pairs)),
+      };
+      client
+        .conflicts(
+          brain,
+          &ConflictsQuery {
+            limit: integer(arguments, "limit"),
+            verdict,
+          },
+        )
+        .await
+        .map(|pairs| conflict_pairs(&pairs))
+    }
     "brain_duplicates" => client
       .duplicates(
         brain,
@@ -913,7 +923,7 @@ fn conflict_pairs(pairs: &[ConflictCandidate]) -> Value {
     "pairs": pairs.iter().map(|pair| json!({
       "first": listed_order(&pair.first), "second": listed_order(&pair.second),
       "subjectIds": pair.subject_ids, "vectorSimilarity": pair.vector_similarity,
-      "wordShare": pair.word_share,
+      "wordShare": pair.word_share, "reopened": pair.reopened,
     })).collect::<Vec<_>>()
   })
 }

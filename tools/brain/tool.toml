@@ -151,7 +151,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_conflicts"
 title = "Order conflict candidates"
-description = "Pairs of the owner's live orders about one person or room that may contradict each other, closest first, each with when it was given and its wordings; read before the duplicates."
+description = "Pairs of the owner's live orders about one person or room that may contradict each other, reopened pairs first and then closest first, each with when it was given and its wordings; read before the duplicates. With verdict, the live pairs settled so."
 input = "brain_conflicts.json"
 manual = "manual.md"
 hints = { read_only = true }
@@ -162,7 +162,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_settled"
 title = "Settle order pairs"
-description = "Record what pairs of the owner's orders were judged to be, so brain_conflicts offers them no more while neither changes: together where both can be kept, told where they contradict and the owner was told."
+description = "Record what pairs of the owner's orders were judged to be, so brain_conflicts offers them no more while neither changes: together where both can be kept, told where they contradict, one is held back or fixed and the owner was told."
 input = "brain_settled.json"
 manual = "manual.md"
 hints = { idempotent = true }

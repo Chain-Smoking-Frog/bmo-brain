@@ -11,7 +11,7 @@ use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
 
 use super::brains::{brain_of, event_scope, given};
-use super::conflicts::ORDER_TYPES;
+use super::conflicts::{ORDER_TYPES, reopen, reopen_as};
 use super::filter::{Filter, order, push_page};
 use super::layers::layer_of;
 use super::misses::Asked;
@@ -687,6 +687,7 @@ impl Store {
       .execute(&mut *tx)
       .await?;
     link_subjects(&mut *tx, new_id, &subject_ids).await?;
+    reopen_as(&mut *tx, &[id], new_id).await?;
     if old.node {
       succeed(&mut *tx, &[id], new_id).await?;
     } else {
@@ -875,6 +876,7 @@ impl Store {
       .execute(&mut *tx)
       .await?;
     link_subjects(&mut *tx, new_id, &subject_ids).await?;
+    reopen_as(&mut *tx, &ids, new_id).await?;
     let from: Vec<i64> = merged.iter().map(|row| row.lineage_id).collect();
     let into = self.row_of(&mut *tx, brain_id, new_id, false).await?.lineage_id;
     self.follow_lineages(&mut *tx, brain_id, &from, &[into]).await?;
@@ -1078,6 +1080,7 @@ impl Store {
     )
     .await?;
     link_subjects(&mut tx, new_id, &subject_ids).await?;
+    reopen_as(&mut tx, &[id], new_id).await?;
     if closed.node {
       succeed(&mut tx, &[id], new_id).await?;
     } else {
@@ -1131,12 +1134,7 @@ impl Store {
     }
     // What kept the row as it was is gone, so a contradiction its owner was told of is judged again.
     if row.fixed && !fixed {
-      sqlx::query(
-        "DELETE FROM order_verdicts WHERE verdict = 'told' AND (first_id = $1 OR second_id = $1)",
-      )
-      .bind(row.id)
-      .execute(&mut *tx)
-      .await?;
+      reopen(&mut *tx, row.id).await?;
     }
     let memory = self.member_of(&mut *tx, row.brain_id, row.id).await?;
     if row.fixed != fixed {
@@ -1220,6 +1218,9 @@ impl Store {
     .bind(pending_by)
     .execute(&mut *tx)
     .await?;
+    if was == MemoryStatus::Pending && body.status == MemoryStatus::Active {
+      reopen(&mut *tx, id).await?;
+    }
     let memory = self.member_of(&mut *tx, brain_id, id).await?;
     publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &memory).await?;
     Ok(memory)

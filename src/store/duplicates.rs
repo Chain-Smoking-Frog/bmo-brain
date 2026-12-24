@@ -8,6 +8,7 @@ use bmo_brain_client::DuplicateCandidate;
 use sqlx::PgConnection;
 
 use super::brains::brain_of;
+use super::conflicts::REOPENED;
 use super::vectors::dot;
 use super::words::{index_words, overlap};
 use super::{Held, Store, UNCOMPARED, limit_within, rows_of};
@@ -17,15 +18,15 @@ pub(super) const CANDIDATES: i64 = 50;
 pub(super) const CANDIDATES_MOST: i64 = 500;
 
 /// A judged pair: its two ids, the verdict, and each row's stems.
-type Verdict = (i64, i64, String, Option<Vec<String>>, Option<Vec<String>>);
+pub(super) type Verdict = (i64, i64, String, Option<Vec<String>>, Option<Vec<String>>);
 
 /// A live row as one of its subjects lists it: the subject's id, the row's, and the row's stems.
 pub(super) type Listed = (i64, i64, Option<Vec<String>>);
 
 /// A pair found: the two rows' ids, the older first, with the closeness that made it a candidate.
 pub(super) struct Found {
-  /// Whether a tending left it for the agent to judge.
-  open: bool,
+  /// Whether its verdict left it to be judged: open by a tending, or reopened by a change to one of two orders.
+  pub(super) open: bool,
   pub(super) first: i64,
   pub(super) second: i64,
   pub(super) subjects: Vec<i64>,
@@ -88,20 +89,23 @@ impl Store {
 
   /// The pairs judged to say two different things, answered with how many of them are two rows of this brain.
   pub async fn judge_apart(&self, brain_id: i64, pairs: &[[i64; 2]]) -> Held<i64> {
-    self.judge_pairs(brain_id, "pair_verdicts", pairs, "apart").await
+    let mut tx = self.begin().await?;
+    brain_of(&mut tx, brain_id).await?;
+    let judged = self.judge_pairs(&mut tx, brain_id, "pair_verdicts", pairs, "apart").await?;
+    self.commit(tx).await?;
+    Ok(judged)
   }
 
   /// A verdict kept in its table for each pair that is two rows of this brain, over any it had, the lower id
   /// first; how many were.
   pub(super) async fn judge_pairs(
     &self,
+    conn: &mut PgConnection,
     brain_id: i64,
     table: &'static str,
     pairs: &[[i64; 2]],
     verdict: &str,
   ) -> Held<i64> {
-    let mut tx = self.begin().await?;
-    brain_of(&mut tx, brain_id).await?;
     let (first, second): (Vec<i64>, Vec<i64>) = pairs.iter().map(|[a, b]| (*a.min(b), *a.max(b))).unzip();
     let judged = sqlx::query(&format!(
       "INSERT INTO {table} (first_id, second_id, verdict) \
@@ -116,9 +120,8 @@ impl Store {
     .bind(first)
     .bind(second)
     .bind(verdict)
-    .execute(&mut *tx)
+    .execute(conn)
     .await?;
-    self.commit(tx).await?;
     Ok(i64::try_from(judged.rows_affected()).unwrap_or(i64::MAX))
   }
 
@@ -149,23 +152,39 @@ impl Store {
     let judged: BTreeSet<(i64, i64)> = verdicts.iter().map(|row| (row.0, row.1)).collect();
     found.retain(|pair| !judged.contains(&(pair.first, pair.second)));
     let open: Vec<_> = verdicts.into_iter().filter(|row| row.2 == "open").collect();
-    let ids: Vec<i64> = open.iter().flat_map(|row| [row.0, row.1]).collect();
+    let mut ahead = self.pairs_judged(conn, open, None).await?;
+    ahead.append(found);
+    *found = ahead;
+    Ok(())
+  }
+
+  /// Judged pairs as pairs found, closest first, marked `open` by a verdict that leaves them to be judged, each
+  /// with the subjects the two share, of the types named where any are.
+  pub(super) async fn pairs_judged(
+    &self,
+    conn: &mut PgConnection,
+    judged: Vec<Verdict>,
+    subject_types: Option<&[&str]>,
+  ) -> Held<Vec<Found>> {
+    let ids: Vec<i64> = judged.iter().flat_map(|row| [row.0, row.1]).collect();
     let units = self.units_of(&ids);
     let shared: Vec<(i64, i64)> = sqlx::query_as(
-      "SELECT memory_id, subject_id FROM memory_subjects WHERE memory_id = ANY($1) ORDER BY subject_id",
+      "SELECT ms.memory_id, ms.subject_id FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
+       WHERE ms.memory_id = ANY($1) AND ($2::text[] IS NULL OR s.type = ANY($2)) ORDER BY ms.subject_id",
     )
     .bind(&ids)
+    .bind(subject_types.map(|types| types.iter().map(|kind| (*kind).to_owned()).collect::<Vec<_>>()))
     .fetch_all(conn)
     .await?;
     let about = |id: i64| -> BTreeSet<i64> {
       shared.iter().filter(|(memory, _)| *memory == id).map(|(_, subject)| *subject).collect()
     };
-    let mut ahead: Vec<Found> = open
+    let mut found: Vec<Found> = judged
       .into_iter()
-      .map(|(first, second, _, a, b)| {
+      .map(|(first, second, verdict, a, b)| {
         let stems = |words: Option<Vec<String>>| words.unwrap_or_default().into_iter().collect();
         Found {
-          open: true,
+          open: ["open", REOPENED].contains(&verdict.as_str()),
           first,
           second,
           subjects: about(first).intersection(&about(second)).copied().collect(),
@@ -174,10 +193,8 @@ impl Store {
         }
       })
       .collect();
-    ahead.sort_by(|a, b| b.closeness().total_cmp(&a.closeness()).then(a.first.cmp(&b.first)));
-    ahead.append(found);
-    *found = ahead;
-    Ok(())
+    found.sort_by(|a, b| b.closeness().total_cmp(&a.closeness()).then(a.first.cmp(&b.first)));
+    Ok(found)
   }
 
   async fn pairs(&self, conn: &mut PgConnection, brain_id: i64) -> Held<Vec<Found>> {

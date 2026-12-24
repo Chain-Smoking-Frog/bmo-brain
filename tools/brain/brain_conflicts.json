@@ -9,6 +9,17 @@
       ],
       "minimum": 1,
       "maximum": 500
+    },
+    "verdict": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "together",
+        "told",
+        null
+      ]
     }
   }
 }

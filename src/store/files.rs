@@ -9,6 +9,7 @@ use rusqlite::{Connection, params};
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
+use super::conflicts::reopen_as;
 use super::nodes::{
   ALWAYS_KEY, Embedded, Link, hold_nodes, inherit, link, links_by_row, node_kind, node_text, say,
   standing_node,
@@ -582,6 +583,7 @@ async fn inject_memory(
         .execute(&mut *conn)
         .await?;
       link_subjects(&mut *conn, new_id, &subject_ids).await?;
+      reopen_as(&mut *conn, &[old.id], new_id).await?;
       if maps.tied {
         link(&mut *conn, new_id, &ties).await?;
       } else {

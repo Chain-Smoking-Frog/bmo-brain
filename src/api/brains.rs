@@ -478,7 +478,7 @@ async fn conflicts(
   Key(id): Key<i64>,
   Query(query): Query<ConflictsQuery>,
 ) -> Answer<Json<Vec<ConflictCandidate>>> {
-  Ok(Json(brain.store.conflicts(id, query.limit).await?))
+  Ok(Json(brain.store.conflicts(id, &query).await?))
 }
 
 async fn conflicts_settled(
