@@ -206,6 +206,15 @@ impl Store {
     i64::try_from(self.readings.line().waiting.len()).unwrap_or(i64::MAX)
   }
 
+  /// The most rows a reading that begins now judges.
+  pub(super) fn rows_to_read(&self) -> i64 {
+    if self.reads_waiting() == 0 {
+      self.rules.read_rows_quiet
+    } else {
+      self.rules.read_rows_busy
+    }
+  }
+
   /// Whether an answered ask is read again.
   pub(super) fn reads(&self) -> bool {
     self.readings.model.is_some()
@@ -421,9 +430,15 @@ impl Store {
     Ok(true)
   }
 
-  /// The first `read_rows` of the scored rows by score, those the answer did not rank asked of the reranker now,
+  /// The first `most` of the scored rows by score, those the answer did not rank asked of the reranker now,
   /// `rank_turn` to an ask and one ask of the process at a time; each with the text its live row has.
-  async fn best(&self, brain_id: i64, words: &str, mut scored: Vec<Scored>) -> Held<Vec<Candidate>> {
+  async fn best(
+    &self,
+    brain_id: i64,
+    words: &str,
+    mut scored: Vec<Scored>,
+    most: i64,
+  ) -> Held<Vec<Candidate>> {
     let lineages: Vec<i64> = scored.iter().map(|row| row.lineage).collect();
     let mut conn = self.connection().await?;
     let live: HashMap<i64, MemoryRow> = self
@@ -456,7 +471,7 @@ impl Store {
     }
     let by = |row: &Scored| score(&self.rules, &row.signals);
     scored.sort_by(|a, b| by(b).total_cmp(&by(a)));
-    let most = usize::try_from(self.rules.read_rows.max(0)).unwrap_or(0);
+    let most = usize::try_from(most.max(0)).unwrap_or(0);
     Ok(
       scored
         .iter()
@@ -475,7 +490,8 @@ impl Store {
   /// the order, each question waited for `wait` milliseconds; none where no question answered.
   async fn judged(&self, question: &mut Question, scored: Vec<Scored>, wait: i64) -> Option<Judged> {
     let model = self.readings.model.as_ref()?;
-    question.candidates = match self.best(question.brain_id, &question.words, scored).await {
+    let most = self.rows_to_read();
+    question.candidates = match self.best(question.brain_id, &question.words, scored, most).await {
       Ok(candidates) => candidates,
       Err(why) => {
         eprintln!("bmo-brain: an ask is not read: {why}");

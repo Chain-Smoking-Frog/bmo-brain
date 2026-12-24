@@ -502,7 +502,7 @@ impl Store {
       return Ok(checked);
     }
     let (top, _) = self
-      .reached_by(brain_id, self.rules.clone(), &replay, self.rules.read_rows, false)
+      .reached_by(brain_id, self.rules.clone(), &replay, self.rows_to_read(), false)
       .await?;
     let top: BTreeSet<i64> = sqlx::query_scalar("SELECT lineage_id FROM memories WHERE id = ANY($1)")
       .bind(top)

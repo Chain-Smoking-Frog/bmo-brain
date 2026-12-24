@@ -413,7 +413,8 @@ the configured chat model, so a service naming none, or no embedding model, refu
   scores; the `check_nearest` nearest under each way of embedding the words; and what was handed. The model
   reads them twice in different companies; a row is needed only where both readings say so, and is passed over
   where it was handed and neither does. The ask is then asked again: a needed row it had not been handed that
-  now stands among the first `read_rows` is mended, and one that does not is unreached.
+  now stands among the first rows a reading beginning then would judge is mended, and one that does not is
+  unreached.
 - **One run is one run of moves:** its ties and merges are recorded as `tending-<id>` and are undone together.
 
 ## Use
@@ -501,10 +502,11 @@ The brain answers a block and a list of what it chose.
   gives it to the restored rows'.
 - **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **An answer is followed by a reading,** where the configuration names a `[classifier]`, of an agent's own turn
-  or step that has a vector, a session and is recorded; no answer waits for it. The `read_rows` rows first by
-  score, whether the floor cut them or not, those the answer did not rank being ranked first (`rank_turn` to an
-  ask, one such ask at a time in the process), are put to the model in questions of `read_batch` rows asked at
-  once, each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
+  or step that has a vector, a session and is recorded; no answer waits for it. The rows first by score,
+  `read_rows_quiet` of them where no other ask waits in line as the reading begins and `read_rows_busy` where
+  one does, whether the floor cut them or not, those the answer did not rank being ranked first (`rank_turn`
+  to an ask, one such ask at a time in the process), are put to the model in questions of `read_batch` rows
+  asked at once, each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the
   words as a message or a step (`moment`; a step where unsaid). Each question is asked again once after a
   failure, `read_retry_ms` later, and each is waited for `read_wait_ms` at most; the rows of one that did not
   answer are neither needed nor passed over. An ask of the same words, subjects and `only` whose questions all
@@ -954,8 +956,8 @@ caller gives, reads nothing in it, and lets that key alone, and nothing else, en
   found by the holder's words or made; a row naming none keeps the ties it has. A rewritten row keeps what the
   brain's own writers tied, and a brain made later is given the declared ties alone, never another brain's.
 - **They stand on every turn** unless tied to nodes other than `node:always`, which attach them when matched
-  (「Recall」). A recall carries them in its core, ahead of the searched
-  part and kept within the block's budget as every core line is (「Recall」). A caller that reads a brain directly
+  (「Recall」), and a step of no room searches them instead. A recall carries them in its core, ahead of the
+  searched part and kept within the block's budget as every core line is (「Recall」). A caller that reads a brain directly
   lists what is held with the same reads that list any memory, by `held` where it wants the held rows or the
   brain's own alone: a held row is a memory, read, counted and used as one (「Memories」). The
   situation a held row says when it is needed is words for the agent that reads them; the brain never reads

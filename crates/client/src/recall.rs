@@ -248,8 +248,11 @@ pub struct Rules {
   pub score_reranked: ScoreWeights,
   /// The score's weights where it did not.
   pub score_unranked: ScoreWeights,
-  /// Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
-  pub read_rows: i64,
+  /// Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges where
+  /// no other ask waits in line as it begins.
+  pub read_rows_quiet: i64,
+  /// The same where another ask waits.
+  pub read_rows_busy: i64,
   /// The most rows of one question of that reading, its questions asked at once.
   pub read_batch: i64,
   /// The most characters of a row's text and recall condition a question carries.
@@ -404,7 +407,8 @@ impl Default for Rules {
         needed: 1.346,
         passed: -0.613,
       },
-      read_rows: 40,
+      read_rows_quiet: 50,
+      read_rows_busy: 40,
       read_batch: 5,
       read_chars: 320,
       read_ms: 20_000,

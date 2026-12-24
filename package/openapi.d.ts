@@ -2894,10 +2894,17 @@ export interface components {
             read_reuse_ms: number;
             /**
              * Format: int64
-             * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.
+             * @description The same where another ask waits.
              * @default 40
              */
-            read_rows: number;
+            read_rows_busy: number;
+            /**
+             * Format: int64
+             * @description Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges where
+             *     no other ask waits in line as it begins.
+             * @default 50
+             */
+            read_rows_quiet: number;
             /**
              * Format: int64
              * @description The most asks read at once; an ask past them waits in line.

@@ -4484,9 +4484,15 @@
             "format": "int64",
             "type": "integer"
           },
-          "read_rows": {
+          "read_rows_busy": {
             "default": 40,
-            "description": "Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.",
+            "description": "The same where another ask waits.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "read_rows_quiet": {
+            "default": 50,
+            "description": "Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges where\nno other ask waits in line as it begins.",
             "format": "int64",
             "type": "integer"
           },
@@ -4624,7 +4630,8 @@
           "recall_rows",
           "score_reranked",
           "score_unranked",
-          "read_rows",
+          "read_rows_quiet",
+          "read_rows_busy",
           "read_batch",
           "read_chars",
           "read_ms",
