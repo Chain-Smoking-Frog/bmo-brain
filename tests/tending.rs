@@ -110,6 +110,30 @@ async fn an_answer_that_sorts_nothing_is_no_verdict_and_the_pair_is_asked_again(
 }
 
 #[tokio::test]
+async fn a_standing_matter_answered_by_its_number_alone_ties_the_row() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&[]).await);
+  let served = served(&gateway, &chat, Rules::default()).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let node = NewNode {
+    kind: "matter".to_owned(),
+    text: "Harbour mooring".to_owned(),
+    phrasings: Vec::new(),
+    actor_name: "writer-a".to_owned(),
+    standing: None,
+  };
+  let matter = client.node_add(brain, &node).await.unwrap().id;
+  let row = added(client, brain, "fact", "A numbered berth.", vec![]).await;
+  // A row is offered the matters its vector stands near.
+  served.store.embed_backlog().await.unwrap();
+
+  let tending = tended(client, brain).await;
+  assert_eq!((tending.counts.tied, tending.left.untied), (1, 0), "{tending:?}");
+  let tied = client.memory(brain, row).await.unwrap();
+  assert_eq!(tied.nodes.iter().map(|node| node.id).collect::<Vec<_>>(), [matter]);
+}
+
+#[tokio::test]
 async fn a_run_cut_off_is_gone_on_with() {
   let (gateway, chat) = (Gateway::new().await, Chat::needing(&[]).await);
   let served = served(&gateway, &chat, Rules::default()).await;

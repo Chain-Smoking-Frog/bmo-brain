@@ -79,14 +79,22 @@ fn sorted(words: &str) -> Value {
   json!({ "same": same, "open": open })
 }
 
-/// Every memory offered tied to one matter, but one saying `nowhere` to none.
+/// Every memory offered tied to one matter, but one saying `nowhere` to none, and one saying `numbered` to the
+/// first standing matter offered, named by its number without the mark.
 fn tied(words: &str) -> Value {
+  let standing = words
+    .lines()
+    .find_map(|line| line.strip_prefix('#')?.split_once(':').map(|(number, _)| number));
   let rows: Vec<Value> = words
     .lines()
     .filter_map(|line| serde_json::from_str::<Value>(line).ok())
     .map(|row| {
-      let nowhere = row["memory"].as_str().unwrap_or_default().contains("nowhere");
-      let matters: &[&str] = if nowhere { &[] } else { &["m1"] };
+      let said = row["memory"].as_str().unwrap_or_default();
+      let matters = match standing {
+        _ if said.contains("nowhere") => Vec::new(),
+        Some(number) if said.contains("numbered") => vec![number],
+        _ => vec!["m1"],
+      };
       json!({ "id": row["id"], "matters": matters })
     })
     .collect();

@@ -909,18 +909,22 @@ fn row_line(
   situations: &HashSet<&str>,
   people: &HashMap<String, String>,
 ) -> Option<ProposedRow> {
-  let framed = |names: Vec<String>| -> Option<Vec<String>> {
-    let names: BTreeSet<String> = names.into_iter().collect();
-    names
-      .iter()
-      .all(|name| situations.contains(name.as_str()))
-      .then(|| names.into_iter().collect())
+  // A standing node is offered as `#12`, and the model now and then answers the number alone.
+  let offered = |name: String, known: &HashSet<&str>| -> Option<String> {
+    if known.contains(name.as_str()) {
+      return Some(name);
+    }
+    Some(format!("#{name}")).filter(|numbered| known.contains(numbered.as_str()))
   };
-  let about: BTreeSet<String> =
-    judged.matters.iter().map(|name| renamed.get(name).unwrap_or(name).clone()).collect();
-  if !about.iter().all(|name| matters.contains(name.as_str())) {
-    return None;
-  }
+  let framed = |names: Vec<String>| -> Option<Vec<String>> {
+    let names: Option<BTreeSet<String>> = names.into_iter().map(|name| offered(name, situations)).collect();
+    Some(names?.into_iter().collect())
+  };
+  let about: BTreeSet<String> = judged
+    .matters
+    .iter()
+    .map(|name| offered(renamed.get(name).unwrap_or(name).clone(), matters))
+    .collect::<Option<_>>()?;
   let keys = judged
     .people
     .iter()
