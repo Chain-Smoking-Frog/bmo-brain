@@ -516,6 +516,7 @@ above; its summary is a `reflection` written with the label `sleep` set to the d
 | Route | Does | Answers |
 |---|---|---|
 | `GET /duplicates` | the duplicate candidates (`docs/design.md`, 「Duplicate candidates」), closest first, the first `limit` of them (50 where none, at most 500): each `first` and `second` (the two memories, the older first), `subjectIds` (the subjects they share), `vectorSimilarity` (their cosine, or null where either holds no vector of the current model) and `wordShare` (the Jaccard overlap of their stems); a pair a tending left open stands first with `open` true, and one it judged apart is left out | 200, a list; 400 for a `limit` out of its bounds; 404 |
+| `POST /duplicates/apart` | `pairs`, each two memory ids, judged to say different things: no later reading of the duplicate candidates offers them. A pair that is not two rows of this brain is passed over | 200, `recordedCount`; 404 |
 | `POST /tending` | starts a tending (`docs/design.md`, 「Tending」) behind the answer, or goes on with one cut off; with one running it answers that one | 200, the state; 404; 409 where no `[classifier]` or `[embedding]` is named |
 | `GET /tending` | the latest tending: `running`, `startedAt`, `endedAt`, `counts` (`tied`, `merged` (rows merged away), `open` and `apart` (pairs), `checked` (asks), `needed`, `mended`, `unreached`, `failed`), `left` (`untied`, `uncompared`, `unchecked`) and `error` (the last failure) | 200; 404 |
 
@@ -728,7 +729,8 @@ host's call protocol states.
   (`PATCH …/memories/{memoryId}`), `brain_confirm` (`POST …/confirmations`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
   (`GET …/memories`, recording no use where `order` is `lastConfirmedAt`), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
   (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
-  has none), `brain_duplicates` (`GET …/duplicates`) and `brain_merge` (`POST …/merges`). It writes as
+  has none), `brain_duplicates` (`GET …/duplicates`), `brain_merge` (`POST …/merges`) and `brain_apart`
+  (`POST …/duplicates/apart`). It writes as
   `agent-session`.
 - **The recall of each step has a switch:** where the record's `BMO_BRAIN_LOOP_RECALL` is `off`, a
   `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
@@ -817,6 +819,7 @@ reads what a turn should know with `brain_recall`, writes what it learns with `b
 | `brain_unconsolidated` | `GET /brains/{brainId}/unconsolidated` |
 | `brain_consolidated` | `POST /brains/{brainId}/consolidated` |
 | `brain_duplicates` | `GET /brains/{brainId}/duplicates` |
+| `brain_apart` | `POST /brains/{brainId}/duplicates/apart` |
 | `brain_persona` | `GET /brains/{brainId}/persona` |
 | `brain_sheet` | `GET /brains/{brainId}/subjects/{subjectId}/sheet` |
 

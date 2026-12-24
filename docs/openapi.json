@@ -2452,6 +2452,28 @@
         ],
         "type": "object"
       },
+      "PairsApart": {
+        "description": "Pairs of rows a reader judged to say two different things, so no later reading offers them.",
+        "properties": {
+          "pairs": {
+            "description": "Each pair as its two memory ids.",
+            "items": {
+              "items": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "pairs"
+        ],
+        "type": "object"
+      },
       "PersonJoin": {
         "additionalProperties": false,
         "description": "The keys one person is known by, to be joined in every brain.",
@@ -5292,6 +5314,67 @@
           }
         },
         "summary": "The pairs of live rows about one subject close in meaning or words, the candidates of a merge.",
+        "tags": [
+          "writing"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
+      }
+    },
+    "/brains/{brainId}/duplicates/apart": {
+      "post": {
+        "operationId": "setDuplicatesApart",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairsApart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recorded"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "Record that the two rows of each pair say different things, so no later reading offers them.",
         "tags": [
           "writing"
         ],

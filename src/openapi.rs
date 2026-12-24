@@ -14,7 +14,7 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{
   ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,
-  DuplicatesQuery, Learned, Learning, MissesQuery, Restoration, SearchMiss, SharedRecallAsk,
+  DuplicatesQuery, Learned, Learning, MissesQuery, PairsApart, Restoration, SearchMiss, SharedRecallAsk,
   SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery, Tally, Tending, UnconsolidatedEpisode,
   UnconsolidatedQuery,
 };
@@ -879,6 +879,18 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters
       },
       answers: vec![(200, json_answer::<Vec<DuplicateCandidate>>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "post",
+      path: "/brains/{brainId}/duplicates/apart",
+      id: "setDuplicatesApart",
+      tag: "writing",
+      summary: "Record that the two rows of each pair say different things, so no later reading offers them.",
+      parameters: brain(g),
+      body: body::<PairsApart>(g),
+      answers: vec![(200, json_answer::<Recorded>(g))],
       codes: vec![BadRequest, NotFound],
       ..Default::default()
     },

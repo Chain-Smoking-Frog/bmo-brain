@@ -368,6 +368,35 @@ async fn a_sleep_reads_the_duplicate_candidates_and_merges_a_pair_into_one_row()
   let pairs = found["structuredContent"]["pairs"].as_array().unwrap().clone();
 
   assert_eq!(pairs.len(), 1, "{found}");
+  assert_eq!(pairs[0]["open"], json!(false), "{found}");
+
+  for text in ["The member sells honey at the market.", "The member sells honey at the old market."] {
+    let learned = called_under(
+      &served,
+      "brain_learn",
+      json!({ "type": "fact", "text": text, "source": "own", "subjects": person }),
+      session.clone(),
+    );
+
+    assert_eq!(learned["isError"], json!(false), "{learned}");
+  }
+
+  let both = called_under(&served, "brain_duplicates", json!({}), session.clone());
+  let honey = both["structuredContent"]["pairs"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|pair| pair["first"]["text"].as_str().unwrap().contains("honey"))
+    .unwrap_or_else(|| panic!("{both}"))
+    .clone();
+  let apart = called_under(
+    &served,
+    "brain_apart",
+    json!({ "pairs": [[honey["second"]["id"], honey["first"]["id"]]] }),
+    session.clone(),
+  );
+
+  assert_eq!(apart["structuredContent"]["recordedCount"], json!(1), "{apart}");
 
   let ids = [pairs[0]["first"]["id"].clone(), pairs[0]["second"]["id"].clone()];
   let merged = called_under(

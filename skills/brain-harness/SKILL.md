@@ -17,7 +17,7 @@ version, a fact that stopped holding is invalidated, nothing is deleted.
   `bmo/brain_recall`, `bmo/brain_learn`, `bmo/brain_episode`, `bmo/brain_move`, `bmo/brain_confirm`,
   `bmo/brain_fix`,
   `bmo/brain_unconsolidated`, `bmo/brain_consolidated`, `bmo/brain_fold`, `bmo/brain_duplicates`,
-  `bmo/brain_merge` and the `bmo/memory_*` entries. Their manuals, handed with the first call, say how: they find the brain for you and
+  `bmo/brain_merge`, `bmo/brain_apart` and the `bmo/memory_*` entries. Their manuals, handed with the first call, say how: they find the brain for you and
   take no `brainId`.
 - A harness with the `bmo-brain mcp` server registered calls the server's tools below, by the names the server
   lists (`brain_recall`, `brain_memory_write` and the rest). Every tool of a brain's route takes `brainId`

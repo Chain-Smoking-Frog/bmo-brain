@@ -681,6 +681,14 @@ pub struct DuplicatesQuery {
   pub limit: Option<i64>,
 }
 
+/// Pairs of rows a reader judged to say two different things, so no later reading offers them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PairsApart {
+  /// Each pair as its two memory ids.
+  pub pairs: Vec<[i64; 2]>,
+}
+
 /// A pair of live rows about one subject that may say one thing, with why it stands as a candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

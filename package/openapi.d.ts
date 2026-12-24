@@ -142,6 +142,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/duplicates/apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the two rows of each pair say different things, so no later reading offers them. */
+        post: operations["setDuplicatesApart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/export": {
         parameters: {
             query?: never;
@@ -1902,6 +1919,11 @@ export interface components {
             /** @description The key of the subject of type `topic`. */
             topic: string;
         };
+        /** @description Pairs of rows a reader judged to say two different things, so no later reading offers them. */
+        PairsApart: {
+            /** @description Each pair as its two memory ids. */
+            pairs: number[][];
+        };
         /** @description The keys one person is known by, to be joined in every brain. */
         PersonJoin: {
             /** @description Two to 50 keys, none twice; the subject under the first stands where a brain holds one. */
@@ -3444,6 +3466,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DuplicateCandidate"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setDuplicatesApart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairsApart"];
+            };
+        };
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Recorded"];
                 };
             };
             400: components["responses"]["BadRequest"];

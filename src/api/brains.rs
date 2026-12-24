@@ -13,9 +13,9 @@ use bmo_brain_client::{
   DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected, Layer, LayerChange,
   LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryVersion,
   MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery,
-  Page, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, Restoration, SearchMiss,
-  SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, Tending,
-  TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
+  Page, PairsApart, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, Restoration,
+  SearchMiss, SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally,
+  Tending, TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
@@ -468,6 +468,15 @@ async fn duplicates(
   Ok(Json(brain.store.duplicates(id, query.limit).await?))
 }
 
+async fn duplicates_apart(
+  State(brain): State<Brain>,
+  Key(id): Key<i64>,
+  Body(body): Body<PairsApart>,
+) -> Answer<Json<Recorded>> {
+  let recorded_count = brain.store.judge_apart(id, &body.pairs).await?;
+  Ok(Json(Recorded { recorded_count }))
+}
+
 async fn tend(State(brain): State<Brain>, Key(id): Key<i64>) -> Answer<Json<Tending>> {
   Ok(Json(crate::tending::start(&brain.store, id).await?))
 }
@@ -584,6 +593,7 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/consolidation", get(consolidation))
     .route("/brains/{brainId}/consolidated", post(consolidated))
     .route("/brains/{brainId}/duplicates", get(duplicates))
+    .route("/brains/{brainId}/duplicates/apart", post(duplicates_apart))
     .route("/brains/{brainId}/tending", get(tending).post(tend))
     .route("/brains/{brainId}/misses", get(misses))
     .route("/brains/{brainId}/persona", get(persona))

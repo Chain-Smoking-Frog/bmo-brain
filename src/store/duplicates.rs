@@ -78,6 +78,29 @@ impl Store {
     )
   }
 
+  /// The pairs judged to say two different things, answered with how many of them are two rows of this brain.
+  pub async fn judge_apart(&self, brain_id: i64, pairs: &[[i64; 2]]) -> Held<i64> {
+    let mut tx = self.begin().await?;
+    brain_of(&mut tx, brain_id).await?;
+    let (first, second): (Vec<i64>, Vec<i64>) = pairs.iter().map(|[a, b]| (*a.min(b), *a.max(b))).unzip();
+    let judged = sqlx::query(
+      "INSERT INTO pair_verdicts (first_id, second_id, verdict) \
+       SELECT DISTINCT p.first_id, p.second_id, 'apart' FROM UNNEST($2::bigint[], $3::bigint[]) \
+         AS p(first_id, second_id) \
+       JOIN memories a ON a.id = p.first_id AND a.brain_id = $1 \
+       JOIN memories b ON b.id = p.second_id AND b.brain_id = $1 \
+       WHERE p.first_id < p.second_id \
+       ON CONFLICT (first_id, second_id) DO UPDATE SET verdict = 'apart'",
+    )
+    .bind(brain_id)
+    .bind(first)
+    .bind(second)
+    .execute(&mut *tx)
+    .await?;
+    self.commit(tx).await?;
+    Ok(i64::try_from(judged.rows_affected()).unwrap_or(i64::MAX))
+  }
+
   /// Every pair's two ids, closest first.
   pub(super) async fn duplicate_pairs(&self, brain_id: i64) -> Held<Vec<(i64, i64)>> {
     let mut tx = self.begin().await?;

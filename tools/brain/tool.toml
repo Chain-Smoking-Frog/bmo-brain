@@ -168,3 +168,14 @@ manual = "manual.md"
 hints = { idempotent = false }
 capabilities = ["room.chat"]
 unbounded = true
+
+[[entry]]
+namespace = "bmo"
+name = "brain_apart"
+title = "Set pairs apart"
+description = "Record that two duplicate candidates say different things, so brain_duplicates offers the pair no more."
+input = "brain_apart.json"
+manual = "manual.md"
+hints = { idempotent = true }
+capabilities = ["room.chat"]
+unbounded = true

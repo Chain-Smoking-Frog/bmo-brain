@@ -191,12 +191,14 @@ has ended with `bmo/brain_move`, naming what shows it; record what still holds w
 
 - `bmo/brain_duplicates` (`limit` 1 to 500; default: 50) answers `pairs`, closest first: `first` and `second`
   (the older first, shaped as `bmo/brain_list` rows), `subjectIds`, `vectorSimilarity` (null without vectors),
-  `wordShare`.
+  `wordShare`, `open` (true where a tending found the two about one thing and left them to you; those stand first).
 - A fixed row is never merged or invalidated: leave the pair, or, where the other row is not fixed and only
   repeats or contradicts the fixed one, invalidate that other row.
 - Per pair: merge two that say one thing with `bmo/brain_merge`; write a fuller one with `bmo/brain_learn` and
-  `strengthens`; invalidate the older or worse grounded of a contradiction with `bmo/brain_move`; leave a distinct
-  pair.
+  `strengthens`; invalidate the older or worse grounded of a contradiction with `bmo/brain_move`; set a distinct
+  pair apart.
+- `bmo/brain_apart` (`pairs`, each two memory ids) records that the two say different things, so no later reading
+  offers them; it answers `recordedCount`.
 - `bmo/brain_merge`: `memory_ids` (required, two or more live ids), `type` and `text` (required, holding what each
   said), `importance` (default: the highest merged). Each merged row is superseded. It answers `id`, `type`, `status`, `supersedes`.
 

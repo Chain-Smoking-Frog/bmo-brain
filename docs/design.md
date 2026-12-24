@@ -361,7 +361,7 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   (「Duplicate candidates」 below); the agent judges each pair and writes what it judges through the writes that
   already stand: a merge of rows that say one thing, a new version where one says the other more fully, and for
   a contradiction the newer or the better grounded row kept and the other invalidated. A pair it judges distinct
-  stays as it is. A brain whose caller asks for a tending first leaves the sleep the pairs the tending could
+  is set apart and is no candidate again. A brain whose caller asks for a tending first leaves the sleep the pairs the tending could
   not settle.
 - **It closes what has ended,** never deleting: a live row of the types `state`, `followup` or `promise` whose
   release condition the agent finds has come true is moved to `done`, with the moment it ended.

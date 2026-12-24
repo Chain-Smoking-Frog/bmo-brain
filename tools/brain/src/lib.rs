@@ -8,8 +8,8 @@ mod agency;
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, Consolidated, DuplicatesQuery, Fold,
   Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory,
-  NodeWant, Only, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk,
-  Source, SubjectKey, UnconsolidatedQuery,
+  NodeWant, Only, PairsApart, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
+  SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
@@ -42,7 +42,7 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 13] = [
+pub const ENTRIES: [&str; 14] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
@@ -56,6 +56,7 @@ pub const ENTRIES: [&str; 13] = [
   "brain_fold",
   "brain_duplicates",
   "brain_merge",
+  "brain_apart",
 ];
 
 /// Whether the session is a run working for a chat agent's brain rather than its own: it holds the narrower
@@ -136,6 +137,7 @@ fn listed_memory(m: &Memory) -> Value {
     "id": m.id, "type": m.kind, "text": m.text, "status": m.status, "importance": m.importance,
     "subjects": m.subjects, "validFrom": m.valid_from, "validTo": m.valid_to,
     "recallCondition": m.recall_condition, "releaseCondition": m.release_condition, "fixed": m.fixed,
+    "lastConfirmedAt": m.last_confirmed_at,
   })
 }
 
@@ -796,10 +798,23 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           "pairs": pairs.iter().map(|pair| json!({
             "first": listed_memory(&pair.first), "second": listed_memory(&pair.second),
             "subjectIds": pair.subject_ids, "vectorSimilarity": pair.vector_similarity,
-            "wordShare": pair.word_share,
+            "wordShare": pair.word_share, "open": pair.open,
           })).collect::<Vec<_>>()
         })
       }),
+    "brain_apart" => {
+      let pairs: Vec<[i64; 2]> = arguments
+        .get("pairs")
+        .and_then(|pairs| serde_json::from_value(pairs.clone()).ok())
+        .unwrap_or_default();
+      if pairs.is_empty() {
+        return Ok(Answer::refusal("pairs is required, each two memory ids"));
+      }
+      client
+        .duplicates_apart(brain, &PairsApart { pairs })
+        .await
+        .map(|recorded| json!({ "recordedCount": recorded.recorded_count }))
+    }
     "brain_merge" => {
       let (Some(kind), Some(text)) = (string(arguments, "type"), string(arguments, "text")) else {
         return Ok(Answer::refusal("memory_ids, type and text are required"));

@@ -14,11 +14,11 @@ use crate::{
   Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery,
   Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
   MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
-  NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PersonJoin, PersonJoined, PersonaQuery, Phrasing,
-  PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove, RoomMoved,
-  SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, Similar, SimilarAsk, Subject,
-  SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery, UnconsolidatedEpisode,
-  UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
+  NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PersonJoin, PersonJoined, PersonaQuery,
+  Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove,
+  RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, Similar,
+  SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery,
+  UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
 };
 
 /// Whether the retry under the old token has been said once in this process.
@@ -578,6 +578,12 @@ impl BrainClient {
     self
       .answered(self.get(&["brains", &brain_id.to_string(), "consolidation"], query))
       .await
+  }
+
+  /// `POST /brains/{brainId}/duplicates/apart`
+  pub async fn duplicates_apart(&self, brain_id: i64, body: &PairsApart) -> Answer<Recorded> {
+    let path = ["brains", &brain_id.to_string(), "duplicates", "apart"];
+    self.answered(self.send(Method::POST, &path, body)).await
   }
 
   /// `GET /brains/{brainId}/duplicates`
