@@ -10,16 +10,20 @@ use serde::de::DeserializeOwned;
 use crate::tending::Tending;
 use crate::wire::{Event, EventsQuery, Health, Page, RecallReport, RecallReportQuery, WireError};
 use crate::{
-  Brain, BrainsQuery, Confirmations, ConflictCandidate, ConflictsQuery, ConflictsSettled, Consolidated,
-  ConsolidationQuery, ConsolidationState, Declaration, Declared, DuplicateCandidate, DuplicatesQuery,
-  ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery, Injected, Layer, LayerChange, LayersQuery,
-  Learned, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryVersion, MissesQuery,
-  NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery,
-  PairsApart, PersonJoin, PersonJoined, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded,
-  RemovalCounts, Removed, Restoration, RoomMove, RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery,
-  SharedSimilarAsk, SheetQuery, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery,
-  Tally, TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts,
-  Withdrawn,
+  Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ConflictCandidate, ConflictsQuery,
+  ConflictsSettled, Consolidated, ConsolidationQuery, ConsolidationState, Declaration, Declared,
+  DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery, Injected,
+  Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge,
+  MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking,
+  Occurrence, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PersonJoin, PersonJoined, PersonaQuery,
+  Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove,
+  RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, SignalTaken,
+  Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery,
+  UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
+};
+use crate::{
+  Cursor, HolidayYear, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory,
+  TabledHolidays,
 };
 
 /// Whether the retry under the old token has been said once in this process.
@@ -434,6 +438,54 @@ impl BrainClient {
   pub async fn memory_move(&self, brain_id: i64, memory_id: i64, body: &MemoryMove) -> Answer<Memory> {
     let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string()];
     self.answered(self.send(Method::PATCH, &path, body)).await
+  }
+
+  /// `GET /brains/{brainId}/schedules`
+  pub async fn schedules(&self, brain_id: i64, cursor: &Cursor) -> Answer<Page<ScheduledMemory>> {
+    self.answered(self.get(&["brains", &brain_id.to_string(), "schedules"], cursor)).await
+  }
+
+  /// `GET /brains/{brainId}/memories/{memoryId}/schedule`
+  pub async fn schedule_status(&self, brain_id: i64, memory_id: i64) -> Answer<ScheduleStatus> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "schedule"];
+    self.answered(self.request(Method::GET, &path)).await
+  }
+
+  /// `PATCH /brains/{brainId}/memories/{memoryId}/schedule`
+  pub async fn schedule_change(
+    &self,
+    brain_id: i64,
+    memory_id: i64,
+    body: &ScheduleChange,
+  ) -> Answer<ScheduleStatus> {
+    let path = ["brains", &brain_id.to_string(), "memories", &memory_id.to_string(), "schedule"];
+    self.answered(self.send(Method::PATCH, &path, body)).await
+  }
+
+  /// `POST /schedule-previews`
+  pub async fn schedule_preview(&self, body: &SchedulePreview) -> Answer<ScheduleReading> {
+    self.answered(self.send(Method::POST, &["schedule-previews"], body)).await
+  }
+
+  /// `PUT /holidays/{country}/{year}`
+  pub async fn holidays_put(&self, country: &str, year: i32, body: &TabledHolidays) -> Answer<HolidayYear> {
+    let path = ["holidays", country, &year.to_string()];
+    self.answered(self.send(Method::PUT, &path, body)).await
+  }
+
+  /// `POST /signals`
+  pub async fn signal(&self, body: &Occurrence) -> Answer<SignalTaken> {
+    self.answered(self.send(Method::POST, &["signals"], body)).await
+  }
+
+  /// `PUT /anchors/{unit}/{key}`
+  pub async fn anchor_put(&self, unit: &str, key: &str, body: &AnchorBody) -> Answer<Anchor> {
+    self.answered(self.send(Method::PUT, &["anchors", unit, key], body)).await
+  }
+
+  /// `DELETE /anchors/{unit}/{key}`
+  pub async fn anchor_delete(&self, unit: &str, key: &str) -> Answer<AnchorRemoved> {
+    self.answered(self.request(Method::DELETE, &["anchors", unit, key])).await
   }
 
   /// `POST /brains/{brainId}/memories/{memoryId}/restorations`

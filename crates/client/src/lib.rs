@@ -8,6 +8,7 @@ mod holders;
 mod memories;
 mod nodes;
 mod recall;
+mod schedule;
 mod tending;
 mod wire;
 
@@ -41,6 +42,13 @@ pub use recall::{
 };
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;
+pub use schedule::{
+  AfterTurns, Again, Anchor, AnchorBody, AnchorRemoved, Change, CountFrom, DateRange, DayKind, DaySet,
+  Edge, Every, HolidayYear, Lunar, LunarCalendar, LunarDate, MonthDay, Near, NearSource, Nth, NthOf,
+  Occurrence, On, Pause, Place, Private, ReadTurn, Room, Rule, RunStanding, Schedule, ScheduleAction,
+  ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory, Shift, Signal,
+  SignalTaken, Span, SunEvent, TabledDay, TabledHolidays, Telling, TimeSpec, Unit, WallTime, Weekday,
+};
 pub use tending::{Tending, TendingCounts, TendingLeft};
 pub use wire::{
   ConsoleManifest, ConsoleWords, Cursor, EmbeddingHealth, ErrorCode, Event, EventsQuery, Health,

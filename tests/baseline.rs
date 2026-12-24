@@ -7,13 +7,13 @@ use crate::support::Bare;
 
 use bmo_brain::store::{MIGRATOR, Store, now};
 use sqlx::PgConnection;
-use sqlx::migrate::{Migration, MigrationType, Migrator};
+use sqlx::migrate::Migrator;
 
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 const HELD_BACK_ORDERS_UNDO: &str = include_str!("../docs/held-back-orders-undo.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 14] = [
+const MIGRATED: [(i64, &str); 15] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -27,6 +27,7 @@ const MIGRATED: [(i64, &str); 14] = [
   (11, "asks"),
   (12, "unlisted brains"),
   (13, "recall pace"),
+  (14, "schedules"),
   (15, "held back orders"),
 ];
 
@@ -50,9 +51,9 @@ const BEFORE: &[(i64, &str)] = &[
 ];
 
 // What the migrations after the closing labels add to the laid schema: the holder's key on a memory row, its
-// fixed flag, who held it back, the indexes that read one holder's rows, the rows one row replaced and the rows
+// fixed flag, its schedule, who held it back, the indexes that read one holder's rows, the rows one row replaced and the rows
 // with no words yet, the table keeping each holder's reach, the table of a subject's further keys, the table of
-// the orders judged and whether a brain is listed (the migrations state them). A database laid from the baseline
+// the orders judged, the tables the schedules run on and whether a brain is listed (the migrations state them). A database laid from the baseline
 // alone, or installed before it and left as it stands, is compared with those additions standing, because the
 // migrations after them are what every path ends with.
 fn with_additions(laid: &str) -> String {
@@ -68,7 +69,7 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "memories.shared boolean NO false, memory_subjects",
       "memories.shared boolean NO false, memories.held_by text YES , memories.fixed boolean NO false, \
-       memories.node boolean NO false, memories.pending_by text YES , memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
+       memories.node boolean NO false, memories.schedule jsonb YES , memories.pending_by text YES , memory_links.memory_id bigint NO , memory_links.node_id bigint NO , \
        memory_links.relation text NO , memory_links.declared text YES , memory_links.moved boolean NO false, memory_subjects",
     )
     .replace(
@@ -123,14 +124,22 @@ fn with_additions(laid: &str) -> String {
        CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
-    .replace("search_counts.brain_id bigint", &format!("{ORDER_VERDICTS}, {PAIR_VERDICTS}, {RECALL_PACE}, search_counts.brain_id bigint"))
+    .replace(
+      "search_counts.brain_id bigint",
+      &format!("{ORDER_VERDICTS}, {PAIR_VERDICTS}, {RECALL_PACE}, {SCHEDULING}, search_counts.brain_id bigint"),
+    )
+    .replace("holder_reaches.declared_at bigint NO , ", &format!("holder_reaches.declared_at bigint NO , {HOLIDAY_YEARS}, "))
     .replace(
       "CREATE UNIQUE INDEX search_counts_pkey",
-      &format!("{ORDER_INDEXES}, {PAIR_INDEXES}, {RECALL_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+      &format!("{ORDER_INDEXES}, {PAIR_INDEXES}, {RECALL_INDEXES}, {SCHEDULING_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+    )
+    .replace(
+      "CREATE UNIQUE INDEX layers_brain_id_name_key",
+      &format!("{HOLIDAY_INDEXES}, CREATE UNIQUE INDEX layers_brain_id_name_key"),
     ) + ", " + TENDING_INDEXES
 }
 
-// The columns and indexes of the tables the asks and the held back orders migrations make, as `shape` writes them.
+// The columns and indexes of the tables the asks, the schedules and the held back orders migrations make, as `shape` writes them.
 const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.moment text NO 'step'::text, asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
 const ORDER_VERDICTS: &str = "order_verdicts.first_id bigint NO , order_verdicts.second_id bigint NO , order_verdicts.verdict text NO ";
 const PAIR_VERDICTS: &str =
@@ -141,6 +150,11 @@ const ORDER_INDEXES: &str = "CREATE INDEX order_verdicts_by_second ON public.ord
 const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
 const RECALL_PACE: &str = "recall_changes.xid xid8 NO pg_current_xact_id(), recall_changes.brain_id bigint NO , recall_changes.row_id bigint NO , recall_times.id bigint NO , recall_times.brain_id bigint NO , recall_times.at bigint NO , recall_times.purpose text NO , recall_times.total_ms bigint NO , recall_times.reading_ms bigint NO , recall_times.embedding_ms bigint NO , recall_times.ranking_ms bigint NO , recall_times.choosing_ms bigint NO , recall_times.to_rank integer NO , recall_times.ranked integer NO , recall_times.by_meaning boolean YES , recall_times.outcome text NO ";
 const RECALL_INDEXES: &str = "CREATE INDEX recall_changes_by_brain ON public.recall_changes USING btree (brain_id, xid), CREATE INDEX recall_times_by_time ON public.recall_times USING btree (at), CREATE UNIQUE INDEX recall_times_pkey ON public.recall_times USING btree (id)";
+const HOLIDAY_YEARS: &str = "holiday_years.country text NO , holiday_years.year integer NO , holiday_years.days jsonb NO , holiday_years.updated_at bigint NO ";
+const HOLIDAY_INDEXES: &str =
+  "CREATE UNIQUE INDEX holiday_years_pkey ON public.holiday_years USING btree (country, year)";
+const SCHEDULING: &str = "schedule_anchors.unit text NO , schedule_anchors.key text NO , schedule_anchors.schedule jsonb NO , schedule_anchors.lasts jsonb YES , schedule_anchors.updated_at bigint NO , schedule_signals.id text NO , schedule_signals.event text NO , schedule_signals.subjects jsonb NO '[]'::jsonb, schedule_signals.at bigint NO , schedule_signals.heard_at bigint NO , schedule_signals.agent_key text YES , schedule_tellings.lineage_id bigint NO , schedule_tellings.turn text NO , schedule_tellings.nth integer NO , schedule_tellings.at bigint NO , schedule_tellings.state text NO , schedule_tellings.missed integer NO 0, schedule_tellings.unconfirmed boolean NO false, schedule_tellings.attempts integer NO 0, schedule_tellings.retry_at bigint NO 0, schedule_tellings.failure text YES , schedule_tellings.told_at bigint YES , schedules.lineage_id bigint NO , schedules.brain_id bigint NO , schedules.seed bigint NO , schedules.schedule jsonb NO , schedules.rules jsonb NO , schedules.settled_at bigint NO , schedules.cursor bigint NO , schedules.read_at bigint NO , schedules.told jsonb NO '{}'::jsonb, schedules.done jsonb NO '{}'::jsonb, schedules.open jsonb YES , schedules.next_turn text YES , schedules.next_at bigint YES , schedules.again_at bigint YES , schedules.standing text NO ";
+const SCHEDULING_INDEXES: &str = "CREATE UNIQUE INDEX schedule_anchors_pkey ON public.schedule_anchors USING btree (unit, key), CREATE INDEX schedule_signals_by_event ON public.schedule_signals USING btree (event, at), CREATE UNIQUE INDEX schedule_signals_pkey ON public.schedule_signals USING btree (id), CREATE INDEX schedule_tellings_owed ON public.schedule_tellings USING btree (retry_at) WHERE (state = 'owed'::text), CREATE UNIQUE INDEX schedule_tellings_pkey ON public.schedule_tellings USING btree (lineage_id, turn, nth), CREATE INDEX schedules_by_again ON public.schedules USING btree (again_at) WHERE (again_at IS NOT NULL), CREATE INDEX schedules_by_brain ON public.schedules USING btree (brain_id, next_at, lineage_id), CREATE INDEX schedules_by_next ON public.schedules USING btree (next_at) WHERE (next_at IS NOT NULL), CREATE UNIQUE INDEX schedules_pkey ON public.schedules USING btree (lineage_id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
 // The record's table as the migrator makes it.
@@ -274,7 +288,7 @@ async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>
   // The row as it stood before the migration, its labels and its word index aside, and the columns later
   // migrations give every row: null or false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'pending_by')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'schedule' - 'pending_by')::text FROM memories m ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await
@@ -360,7 +374,7 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
 
 #[tokio::test]
 async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
-  for missing in ["held back orders", "recall pace", "unlisted brains"] {
+  for missing in ["recall pace", "unlisted brains"] {
     let bare = Bare::blank().await;
     let mut db = bare.connect().await;
     migrator_without(missing).run(&mut db).await.unwrap();
@@ -373,55 +387,37 @@ async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
   }
 }
 
-// The service's migrations and a made-up one of number 14, as a version holding another change's 14 has them.
-fn migrator_with_another_14() -> Migrator {
-  let another = Migration::new(
-    14,
-    "another change".into(),
-    MigrationType::Simple,
-    "CREATE TABLE public.another_change (id bigint PRIMARY KEY)".into(),
-    false,
-  );
-  let mut migrations: Vec<_> = MIGRATOR.iter().cloned().chain([another]).collect();
-  migrations.sort_by_key(|migration| migration.version);
-  Migrator {
-    migrations: migrations.into(),
-    ..Migrator::DEFAULT
-  }
+// The shape with its columns and indexes sorted, since a column stands where its migration put it.
+fn unordered(shape: &str) -> Vec<&str> {
+  let mut parts: Vec<&str> = shape.split([',', '\n']).map(str::trim).collect();
+  parts.sort_unstable();
+  parts
 }
 
 #[tokio::test]
-async fn the_held_back_orders_go_in_before_and_after_another_change_numbered_14() {
-  let another = (14, "another change".to_owned());
-  let mut with_another = migrated();
-  with_another.insert(with_another.len() - 1, another);
+async fn the_schedules_and_the_held_back_orders_go_in_whichever_runs_first() {
+  let blank = Bare::blank().await;
+  Store::over(blank.pool().await).migrate().await.unwrap();
+  let whole = shape(&mut blank.connect().await).await;
 
-  // No 14 at all: the gap in the numbers stops nothing, on the first start or the next.
-  let bare = Bare::blank().await;
-  let mut db = bare.connect().await;
-  for _ in 0..2 {
-    MIGRATOR.run(&mut db).await.unwrap();
-    assert_eq!(recorded(&mut db).await, migrated());
+  for later in ["held back orders", "schedules"] {
+    let bare = Bare::blank().await;
+    let mut db = bare.connect().await;
+    migrator_without(later).run(&mut db).await.unwrap();
+    let mut before = migrated();
+    before.retain(|(_, description)| description != later);
+    assert_eq!(recorded(&mut db).await, before);
+
+    // The first start adds the one missing, the second changes nothing.
+    for _ in 0..2 {
+      Store::over(bare.pool().await)
+        .migrate()
+        .await
+        .unwrap_or_else(|why| panic!("{later} last: {why}"));
+      assert_eq!(recorded(&mut db).await, migrated(), "{later} last");
+      assert_eq!(unordered(&shape(&mut db).await), unordered(&whole), "{later} last");
+    }
   }
-
-  // The held back orders first, the other 14 after them.
-  migrator_with_another_14().run(&mut db).await.unwrap();
-  assert_eq!(recorded(&mut db).await, with_another);
-  let late = shape(&mut db).await;
-
-  // The other 14 first, the held back orders after it.
-  let bare = Bare::blank().await;
-  let mut db = bare.connect().await;
-  let mut before = migrator_with_another_14();
-  before
-    .migrations
-    .to_mut()
-    .retain(|migration| migration.description != "held back orders");
-  before.run(&mut db).await.unwrap();
-  assert_eq!(recorded(&mut db).await, with_another[..with_another.len() - 1]);
-  migrator_with_another_14().run(&mut db).await.unwrap();
-  assert_eq!(recorded(&mut db).await, with_another);
-  assert_eq!(shape(&mut db).await, late);
 }
 
 // A row's status, reason, `valid_to` and `superseded_at`.
@@ -436,10 +432,13 @@ async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_
     sqlx::raw_sql(
       "INSERT INTO brains (account_key, agent_key, name, created_at) VALUES ('account-a', 'agent-a', 'a', 1); \
        INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
-       created_at, reason, pending_by) \
-       SELECT brains.id, 'rule', 'A rule', row.status, 0, 1, 5, 'writer-a', '{}', 1, row.reason, row.pending_by \
+       created_at, reason, pending_by, schedule) \
+       SELECT brains.id, 'rule', 'A rule', row.status, 0, 1, 5, 'writer-a', '{}', 1, row.reason, row.pending_by, \
+       CASE WHEN row.place = 1 THEN '{\"rules\": []}'::jsonb END \
        FROM brains, (VALUES (1, 'pending', 'a newer order stands', 'writer-a'), (2, 'pending', 'proposed', NULL), \
-       (3, 'active', NULL, NULL)) AS row (place, status, reason, pending_by) ORDER BY row.place",
+       (3, 'active', NULL, NULL)) AS row (place, status, reason, pending_by) ORDER BY row.place; \
+       INSERT INTO schedules (lineage_id, brain_id, seed, schedule, rules, settled_at, cursor, read_at, standing) \
+       SELECT id, brain_id, id, schedule, '[]', 1, 1, 1, 'stopped' FROM memories WHERE schedule IS NOT NULL",
     )
     .execute(&mut db)
     .await
@@ -469,6 +468,15 @@ async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_
         ("active".to_owned(), None, None, None),
       ]
     );
+
+    // The schedule stays on the closed order, and so does what the brain keeps of running it.
+    let kept: Vec<(bool, String)> = sqlx::query_as(
+      "SELECT s.schedule = m.schedule, s.standing FROM schedules s JOIN memories m ON m.id = s.lineage_id",
+    )
+    .fetch_all(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(kept, [(true, "stopped".to_owned())]);
 
     migrator_without("held back orders").run(&mut db).await.unwrap();
     Store::over(bare.pool().await).migrate().await.unwrap();

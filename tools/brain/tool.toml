@@ -43,7 +43,7 @@ shown = ["text", "subjects", "limit"]
 namespace = "bmo"
 name = "brain_learn"
 title = "Learn"
-description = "Apply one judged fact to your brain: confirm, strengthen or replace live memories, write it as a fact or a rumor by its source, and tie it to situation and matter nodes."
+description = "Apply one judged fact to your brain: confirm, strengthen or replace live memories, write it as a fact or a rumor by its source, and tie it to situation and matter nodes; with a schedule, a promise the brain wakes you for."
 input = "brain_learn.json"
 manual = "manual.md"
 hints = { idempotent = false }
@@ -52,6 +52,17 @@ unbounded = true
 
 [entry.bundle."brain.lessons"]
 shown = ["type", "text", "subjects", "importance", "source", "confirms", "strengthens", "replaces", "concepts", "key", "recallCondition", "releaseCondition", "situations", "matters", "ends", "probe"]
+
+[[entry]]
+namespace = "bmo"
+name = "brain_schedule"
+title = "Change a promise"
+description = "Change when a promise wakes you: give or replace its schedule, skip or move one turn, pause, resume, mark done, remove it, or preview a schedule read back in words."
+input = "brain_schedule.json"
+manual = "manual.md"
+hints = { idempotent = false }
+capabilities = ["room.chat"]
+unbounded = true
 
 [[entry]]
 namespace = "bmo"
@@ -90,7 +101,7 @@ unbounded = true
 namespace = "bmo"
 name = "brain_list"
 title = "List memories"
-description = "Your brain's memories or nodes by type, status, subject, node, key, words or situation, with the platform's shared ones under base and paired agents' under shared."
+description = "Your brain's memories, a promise with its next time, or nodes, by type, status, subject, node, key, words or situation, with the platform's shared ones under base and paired agents' under shared."
 input = "brain_list.json"
 manual = "manual.md"
 hints = { read_only = true }

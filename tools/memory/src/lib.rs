@@ -424,6 +424,7 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
               valid_from: None,
               recall_condition: None,
               release_condition: None,
+              schedule: None,
               session_key: None,
               probe: None,
               layer_id: None,

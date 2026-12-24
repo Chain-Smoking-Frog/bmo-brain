@@ -4,6 +4,7 @@
 //! base, unless the record turns it off, and the brains of the agents agency pairs the agent with.
 
 mod agency;
+mod promises;
 
 use bmo_brain_client::{
   BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictCandidate, ConflictsQuery,
@@ -43,10 +44,11 @@ pub const LESSONS_CAPABILITY: &str = "brain.lessons";
 pub const ACTOR: &str = "agent-session";
 
 /// The entries the manifest declares, by their names.
-pub const ENTRIES: [&str; 16] = [
+pub const ENTRIES: [&str; 17] = [
   "brain_episode",
   "brain_similar",
   "brain_learn",
+  "brain_schedule",
   "brain_move",
   "brain_confirm",
   "brain_fix",
@@ -478,6 +480,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             valid_from: None,
             recall_condition: None,
             release_condition: None,
+            schedule: None,
             status: None,
             actor_name: ACTOR.to_owned(),
             labels: Default::default(),
@@ -539,6 +542,10 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           (Ok(situations), Ok(matters), Ok(ends)) => (situations, matters, ends),
           (Err(why), ..) | (_, Err(why), _) | (.., Err(why)) => return Ok(Answer::refusal(why)),
         };
+      let schedule = match promises::written(arguments, session) {
+        Ok(schedule) => schedule,
+        Err(why) => return Ok(Answer::refusal(why)),
+      };
       let mut about = subjects(arguments, "subjects");
       if let Some(room) = room_subject(arguments, session)
         && !about.contains(&room)
@@ -565,6 +572,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             valid_from,
             recall_condition: string(arguments, "recallCondition"),
             release_condition: string(arguments, "releaseCondition"),
+            schedule,
             session_key: session_key_of(session),
             probe: string(arguments, "probe"),
             key: string(arguments, "key"),
@@ -586,6 +594,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             "versioned": learned.versioned,
             "written": learned.written.as_ref().map(|m| json!({
               "id": m.id, "type": m.kind, "status": m.status, "lineageId": m.lineage_id, "nodes": m.nodes,
+              "reading": m.reading,
             })),
             "probe": learned.probe,
           });
@@ -595,6 +604,10 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           answered
         })
     }
+    "brain_schedule" => match promises::changed(&client, brain, arguments, session).await {
+      Ok(value) => Ok(value),
+      Err(why) => return Ok(Answer::refusal(why)),
+    },
     "brain_move" => {
       let (Some(id), Some(status)) = (integer(arguments, "memory_id"), string(arguments, "status")) else {
         return Ok(Answer::refusal("memory_id and status are required"));
@@ -713,23 +726,26 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         },
         None => None,
       };
-      client
-        .memories(
-          brain,
-          &MemoriesQuery {
-            subject_id,
-            ..query
-          },
-        )
-        .await
-        .map(|page| {
+      let asked = MemoriesQuery {
+        subject_id,
+        ..query
+      };
+      match client.memories(brain, &asked).await {
+        Ok(page) => promises::listed(&client, brain, &page.items).await.map(|listed| {
+          let memories = page.items.iter().map(|memory| {
+            let mut row = own_memory(memory);
+            promises::beside(&mut row, memory, &listed);
+            row
+          });
           json!({
-            "memories": page.items.iter().map(own_memory).collect::<Vec<_>>(),
+            "memories": memories.collect::<Vec<_>>(),
             "more": page.more,
             "base": base,
             "shared": shared,
           })
-        })
+        }),
+        Err(why) => Err(why),
+      }
     }
     "brain_recall" => {
       let only = match string(arguments, "only").as_deref() {

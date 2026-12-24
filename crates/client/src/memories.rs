@@ -5,7 +5,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::Labels;
-use crate::{NodeLink, Standing, SubjectKey};
+use crate::{NodeLink, Schedule, ScheduleReading, Standing, SubjectKey};
 
 /// The state of one version of a memory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -159,6 +159,12 @@ pub struct Memory {
   /// The nodes the memory is tied to.
   #[serde(default)]
   pub nodes: Vec<NodeLink>,
+  /// The promise it makes: when the brain wakes the agent about it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub schedule: Option<Schedule>,
+  /// The schedule read back, on the answer of a write alone.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub reading: Option<ScheduleReading>,
   pub created_at: i64,
 }
 
@@ -217,6 +223,9 @@ pub struct NewMemory {
   /// alone fixes a row.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub fixed: Option<bool>,
+  /// The promise it makes.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub schedule: Option<Schedule>,
 }
 
 /// A new version of a memory, superseding the version it is written over: only the fields given differ.
@@ -262,6 +271,13 @@ pub struct MemoryVersion {
     skip_serializing_if = "Option::is_none"
   )]
   pub release_condition: Option<Option<String>>,
+  /// The promise it makes: the old version's where not given, and a null clears it.
+  #[serde(
+    default,
+    deserialize_with = "crate::wire::nullable",
+    skip_serializing_if = "Option::is_none"
+  )]
+  pub schedule: Option<Option<Schedule>>,
   pub actor_name: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub labels: Option<Labels>,

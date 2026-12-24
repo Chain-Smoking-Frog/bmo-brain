@@ -49,6 +49,7 @@ its situation alone.
   - the likes of a question: `bmo/brain_similar` with its words as `text` and the subject under `subjects`;
   - a document, a rule, a person's whole sheet: `reference_search` with `query`, then `reference_piece` with the
     `slug` and `group` it answers.
+- A listed row of yours that is a promise also carries `schedule`, `standing` and `nextAt`, when it next wakes you on its own zone's clocks (see "Promises").
 - `bmo/brain_list` takes `type`, `status` (`active`, `pending`, `done`, `superseded`, `invalidated`; default: every
   status), `subject`, `key`, `words`, `situation`, `limit` (1 to 200). It answers `memories` (each `id`, `type`,
   `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
@@ -131,7 +132,7 @@ approving a proposal with `bmo/brain_move` to `active` still work.
 - A call naming a fixed row under `strengthens` or `replaces` is refused whole and writes nothing. Write what
   you learned as a new memory that leaves the fixed one alone, or ask the owner to lift the fix in the console.
 
-## Situations, promises and states
+## Situations and states
 
 - Say when a memory is needed by tying it to nodes (see "Nodes"), not by a long sentence of its own:
   `situations` for the frame, the person, the `{"type": "item", "key": "<number>"}` or
@@ -157,11 +158,94 @@ approving a proposal with `bmo/brain_move` to `active` still work.
   this turn, or file the item that does and name it.
 - A way of working asked of you for an item is a note on it (and a rewrite of its brief when every launch must
   read it). Work promised for later is an item, named by its number (item #number) when you say it; any other
-  promise to do something later is a memory, of which you say nothing. Never say you remembered what you wrote
-  nowhere.
-- A promise to act once something happens needs something that wakes you: an item event, the end of a
-  `bmo use … --async` call (`bmo/wait` for a time or a check), or a memory carrying the event. Write it with
-  its `situations` and `ends` and close it once it ends.
+  promise to do something at a time or once something happens is a memory with a `schedule` (see "Promises").
+  Never say you remembered what you wrote nowhere.
+- `bmo/wait` is for running a command that checks something, and for a short wait inside the work under way.
+
+## Promises
+
+A promise is a memory with a `schedule`: the brain wakes you in its room when it falls due, once. Write every
+reminder, appointment of your own and "when that happens" this way, not as a wait. A time you keep with other
+people is not a promise of yours.
+
+1. Write it: `bmo/brain_learn` with `type` `promise`, the words and the `schedule`. To give a memory you
+   already have a time, or to change one, use `bmo/brain_schedule` with `set`.
+2. Read it back: the answer's `written.reading` (or `reading`) holds the schedule in words and the next turns.
+   Tell the person the time in their words, so that a mistake shows at once. `preview` reads a schedule without
+   storing it.
+
+       bmo use bmo/brain_learn --json '{"type": "promise", "text": "Water the plants.", "source": "own", "schedule": {"room": "private", "person": "<their id>", "rules": [{"every": {"unit": "day", "times": [{"at": "09:00"}]}}]}}'
+
+**Where it wakes.** `room` is required: the chat room's number, or `"private"` for a personal chat, with
+`person` naming whose (without `person`, the chat of the agent's owner).
+
+**The schedule.** `zone` (IANA; the machine's where none), `country` (whose public holidays), `place` (`lat`,
+`lon`, for sunrise and sunset) and the members below. What reads public holidays (`holiday`, `workday`, `off`,
+`shift`) needs `country` where the brain is configured with none.
+
+- `rules`: one or more, their turns added together. Each has one of
+  - `at`: moments, `["2027-03-14T15:00"]`; `in`: from now, `{"days": 3, "hours": 2}`;
+  - `every`: `n`, `unit` (`minute`, `hour`, `day`, `week`, `month`, `year`), `from` (`calendar`, or `done`:
+    counted from when the last one was done), `days`, `times`;
+  - `near`: `{"of": {"memory": <id>}, "edge": "start" | "end" | "done", "offset": {"hours": -1}}`, before or
+    after another promise, or `{"anchor": {"unit": "...", "key": "..."}}` for a time a unit keeps;
+  - `on`: something happening, `{"event": "...", "subjects": [...], "each": false, "offset": {}, "by": "..."}`,
+    or `{"all": [...]}` once all have happened;
+
+  and may have `start`, `until`, `count` and its own `zone`.
+- `days`: sets of `weekdays` (`monday` …), `kinds` (`weekday`, `weekend`, `workday`, `off`), `holiday` (`[]`
+  for any, or names), `monthDays` (-1 the last), `nth` (`{"n": -1, "of": "workday"}`), `months`, `yearDays`
+  (`{"month": 3, "day": 5}`), `lunar` (`{"calendar": "korean" | "chinese", "dates": [{"month": 4, "day": 8,
+  "leap": false}]}`), `dates`, `range` (`from`, `to`). Members of one set all hold; any one set is enough.
+- `times`: `{"at": "09:00"}`, `{"each": {"from": "14:00", "to": "15:00", "minutes": 30}}`, `{"any": {"from":
+  "13:00", "to": "15:00"}}` (some moment in it), `{"sun": {"event": "set", "offset": -30}}` (minutes).
+- `except` (day sets without turns), `also` (moments added), `shift` (`before` or `after`: a turn on a day off
+  moves to a working day), `unless` (`[{"event": "...", "subjects": [...]}]`: a turn does not ring where that
+  happened since the one before), `again` (`{"every": {"minutes": 5}, "times": 3, "until": {"event": "..."}}`:
+  tell again until done), `condition` (words; needs an interval of 5 minutes or more).
+
+**Events.** `spoken` (someone wrote; name the `person` or `room` in `subjects`, or any words anywhere count),
+`job-ended` (subject `{"type": "item", "key": "<number>"}`), `deployed` (subject `{"type": "repository",
+"key": "<name>"}`) and `use-ended`. Something no event tells is a `condition` with an interval.
+
+| Asked | Schedule, beside `room` |
+|---|---|
+| In forty minutes | `"rules": [{"in": {"minutes": 40}}]` |
+| Weekdays at nine, not on holidays | `"rules": [{"every": {"unit": "day", "days": [{"kinds": ["weekday"]}], "times": [{"at": "09:00"}]}}], "except": [{"holiday": []}], "country": "KR"` |
+| The last working day of each month | `"rules": [{"every": {"unit": "month", "days": [{"nth": [{"n": -1, "of": "workday"}]}], "times": [{"at": "09:00"}]}}], "country": "KR"` |
+| Payday on the 25th, or the working day before | `"rules": [{"every": {"unit": "month", "days": [{"monthDays": [25]}], "times": [{"at": "09:00"}]}}], "shift": "before", "country": "KR"` |
+| Two weeks after it was last done | `"rules": [{"every": {"unit": "day", "n": 14, "from": "done"}}]` |
+| A lunar birthday | `"rules": [{"every": {"unit": "year", "days": [{"lunar": {"calendar": "korean", "dates": [{"month": 4, "day": 8}]}}], "times": [{"at": "09:00"}]}}]` |
+| At nine, again every five minutes, three times | `"rules": [{"every": {"unit": "day", "times": [{"at": "09:00"}]}}], "again": {"every": {"minutes": 5}, "times": 3}` |
+| When they next write | `"rules": [{"on": {"event": "spoken", "subjects": [{"type": "person", "key": "<their id>"}]}}]` |
+| When they write, or on Monday at nine | `"rules": [{"on": {"event": "spoken", "subjects": [{"type": "person", "key": "<their id>"}], "by": "2027-01-04T09:00"}}]` |
+| On Monday at nine, only if they have not written | `"rules": [{"at": ["2027-01-04T09:00"]}], "unless": [{"event": "spoken", "subjects": [{"type": "person", "key": "<their id>"}]}]` |
+| When the price changes | `"rules": [{"every": {"unit": "hour", "n": 6}}], "condition": "The price on the page differs from 30 000."` |
+
+**When woken.** The instruction opens `PROMISE DUE.` and names the memory, its words, when it was due and how
+late it is, how many turns were missed, and the next turn or that this is the last. Do what it says, in its
+room. With a `condition`, judge it first: where it is not met, send nothing. Where it has `again`, say `done`
+once it is done, or you are told again; where it counts from `done`, saying `done` counts the next turn from
+then.
+
+**Changing one.** `bmo/brain_schedule` takes `action`, `memory_id` and what the action needs. Each change
+answers the memory's new `memoryId`: go on with that one.
+
+| `action` | Needs | What it does |
+|---|---|---|
+| `set` | `schedule` | replaces the whole schedule: start from the one `brain_list` shows |
+| `skip` | `turn` (default: the next) | that turn does not ring |
+| `move` | `to`, `turn` | that turn rings at `to` instead |
+| `pause` | `until` (default: until resumed) | holds every turn back |
+| `resume` | | rings again |
+| `done` | | finishes the turn told; the promise goes on to its next |
+| `remove` | | takes the time off; the memory and its words stay |
+| `preview` | `schedule`, no `memory_id` | answers `reading`, storing nothing |
+
+`to` and `until` are `YYYY-MM-DDTHH:MM` on the schedule's clocks, and `turn` is a `turn` of a `reading`. To drop
+a promise whole, move the memory to `done` or `invalidated` with `bmo/brain_move`. A promise with no turn left closes itself once its
+last telling, repeats included, is delivered; it stays open while another promise waits on its `done`, or while
+it is fixed or held. A `pending` memory does not ring until it is approved.
 
 ## Lessons
 
@@ -268,7 +352,9 @@ An answer with `isError: true` is a refusal; its text says why.
 | `source is ...`, `status is ...` | use one of the values the text lists |
 | `verdict is required ...`, `verdict is together or told` | give `together` or `told` |
 | `validFrom is ...` | give `YYYY-MM-DD` or an RFC 3339 time, or leave it out |
-| `... did not read: ...`, `only is ...` | give the shape the text names |
+| `... did not read: ...`, `only is ...`, `action is ...` | give the shape the text names |
+| `the schedule names no room: ...` | ask which room, or set `room` to this turn's room or `"private"` |
+| `the brain answered 400 holidays-unknown: ...` | no public holidays are known for that country: leave holidays out, or ask the owner to table them |
 | `the brain answered 409 similar-node: ...` | use the near node's `id`, or say `"new": true` (see "Nodes") |
 | `memory_ids names fewer than two memories` | name two or more ids, or close the one row with `bmo/brain_move` |
 | `the brain answered 400 bad-request: ...` | fix what the sentence names; a ground must be an episode id |

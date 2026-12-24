@@ -29,9 +29,24 @@ pub struct Config {
   /// The chat model the candidates of the base are judged by; none where nothing is judged.
   #[serde(default)]
   pub classifier: Option<crate::base::ClassifierConfig>,
+  /// What a schedule takes where it names no zone or country.
+  #[serde(default)]
+  pub schedule: Option<ScheduleConfig>,
   /// The console the brain serves its bundle to; none where it serves none.
   #[serde(default)]
   pub console: Option<ConsoleConfig>,
+}
+
+/// The defaults of a memory's schedule (docs/boundary-api.md, 「Configuration」).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleConfig {
+  /// The IANA time zone; the machine's where none is given.
+  #[serde(default)]
+  pub zone: Option<String>,
+  /// The two-letter country whose public holidays count; none where none is given.
+  #[serde(default)]
+  pub country: Option<String>,
 }
 
 /// The file under the data root holding the platform gateway's own key.
@@ -79,6 +94,13 @@ impl Config {
 
     if let Some(classifier) = &mut config.classifier {
       classifier.unit_key = unit_key(classifier.keyed, &classifier.key_file);
+    }
+
+    let zone = config.schedule.as_ref().and_then(|schedule| schedule.zone.as_deref());
+    if let Some(zone) = zone
+      && zone.parse::<chrono_tz::Tz>().is_err()
+    {
+      return Err(format!("{}: schedule.zone is no IANA time zone.", path.display()));
     }
 
     // Recall's walk ends only where each push keeps some of its mass and no residual is too small to stop at.

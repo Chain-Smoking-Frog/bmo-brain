@@ -1,0 +1,95 @@
+# South Korea's public holidays: the Public Holidays Act (act 21543, 2026-04-09) and the decree on the public
+# holidays of government offices (decree 36290, 2026-04-30), whose article 3 gives the substitute days.
+confirmed = [2026, 2027]
+substitute = "next"
+
+[[holiday]]
+name = "new-year"
+days = { yearDays = [{ month = 1, day = 1 }] }
+
+[[holiday]]
+name = "seollal-eve"
+days = { lunar = { calendar = "korean", dates = [{ month = 12, day = -1 }] } }
+substituted = ["sunday", "overlap"]
+
+[[holiday]]
+name = "seollal"
+days = { lunar = { calendar = "korean", dates = [{ month = 1, day = 1 }] } }
+substituted = ["sunday", "overlap"]
+
+[[holiday]]
+name = "seollal-after"
+days = { lunar = { calendar = "korean", dates = [{ month = 1, day = 2 }] } }
+substituted = ["sunday", "overlap"]
+
+[[holiday]]
+name = "march-first"
+days = { yearDays = [{ month = 3, day = 1 }] }
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "labor-day"
+days = { yearDays = [{ month = 5, day = 1 }] }
+since = 2026
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "children-day"
+days = { yearDays = [{ month = 5, day = 5 }] }
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "buddha-birthday"
+days = { lunar = { calendar = "korean", dates = [{ month = 4, day = 8 }] } }
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "memorial-day"
+days = { yearDays = [{ month = 6, day = 6 }] }
+
+[[holiday]]
+name = "constitution-day"
+days = { yearDays = [{ month = 7, day = 17 }] }
+since = 2026
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "liberation-day"
+days = { yearDays = [{ month = 8, day = 15 }] }
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "chuseok-eve"
+days = { lunar = { calendar = "korean", dates = [{ month = 8, day = 14 }] } }
+substituted = ["sunday", "overlap"]
+
+[[holiday]]
+name = "chuseok"
+days = { lunar = { calendar = "korean", dates = [{ month = 8, day = 15 }] } }
+substituted = ["sunday", "overlap"]
+
+[[holiday]]
+name = "chuseok-after"
+days = { lunar = { calendar = "korean", dates = [{ month = 8, day = 16 }] } }
+substituted = ["sunday", "overlap"]
+
+[[holiday]]
+name = "foundation-day"
+days = { yearDays = [{ month = 10, day = 3 }] }
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "hangul-day"
+days = { yearDays = [{ month = 10, day = 9 }] }
+substituted = ["saturday", "sunday", "overlap"]
+
+[[holiday]]
+name = "christmas"
+days = { yearDays = [{ month = 12, day = 25 }] }
+substituted = ["saturday", "sunday", "overlap"]
+
+# Election days of a term's end, which the Election Act sets.
+
+[[holiday]]
+name = "election"
+days = { dates = ["2026-06-03"] }

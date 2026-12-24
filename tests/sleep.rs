@@ -1494,13 +1494,13 @@ async fn a_brain_file_makes_no_held_back_row_of_a_type_that_is_no_order() {
   assert_eq!(injected(client, empty, file).await, (0, 0, 1));
 }
 
-/// The file as a shape-7 brain wrote it: neither `reason` nor `pending_by`.
+/// The file as a shape-7 brain wrote it: no `schedule`, `reason` or `pending_by`.
 fn of_shape_seven(file: &[u8]) -> Vec<u8> {
   edited(
     file,
     "shape-seven",
     "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
-     UPDATE brain_file SET shape = 7;",
+     ALTER TABLE memories DROP COLUMN schedule; UPDATE brain_file SET shape = 7;",
   )
 }
 

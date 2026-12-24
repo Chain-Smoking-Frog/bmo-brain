@@ -29,6 +29,7 @@ pub struct WireError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
   BadRequest,
+  HolidaysUnknown,
   Unauthorized,
   Forbidden,
   NoRoute,
@@ -41,8 +42,9 @@ pub enum ErrorCode {
 
 impl ErrorCode {
   /// Every code, in the order of their statuses.
-  pub const ALL: [ErrorCode; 9] = [
+  pub const ALL: [ErrorCode; 10] = [
     Self::BadRequest,
+    Self::HolidaysUnknown,
     Self::Unauthorized,
     Self::Forbidden,
     Self::NoRoute,
@@ -57,6 +59,7 @@ impl ErrorCode {
   pub fn name(self) -> &'static str {
     match self {
       Self::BadRequest => "bad-request",
+      Self::HolidaysUnknown => "holidays-unknown",
       Self::Unauthorized => "unauthorized",
       Self::Forbidden => "forbidden",
       Self::NoRoute => "no-route",
@@ -71,7 +74,7 @@ impl ErrorCode {
   /// The status it is answered with.
   pub fn status(self) -> u16 {
     match self {
-      Self::BadRequest => 400,
+      Self::BadRequest | Self::HolidaysUnknown => 400,
       Self::Unauthorized => 401,
       Self::Forbidden => 403,
       Self::NoRoute | Self::NotFound => 404,
@@ -85,6 +88,7 @@ impl ErrorCode {
   pub fn meaning(self) -> &'static str {
     match self {
       Self::BadRequest => "the body, the query or a key is not the shape the route takes",
+      Self::HolidaysUnknown => "a schedule reads the public holidays of a country none are known for",
       Self::Unauthorized => "the token is missing or wrong",
       Self::Forbidden => {
         "the console's token on a route the screen does not use, or without the role it needs"

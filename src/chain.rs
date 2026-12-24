@@ -67,7 +67,7 @@ pub fn declaration(key: &str, description: &str) -> Value {
 }
 
 /// The `KEY=value` lines of an env file, each value verbatim after its first `=`; none where it does not read.
-fn env_lines(path: &Path) -> Vec<(String, String)> {
+pub(crate) fn env_lines(path: &Path) -> Vec<(String, String)> {
   std::fs::read_to_string(path)
     .map(|text| {
       text

@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action"],
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": ["set", "skip", "move", "pause", "resume", "done", "remove", "preview"],
+      "description": "set: replace or give a memory's whole schedule; skip, move: one turn; pause, resume; done: the turn told is done; remove: the memory keeps its words and loses its time; preview: read a schedule without storing it."
+    },
+    "memory_id": {
+      "type": ["integer", "null"],
+      "description": "The promise, by its memory's id; every action but preview."
+    },
+    "schedule": {
+      "type": ["object", "null"],
+      "description": "For set and preview: the schedule as the manual's Promises section writes it."
+    },
+    "turn": {
+      "type": ["integer", "null"],
+      "description": "For skip and move: the turn as a reading names it; the next one where none is given."
+    },
+    "to": {
+      "type": ["string", "null"],
+      "description": "For move: when the turn rings instead, YYYY-MM-DDTHH:MM on the schedule's clocks."
+    },
+    "until": {
+      "type": ["string", "null"],
+      "description": "For pause: when it starts again, YYYY-MM-DDTHH:MM on the schedule's clocks; until resumed where none."
+    }
+  }
+}

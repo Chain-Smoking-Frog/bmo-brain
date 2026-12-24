@@ -7,3 +7,9 @@ key = "brain.when"
 type = "tip"
 recall_condition = "a piece of work is finished and something was learned that a later task would do differently"
 text = "Write a lesson only where a later task would act differently: read bmo/brain_similar first, then bmo/brain_learn tying it to the situation that needs it under situations (one broad frame, with phrasings in each language the room speaks), the matters it is about, the repository and item as subjects, and a probe phrased as the later turn would say it, not copied from the condition; where the answer's probe.found is false and it carries no probe.error, rewrite it with strengthens."
+
+[[memory]]
+key = "brain.promise"
+type = "tip"
+recall_condition = "someone asks to be reminded, or something is to be done later, at a time or once something happens"
+text = "Write a promise that waits on a time or an event as a memory with a schedule (bmo/brain_learn with schedule, changed by bmo/brain_schedule), not as a wait, and tell the person the time read back from the answer."

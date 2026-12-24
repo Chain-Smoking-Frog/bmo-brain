@@ -64,6 +64,7 @@ async fn taught(
     valid_from: None,
     recall_condition: None,
     release_condition: None,
+    schedule: None,
     situations: nodes(situations),
     matters: nodes(matters),
     ends: nodes(ends),
@@ -186,6 +187,7 @@ async fn a_recall_closes_nothing_and_says_which_rows_it_may_have_ended() {
     kind: "fact".to_owned(),
     text: "The fence needs paint.".to_owned(),
     release_condition: Some("the fence is painted".to_owned()),
+    schedule: None,
     actor_name: "writer-a".to_owned(),
     ..Default::default()
   };

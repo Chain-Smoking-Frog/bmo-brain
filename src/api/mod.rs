@@ -5,6 +5,7 @@ mod brains;
 pub mod callers;
 pub mod console;
 mod events;
+mod schedules;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, MatchedPath, Request, State};
@@ -95,6 +96,7 @@ impl From<Fault> for ApiError {
       Fault::NotFound(_) => ErrorCode::NotFound,
       Fault::Conflict(_) => ErrorCode::Conflict,
       Fault::SimilarNode(..) => ErrorCode::SimilarNode,
+      Fault::HolidaysUnknown(_) => ErrorCode::HolidaysUnknown,
       Fault::Gone(_) => ErrorCode::Gone,
       Fault::Failed(_) => ErrorCode::Failed,
     };
@@ -330,6 +332,7 @@ pub fn router(brain: Brain) -> Router {
     .route("/console-bundle/words", axum::routing::get(console::words))
     .route("/console-bundle/{file}", axum::routing::get(console::file))
     .merge(brains::routes())
+    .merge(schedules::routes())
     .route_layer(middleware::from_fn(guarded))
     .fallback(no_route)
     .method_not_allowed_fallback(no_route)

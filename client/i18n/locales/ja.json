@@ -71,7 +71,8 @@
       "type": "種類",
       "use": "使用状況",
       "valid_from": "有効開始",
-      "writer": "書き手"
+      "writer": "書き手",
+      "next_at": "次の通知"
     },
     "hint": {
       "ended_on": "入力すると、この文章が新しいバージョンになり、そのバージョンが完了に移ります。",
@@ -271,6 +272,131 @@
       "near": "似たノードがあります。選んでつなぐか、もう一度押すと新しく作ります。",
       "new_situation": "新しい状況ノード",
       "new_matter": "新しい話題ノード"
+    },
+    "schedule": {
+      "title": "通知スケジュール",
+      "edit": "スケジュールを編集",
+      "pause": "一時停止",
+      "resume": "再開",
+      "remove": "スケジュールを削除",
+      "remove_title": "通知スケジュールを削除しますか？",
+      "remove_effect": "記憶は残り、通知はされなくなります。",
+      "skip": "今回だけスキップ",
+      "move": "時刻を変更",
+      "move_to": "新しい時刻",
+      "json": "JSONで編集",
+      "json_fault": "JSONの形式が正しくありません。",
+      "tellings": "通知の記録",
+      "told": "配信済み",
+      "not_told": "未配信",
+      "missed": "逃した通知 {n}回",
+      "unconfirmed": "祝日未確認",
+      "standing": {
+        "due": "予定",
+        "waiting": "待機",
+        "paused": "一時停止",
+        "ended": "終了",
+        "unfound": "次の時刻なし",
+        "stopped": "オフ"
+      },
+      "then": {
+        "more": "以降も継続",
+        "waiting": "次は出来事の後",
+        "ended": "以降の通知なし",
+        "unfound": "次の時刻が見つかりません"
+      },
+      "field": {
+        "at": "日時",
+        "n": "間隔",
+        "unit": "単位",
+        "from": "数える基準",
+        "weekdays": "曜日",
+        "times": "時刻",
+        "until": "終了日時",
+        "count": "合計回数",
+        "condition": "条件"
+      },
+      "unit": {
+        "minute": "分",
+        "hour": "時間",
+        "day": "日",
+        "week": "週",
+        "month": "か月",
+        "year": "年"
+      },
+      "from": {
+        "calendar": "カレンダー",
+        "done": "前回の完了時"
+      },
+      "read": {
+        "at": "一回: {at}",
+        "every": {
+          "minute": "毎分",
+          "hour": "毎時",
+          "day": "毎日",
+          "week": "毎週",
+          "month": "毎月",
+          "year": "毎年"
+        },
+        "every_n": {
+          "minute": "{n}分ごと",
+          "hour": "{n}時間ごと",
+          "day": "{n}日ごと",
+          "week": "{n}週ごと",
+          "month": "{n}か月ごと",
+          "year": "{n}年ごと"
+        },
+        "span": {
+          "years": "{n}年",
+          "months": "{n}か月",
+          "weeks": "{n}週間",
+          "days": "{n}日",
+          "hours": "{n}時間",
+          "minutes": "{n}分"
+        },
+        "from_done": "完了時から計算",
+        "kind": {
+          "weekday": "平日",
+          "weekend": "週末",
+          "workday": "営業日",
+          "off": "休日"
+        },
+        "holiday": "祝日",
+        "month_day": "{n}日",
+        "month_last": "末日",
+        "month_from_end": "末尾から{n}日目",
+        "nth": "第{n} {of}",
+        "nth_last": "最後の{of}",
+        "each": "{from}から{to}まで{n}分ごと",
+        "any": "{from}から{to}の間のいつか",
+        "sun": {
+          "rise": "日の出",
+          "set": "日の入り"
+        },
+        "sun_after": "{sun}の{n}分後",
+        "sun_before": "{sun}の{n}分前",
+        "start": "{at}から",
+        "until": "{at}まで",
+        "count": "合計{n}回",
+        "and": "さらに",
+        "also": "追加: {at}",
+        "except": "除外: {days}",
+        "shift": {
+          "before": "休日は前の営業日に変更",
+          "after": "休日は次の営業日に変更"
+        },
+        "moved": "{turn} → {to}",
+        "skipped": "スキップ: {turn}",
+        "again": "完了まで{every}ごとに再通知、最大{n}回",
+        "condition": "条件: {words}",
+        "paused": "一時停止中",
+        "paused_until": "{at}まで一時停止",
+        "room": "ルーム{n}で通知",
+        "private": "個人チャットで通知",
+        "private_of": "{person}さんの個人チャットで通知",
+        "zone": "{zone}の時刻",
+        "country": "祝日の基準: {country}"
+      }
     }
   }
 }

@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use bmo_brain_client::{Brain, Injected, Labels, MemoryStatus, Relation, SubjectKey};
+use bmo_brain_client::{Brain, Injected, Labels, MemoryStatus, NearSource, Relation, Schedule, SubjectKey};
 use rusqlite::{Connection, params};
 use sqlx::PgConnection;
 
@@ -16,6 +16,7 @@ use super::nodes::{
 };
 use super::orgs::{About, Marks, PERSON, person_rule};
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
+use super::schedules::{name_anew, refresh_schedule};
 use super::subjects::subject_found_or_made;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
@@ -24,11 +25,15 @@ use super::{Fault, Held, Store, now, publish};
 /// memory condition, its rows carrying none, a file of shape 1 or 2 holds a storage strength, which is not
 /// read, a file of shape 1 to 3 holds no org memory's marks, a file of shape 4 no `shared` mark, a file of
 /// shape 1 to 5 no `fixed` flag, its rows read unfixed, a file of shape 1 to 6 no node, its rows read as
-/// no node and tied to none, and a file of shape 1 to 7 neither a row's reason nor who held it back.
-pub const SHAPE: i64 = 8;
+/// no node and tied to none, a file of shape 1 to 7 no schedule, a row it supersedes keeping its own, and a file
+/// of shape 1 to 8 neither a row's reason nor who held it back.
+pub const SHAPE: i64 = 9;
 
 /// The first shape holding a row's reason and who held it back.
-const HOLD_SHAPE: i64 = 8;
+const HOLD_SHAPE: i64 = 9;
+
+/// The first shape holding the schedules of memories.
+const SCHEDULE_SHAPE: i64 = 8;
 
 /// The first shape holding nodes, their phrasings and the links to them.
 const NODE_SHAPE: i64 = 7;
@@ -55,7 +60,7 @@ CREATE TABLE memories (id INTEGER PRIMARY KEY, key TEXT, type TEXT NOT NULL, tex
   last_hit_at INTEGER, last_confirmed_at INTEGER, actor_name TEXT NOT NULL, \
   labels TEXT NOT NULL, recall_condition TEXT, release_condition TEXT, created_at INTEGER NOT NULL, \
   locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL, \
-  node INTEGER NOT NULL, reason TEXT, pending_by TEXT);
+  node INTEGER NOT NULL, schedule TEXT, reason TEXT, pending_by TEXT);
 CREATE TABLE memory_links (memory_id INTEGER NOT NULL, node_id INTEGER NOT NULL, relation TEXT NOT NULL, moved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (memory_id, node_id, relation));
 CREATE TABLE node_phrasings (node_id INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (node_id, text));
 CREATE TABLE memory_subjects (memory_id INTEGER NOT NULL, subject_id INTEGER NOT NULL, PRIMARY KEY (memory_id, subject_id));
@@ -79,6 +84,8 @@ struct FileRead {
   memories: Vec<FileMemory>,
   /// Whether the file's shape holds nodes, so that its links are the whole of a memory's.
   tied: bool,
+  /// Whether the file's shape holds schedules, so that a row's is the whole of a memory's.
+  scheduled: bool,
 }
 
 /// A memory as the file holds it.
@@ -107,6 +114,7 @@ struct FileMemory {
   links: Vec<(i64, String, bool)>,
   /// The ways it is said, where it is a node.
   phrasings: Vec<String>,
+  schedule: Option<Schedule>,
 }
 
 /// What an export writes: the brain's name, its subjects, layers, memories and their links.
@@ -157,14 +165,16 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
   }
   for row in memories {
     let labels = serde_json::to_string(&row.labels.0).map_err(failed)?;
+    let schedule = row.schedule.as_ref().map(|schedule| serde_json::to_string(&schedule.0));
+    let schedule = schedule.transpose().map_err(failed)?;
     file
       .execute(
         "INSERT INTO memories (id, key, type, text, layer_id, position, status, lineage_id, superseded_by, \
          valid_from, valid_to, importance, hits, last_hit_at, last_confirmed_at, actor_name, labels, \
          recall_condition, release_condition, created_at, locked, internal_only, shared, fixed, node, \
-         reason, pending_by) \
+         schedule, reason, pending_by) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, \
-         ?21, ?22, ?23, ?24, ?25, ?26, ?27)",
+         ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)",
         params![
           row.id,
           row.key,
@@ -191,6 +201,7 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
           row.shared,
           row.fixed,
           row.node,
+          schedule,
           row.reason,
           row.pending_by
         ],
@@ -269,6 +280,7 @@ fn read_file(path: &Path) -> Held<FileRead> {
   };
   let fixed = if shape >= FIXED_SHAPE { "fixed" } else { "0" };
   let node = if shape >= NODE_SHAPE { "node" } else { "0" };
+  let schedule = if shape >= SCHEDULE_SHAPE { "schedule" } else { "NULL" };
   let hold = if shape >= HOLD_SHAPE { "reason, pending_by" } else { "NULL, NULL" };
   let mut ties: BTreeMap<i64, Vec<(i64, String, bool)>> = BTreeMap::new();
   let mut phrasings: BTreeMap<i64, Vec<String>> = BTreeMap::new();
@@ -297,7 +309,7 @@ fn read_file(path: &Path) -> Held<FileRead> {
   let memories = file
     .prepare(&format!(
       "SELECT id, key, type, text, layer_id, position, status, valid_from, importance, actor_name, labels, \
-       {conditions}, {marks}, {fixed}, {node}, {hold} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
+       {conditions}, {marks}, {fixed}, {node}, {schedule}, {hold} FROM memories WHERE status IN ('active', 'pending') ORDER BY id"
     ))
     .and_then(|mut s| {
       s.query_map([], |r| {
@@ -327,8 +339,15 @@ fn read_file(path: &Path) -> Held<FileRead> {
           fixed: r.get(16)?,
           subject_ids: vec![],
           node: r.get(17)?,
-          reason: r.get(18)?,
-          pending_by: r.get(19)?,
+          schedule: r
+            .get::<_, Option<String>>(18)?
+            .map(|schedule| serde_json::from_str(&schedule))
+            .transpose()
+            .map_err(|why| {
+              rusqlite::Error::FromSqlConversionFailure(18, rusqlite::types::Type::Text, Box::new(why))
+            })?,
+          reason: r.get(19)?,
+          pending_by: r.get(20)?,
           links: vec![],
           phrasings: vec![],
         })
@@ -349,6 +368,7 @@ fn read_file(path: &Path) -> Held<FileRead> {
     layers,
     memories,
     tied: shape >= NODE_SHAPE,
+    scheduled: shape >= SCHEDULE_SHAPE,
   })
 }
 
@@ -430,6 +450,8 @@ struct FileIds {
   nodes: BTreeMap<i64, i64>,
   /// Whether the file's links are the whole of a memory's.
   tied: bool,
+  /// Whether the file's schedules are.
+  scheduled: bool,
 }
 
 /// The file's nodes found by their words or made in the brain, and their phrasings added: the brain's id for
@@ -477,16 +499,19 @@ async fn inject_nodes(
 /// One live memory of the file applied: it supersedes the live row of its key where it differs from it, and is
 /// added where no row holds its key. Passed over are a pending row of a live row's key, a row that would be held
 /// back and is of no order's type, and a row that would stand, not held back itself, in the words of an order the
-/// brain holds back, `held`, unless the row of its key says the same already.
+/// brain holds back, `held`, unless the row of its key says the same already. Answered is the row that stands for
+/// it; for one passed over, the live row of its key, else the held back order in its words, else none.
+#[allow(clippy::too_many_arguments)]
 async fn inject_memory(
+  store: &Store,
   conn: &mut PgConnection,
   brain: &Brain,
   memory: FileMemory,
   maps: &FileIds,
-  held: &BTreeSet<Said>,
+  held: &BTreeMap<Said, i64>,
   at: i64,
   injected: &mut Injected,
-) -> Held<()> {
+) -> Held<Option<i64>> {
   let status = MemoryStatus::named(&memory.status).ok_or_else(|| {
     Fault::Failed(format!(
       "The brain file's memory {} holds no known status: {}.",
@@ -544,7 +569,7 @@ async fn inject_memory(
     subject_ids.iter().copied(),
   );
   let revives = hold.is_none()
-    && held.contains(&words)
+    && held.contains_key(&words)
     && match &holder {
       Some(old) => {
         let about = subject_ids_of(conn, &[old.id]).await?;
@@ -555,7 +580,7 @@ async fn inject_memory(
   let holds_no_order = hold.is_some() && !ORDER_TYPES.contains(&memory.kind.as_str());
   if (over_live && status == MemoryStatus::Pending) || holds_no_order || revives {
     injected.memories_passed_over += 1;
-    return Ok(());
+    return Ok(holder.map(|old| old.id).or_else(|| held.get(&words).copied()));
   }
   let fixed = memory.fixed && hold.is_none();
   match &holder {
@@ -573,9 +598,19 @@ async fn inject_memory(
         && Marks::of(old) == marks
         && old.fixed == fixed
         && old.pending_by.as_deref() == hold.map(|(by, _)| by)
+        && (!maps.scheduled
+          || old.schedule.as_ref().map(|schedule| &schedule.0) == memory.schedule.as_ref())
       {
-        return Ok(());
+        return Ok(Some(old.id));
       }
+      let schedule = if maps.scheduled {
+        match &memory.schedule {
+          Some(schedule) => Some(store.carried(conn, brain, schedule, Some(old.lineage_id), at).await?),
+          None => None,
+        }
+      } else {
+        old.schedule.as_ref().map(|schedule| schedule.0.clone())
+      };
       sqlx::query("UPDATE memories SET status = 'superseded', valid_to = $2 WHERE id = $1")
         .bind(old.id)
         .bind(at)
@@ -605,6 +640,7 @@ async fn inject_memory(
           created_at: at,
           marks,
           fixed,
+          schedule: schedule.as_ref(),
           reason: hold.and_then(|(_, reason)| reason),
           pending_by: hold.map(|(by, _)| by),
           ..Default::default()
@@ -624,9 +660,15 @@ async fn inject_memory(
       } else {
         inherit(&mut *conn, &[old.id], new_id, &[]).await?;
       }
+      refresh_schedule(conn, brain.id, old.lineage_id, at).await?;
       injected.memories_superseded += 1;
+      Ok(Some(new_id))
     }
     None => {
+      let schedule = match &memory.schedule {
+        Some(schedule) => Some(store.carried(conn, brain, schedule, None, at).await?),
+        None => None,
+      };
       let id = insert_row(
         &mut *conn,
         NewRow {
@@ -646,6 +688,7 @@ async fn inject_memory(
           created_at: at,
           marks,
           fixed,
+          schedule: schedule.as_ref(),
           reason: memory.reason.as_deref(),
           pending_by: hold.map(|(by, _)| by),
           ..Default::default()
@@ -654,8 +697,63 @@ async fn inject_memory(
       .await?;
       link_subjects(&mut *conn, id, &subject_ids).await?;
       link(&mut *conn, id, &ties).await?;
+      if schedule.is_some() {
+        refresh_schedule(conn, brain.id, id, at).await?;
+      }
       injected.memories_added += 1;
+      Ok(Some(id))
     }
+  }
+}
+
+/// The memories a `near` rule of the file's row names, by the file's ids.
+fn leans(memory: &FileMemory) -> impl Iterator<Item = i64> {
+  let rules = memory.schedule.iter().flat_map(|schedule| &schedule.rules);
+  rules.filter_map(|rule| match rule.near.as_ref()?.of {
+    NearSource::Memory(id) => Some(id),
+    NearSource::Anchor { .. } => None,
+  })
+}
+
+/// The file's memories applied, each after those its promise stands near, whose numbers in the brain it then
+/// names. A rule near a memory no row of the brain stands for is left out, and a schedule left empty with it.
+#[allow(clippy::too_many_arguments)]
+async fn inject_memories(
+  store: &Store,
+  conn: &mut PgConnection,
+  brain: &Brain,
+  mut waiting: Vec<FileMemory>,
+  maps: &FileIds,
+  held: &BTreeMap<Said, i64>,
+  at: i64,
+  injected: &mut Injected,
+) -> Held<()> {
+  let mut written: BTreeMap<i64, Option<i64>> = BTreeMap::new();
+  while !waiting.is_empty() {
+    let (ready, later): (Vec<FileMemory>, Vec<FileMemory>) = waiting
+      .into_iter()
+      .partition(|memory| leans(memory).all(|id| written.contains_key(&id)));
+    if ready.is_empty() {
+      return Err(Fault::BadRequest(
+        "The brain file holds a promise near a memory it does not hold, or a circle of them.".to_owned(),
+      ));
+    }
+
+    for mut memory in ready {
+      if let Some(schedule) = &mut memory.schedule {
+        schedule.rules.retain_mut(|rule| match rule.near.as_mut().map(|near| &mut near.of) {
+          Some(NearSource::Memory(id)) => written[id].map(|row| *id = row).is_some(),
+          _ => true,
+        });
+      }
+      memory
+        .schedule
+        .take_if(|schedule| schedule.rules.is_empty() && schedule.also.is_empty());
+      let file_id = memory.id;
+      let row = inject_memory(store, conn, brain, memory, maps, held, at, injected).await?;
+      written.insert(file_id, row);
+    }
+    waiting = later;
   }
   Ok(())
 }
@@ -766,6 +864,24 @@ impl Store {
         .fetch_all(&mut *conn)
         .await?
     };
+    // An import applies the live rows alone.
+    let live = memories
+      .iter()
+      .filter(|row| MemoryStatus::named(&row.status).is_some_and(MemoryStatus::is_live));
+    let held: BTreeSet<i64> = live.map(|row| row.id).collect();
+    for row in &mut memories {
+      if let Some(schedule) = &mut row.schedule {
+        name_anew(&mut conn, brain_id, &mut schedule.0).await?;
+        // A turn near a memory no import brings, a closed one or another layer's, cannot be carried.
+        schedule.0.rules.retain(|rule| match rule.near.as_ref().map(|near| &near.of) {
+          Some(NearSource::Memory(id)) => held.contains(id),
+          _ => true,
+        });
+      }
+      row
+        .schedule
+        .take_if(|schedule| schedule.0.rules.is_empty() && schedule.0.also.is_empty());
+    }
     Ok(Exported {
       name: brain.name,
       subjects,
@@ -803,6 +919,7 @@ impl Store {
       layers,
       memories,
       tied,
+      scheduled,
     } = read;
     for memory in &memories {
       if let Some(key) = &memory.key {
@@ -833,14 +950,13 @@ impl Store {
     let ids = FileIds {
       nodes: inject_nodes(self, &mut tx, &brain, &nodes, at).await?,
       tied,
+      scheduled,
       subjects: subject_map,
       layers: inject_layers(&mut tx, brain_id, layers, at, &mut injected).await?,
       people,
     };
     let held = held_wordings(&mut tx, brain_id).await?;
-    for memory in memories {
-      inject_memory(&mut tx, &brain, memory, &ids, &held, at, &mut injected).await?;
-    }
+    inject_memories(self, &mut tx, &brain, memories, &ids, &held, at, &mut injected).await?;
     publish(&mut tx, "brain.injected", Some(&event_scope(brain_id)), &injected).await?;
     self.commit(tx).await?;
     Ok(injected)

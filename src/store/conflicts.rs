@@ -251,18 +251,22 @@ pub(super) fn said(
   (kind.to_owned(), spaced(text), condition.map(spaced), subjects.into_iter().collect())
 }
 
-/// What the orders a brain holds back say, and all they said before: in every version and every row merged in.
-pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeSet<Said>> {
+/// A held back order's id, and the type, text, recall condition and subjects' ids of a row behind it.
+type SaidRow = (i64, String, String, Option<String>, Vec<i64>);
+
+/// What the orders a brain holds back say, and all they said before, in every version and every row merged in:
+/// each with the order that says it, the oldest row where several do.
+pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeMap<Said, i64>> {
   let held: Vec<i64> = sqlx::query_scalar(
     "SELECT id FROM memories WHERE brain_id = $1 AND status = 'pending' AND pending_by IS NOT NULL",
   )
   .bind(brain_id)
   .fetch_all(&mut *conn)
   .await?;
-  let rows: Vec<(String, String, Option<String>, Vec<i64>)> = sqlx::query_as(&format!(
-    "{PAST} SELECT m.type, m.text, m.recall_condition, \
+  let rows: Vec<SaidRow> = sqlx::query_as(&format!(
+    "{PAST} SELECT past.order_id, m.type, m.text, m.recall_condition, \
        ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id) \
-     FROM past JOIN memories m USING (lineage_id) WHERE m.brain_id = $1"
+     FROM past JOIN memories m USING (lineage_id) WHERE m.brain_id = $1 ORDER BY past.order_id DESC"
   ))
   .bind(brain_id)
   .bind(held)
@@ -271,7 +275,7 @@ pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Hel
   Ok(
     rows
       .into_iter()
-      .map(|(kind, text, condition, subjects)| said(&kind, &text, condition.as_deref(), subjects))
+      .map(|(id, kind, text, condition, subjects)| (said(&kind, &text, condition.as_deref(), subjects), id))
       .collect(),
   )
 }

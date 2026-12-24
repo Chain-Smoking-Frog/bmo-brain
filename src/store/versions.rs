@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bmo_brain_client::{
   Labels, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion,
-  NewMemory, NodeLink, Page, Restoration, SubjectKey, SubjectRef,
+  NewMemory, NodeLink, Page, Restoration, Schedule, SubjectKey, SubjectRef,
 };
 use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, Postgres, QueryBuilder};
@@ -22,6 +22,7 @@ use super::orgs::{
   About, Given, Marks, PROPOSAL, about_row, heads_only, judged, people_among, person_rule, proposes,
 };
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
+use super::schedules::{hand_on_schedule, refresh_schedule};
 use super::sheets::{SHEET, written_type};
 use super::subjects::{subject_found_or_made, subjects_of};
 use super::vectors::{Asking, Query, fuse};
@@ -30,7 +31,7 @@ use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
   superseded_by, superseded_at, valid_from, valid_to, recall_condition, release_condition, importance, hits, \
   hit_times, last_hit_at, last_confirmed_at, consolidated_at, actor_name, reason, labels, locked, internal_only, \
-  shared, held_by, fixed, node, pending_by, created_at";
+  shared, held_by, fixed, node, schedule, pending_by, created_at";
 
 #[derive(FromRow, Clone)]
 pub(crate) struct MemoryRow {
@@ -65,6 +66,7 @@ pub(crate) struct MemoryRow {
   pub held_by: Option<String>,
   pub fixed: bool,
   pub node: bool,
+  pub schedule: Option<Json<Schedule>>,
   pub pending_by: Option<String>,
   pub created_at: i64,
 }
@@ -126,6 +128,8 @@ impl MemoryRow {
       fixed: self.fixed,
       node: self.node,
       nodes,
+      schedule: self.schedule.map(|schedule| schedule.0),
+      reading: None,
       created_at: self.created_at,
     })
   }
@@ -244,7 +248,11 @@ impl Store {
     filter.sharing = Some(room.unwrap_or("").to_owned());
     let mut page = self.memories_in(brain_id, &query, filter).await?;
     // A node's words may come from a row that is not shared.
-    page.items.iter_mut().for_each(|memory| memory.nodes.clear());
+    // Nor is a promise, which names a room and a person.
+    for memory in &mut page.items {
+      memory.nodes.clear();
+      memory.schedule = None;
+    }
     Ok(page)
   }
 
@@ -483,6 +491,13 @@ impl Store {
       ),
       None => None,
     };
+    let schedule = match &body.schedule {
+      Some(_) if live.is_some() => {
+        return Err(Fault::Conflict("A row written behind the live one makes no promise.".to_owned()));
+      }
+      Some(schedule) => Some(self.settled(&mut *tx, &brain, schedule, None, at).await?),
+      None => None,
+    };
     let status = if live.is_some() { MemoryStatus::Superseded } else { status };
     let subject_ids = resolve_subjects(&mut *tx, brain_id, &body.subject_ids, &body.subjects, at).await?;
     let about = About {
@@ -525,6 +540,7 @@ impl Store {
         marks,
         held_by,
         fixed,
+        schedule: schedule.as_ref(),
         ..Default::default()
       },
     )
@@ -543,8 +559,12 @@ impl Store {
     }
     link_subjects(&mut *tx, id, &subject_ids).await?;
     link(&mut *tx, id, links).await?;
-    let memory = self.member_of(&mut *tx, brain_id, id).await?;
+    let mut memory = self.member_of(&mut *tx, brain_id, id).await?;
+    if memory.schedule.is_some() {
+      refresh_schedule(&mut *tx, brain_id, memory.lineage_id, at).await?;
+    }
     publish(&mut *tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
+    self.read_back(&mut *tx, &mut memory).await?;
     Ok(memory)
   }
 
@@ -663,6 +683,16 @@ impl Store {
     let valid_from = body.valid_from.unwrap_or(at);
     let recall_condition = body.recall_condition.clone().unwrap_or_else(|| old.recall_condition.clone());
     let release_condition = body.release_condition.clone().unwrap_or_else(|| old.release_condition.clone());
+    let schedule = match &body.schedule {
+      None => old.schedule.as_ref().map(|schedule| schedule.0.clone()),
+      Some(None) => None,
+      Some(Some(_)) if old.node => {
+        return Err(Fault::Conflict(format!("Node {id} makes no promise.")));
+      }
+      Some(Some(schedule)) => {
+        Some(self.settled(&mut *tx, &brain, schedule, Some(old.lineage_id), at).await?)
+      }
+    };
     sqlx::query("UPDATE memories SET status = 'superseded', valid_to = $2 WHERE id = $1")
       .bind(id)
       .bind(valid_from)
@@ -693,6 +723,7 @@ impl Store {
         marks,
         fixed,
         node: old.node,
+        schedule: schedule.as_ref(),
         reason: old.hold_reason(),
         pending_by: old.pending_by.as_deref(),
         ..Default::default()
@@ -713,10 +744,13 @@ impl Store {
       link(&mut *tx, new_id, added).await?;
       inherit(&mut *tx, &[id], new_id, dropped).await?;
     }
+    // A row whose schedule was just cleared, or that leans on nothing, still moves the promises near it.
+    refresh_schedule(&mut *tx, brain_id, old.lineage_id, at).await?;
     let superseded = self.member_of(&mut *tx, brain_id, id).await?;
     publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &superseded).await?;
-    let memory = self.member_of(&mut *tx, brain_id, new_id).await?;
+    let mut memory = self.member_of(&mut *tx, brain_id, new_id).await?;
     publish(&mut *tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
+    self.read_back(&mut *tx, &mut memory).await?;
     Ok(memory)
   }
 
@@ -789,6 +823,13 @@ impl Store {
         )));
       }
     }
+    let mut promises = merged.iter().filter(|row| row.schedule.is_some());
+    let promise = promises.next();
+    if promises.next().is_some() {
+      return Err(Fault::Conflict("Two of the memories are promises; a merge keeps one.".to_owned()));
+    }
+    let schedule = promise.and_then(|row| row.schedule.as_ref()).map(|schedule| schedule.0.clone());
+    let promised = promise.map(|row| row.lineage_id);
     let importance = match body.importance {
       Some(_) => importance(body.importance)?,
       None => merged.iter().map(|row| row.importance).max().unwrap_or(5),
@@ -885,6 +926,7 @@ impl Store {
         created_at: at,
         marks,
         node: nodes,
+        schedule: schedule.as_ref(),
         ..Default::default()
       },
     )
@@ -900,6 +942,12 @@ impl Store {
     let from: Vec<i64> = merged.iter().map(|row| row.lineage_id).collect();
     let into = self.row_of(&mut *tx, brain_id, new_id, false).await?.lineage_id;
     self.follow_lineages(&mut *tx, brain_id, &from, &[into]).await?;
+    if let Some(promised) = promised {
+      hand_on_schedule(&mut *tx, promised, into).await?;
+    }
+    for lineage in from.iter().copied().chain([into]) {
+      refresh_schedule(&mut *tx, brain_id, lineage, at).await?;
+    }
     if nodes {
       succeed(&mut *tx, &ids, new_id).await?;
     } else {
@@ -909,8 +957,9 @@ impl Store {
       let superseded = self.member_of(&mut *tx, brain_id, *id).await?;
       publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &superseded).await?;
     }
-    let memory = self.member_of(&mut *tx, brain_id, new_id).await?;
+    let mut memory = self.member_of(&mut *tx, brain_id, new_id).await?;
     publish(&mut *tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
+    self.read_back(&mut *tx, &mut memory).await?;
     Ok(memory)
   }
 
@@ -964,6 +1013,7 @@ impl Store {
           valid_from: Some(at),
           recall_condition: None,
           release_condition: None,
+          schedule: None,
           actor_name: body.actor_name.clone(),
           labels: None,
           locked: None,
@@ -1095,6 +1145,7 @@ impl Store {
         created_at: at,
         marks: Marks::of(&closed),
         node: closed.node,
+        schedule: closed.schedule.as_ref().map(|schedule| &schedule.0),
         reason: closed.hold_reason(),
         pending_by: closed.pending_by.as_deref(),
         ..Default::default()
@@ -1108,8 +1159,10 @@ impl Store {
     } else {
       inherit(&mut tx, &[id], new_id, &[]).await?;
     }
-    let memory = self.member_of(&mut tx, brain_id, new_id).await?;
+    refresh_schedule(&mut tx, brain_id, closed.lineage_id, at).await?;
+    let mut memory = self.member_of(&mut tx, brain_id, new_id).await?;
     publish(&mut tx, "memory.written", Some(&event_scope(brain_id)), &memory).await?;
+    self.read_back(&mut tx, &mut memory).await?;
     self.commit(tx).await?;
     Ok(memory)
   }
@@ -1248,6 +1301,7 @@ impl Store {
     if was == MemoryStatus::Pending && body.status == MemoryStatus::Active {
       reopen(&mut *tx, id).await?;
     }
+    refresh_schedule(&mut *tx, brain_id, row.lineage_id, now()).await?;
     let memory = self.member_of(&mut *tx, brain_id, id).await?;
     publish(&mut *tx, "memory.moved", Some(&event_scope(brain_id)), &memory).await?;
     Ok(memory)

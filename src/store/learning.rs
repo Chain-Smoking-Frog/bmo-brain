@@ -289,6 +289,12 @@ impl Store {
     let only_confirms =
       text.is_empty() || (!confirms.is_empty() && body.strengthens.is_none() && body.replaces.is_empty());
     if only_confirms {
+      if body.schedule.is_some() {
+        return Err(Fault::BadRequest(
+          "A learning that only confirms writes no schedule; strengthen the memory, or change its schedule."
+            .to_owned(),
+        ));
+      }
       self.commit(tx).await?;
       return Ok(learned);
     }
@@ -407,6 +413,7 @@ impl Store {
             valid_from: body.valid_from,
             recall_condition: body.recall_condition.clone().map(Some),
             release_condition: body.release_condition.clone().map(Some),
+            schedule: body.schedule.clone().map(Some),
             actor_name: body.actor_name.clone(),
             labels: Some(labels),
             locked: body.locked,
@@ -462,6 +469,7 @@ impl Store {
             valid_from: body.valid_from,
             recall_condition: body.recall_condition.clone(),
             release_condition: body.release_condition.clone(),
+            schedule: body.schedule.clone(),
             status: None,
             actor_name: body.actor_name.clone(),
             labels,

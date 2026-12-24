@@ -15,7 +15,9 @@ use bmo_brain::clock;
 use bmo_brain::config::Config;
 use bmo_brain::mcp::BrainServer;
 use bmo_brain::openapi::openapi_json;
+use bmo_brain::receiver::{self, Receiver};
 use bmo_brain::store::Store;
+use bmo_brain::waker;
 use bmo_brain_client::BrainClient;
 use clap::{Parser, Subcommand};
 use rmcp::ServiceExt;
@@ -174,7 +176,8 @@ async fn serve(config: &Config) -> Result<(), String> {
     .by(config.rules.clone())
     .embedding(config.embedding.clone())
     .reranking(config.reranker.clone())
-    .classifying(config.classifier.clone());
+    .classifying(config.classifier.clone())
+    .scheduling(config.schedule.clone());
   store.migrate().await.map_err(|why| format!("the migrations: {why}"))?;
   // The vectors of the current model read in, then the embedder standing: it first fills every live row lacking
   // one (docs/design.md, 「Vectors」).
@@ -190,6 +193,11 @@ async fn serve(config: &Config) -> Result<(), String> {
     .map_err(|why| format!("{}: {why}", config.listen))?;
   println!("bmo-brain: answering on {}", config.listen);
   let clock = clock::stand(store.clone());
+  let receiver = config.data_root.clone().map(|data_root| Receiver {
+    data_root,
+    wait: receiver::WAIT,
+  });
+  let waker = waker::stand(store.clone(), receiver);
   let console = config.console.as_ref().map(|console| {
     let folder = console.bundle.clone().or_else(bundle_beside_binary).unwrap_or_default();
     Console::over(console.token.clone(), &folder, console.calls.clone())
@@ -227,6 +235,7 @@ async fn serve(config: &Config) -> Result<(), String> {
     .await
     .map_err(|why| why.to_string());
   clock.abort();
+  waker.abort();
   embedder.abort();
   if let Some(declaring) = declaring {
     declaring.abort();

@@ -22,6 +22,10 @@ export type MemoryVersion = Schemas["MemoryVersion"];
 export type NewMemory = Schemas["NewMemory"];
 export type NodeRef = Schemas["NodeRef"];
 export type NodeWant = Schemas["NodeWant"];
+export type ScheduleStatus = Schemas["ScheduleStatus"];
+export type ScheduleChange = Schemas["ScheduleChange"];
+export type ScheduleReading = Schemas["ScheduleReading"];
+export type ScheduledMemory = Schemas["ScheduledMemory"];
 export type Relation = Schemas["Relation"];
 
 interface Page<T> {
@@ -266,6 +270,34 @@ export function changeSubject(brainId: number, id: number, description: string):
   return $fetch<Subject>(under(brainId, `/subjects/${id}`), { method: "PATCH", body: { description } });
 }
 
+// Every promise of a brain with a live memory. Its pages end on a memory's id.
+export async function schedules(brainId: number): Promise<ScheduledMemory[]> {
+  const items: ScheduledMemory[] = [];
+  let after: number | null = null;
+
+  for (;;) {
+    const page: Page<ScheduledMemory> = await $fetch<Page<ScheduledMemory>>(under(brainId, "/schedules"), { query: asked({ after, limit: MOST }) });
+
+    items.push(...page.items);
+
+    if (!page.more || page.items.length === 0) return items;
+
+    after = page.items[page.items.length - 1]!.memoryId;
+  }
+}
+
+export function scheduleStatus(brainId: number, memoryId: number): Promise<ScheduleStatus> {
+  return $fetch<ScheduleStatus>(under(brainId, `/memories/${memoryId}/schedule`));
+}
+
+export function changeSchedule(brainId: number, memoryId: number, change: Omit<ScheduleChange, "actorName">): Promise<ScheduleStatus> {
+  return $fetch<ScheduleStatus>(under(brainId, `/memories/${memoryId}/schedule`), { method: "PATCH", body: { ...change, actorName: SCREEN_ACTOR } });
+}
+
+export function previewSchedule(brainId: number, schedule: Schemas["Schedule"]): Promise<ScheduleReading> {
+  return $fetch<ScheduleReading>(brainAddress("/schedule-previews"), { method: "POST", body: { brainId, schedule } });
+}
+
 // The code the brain answered a refusal with, read the one way every failure of its routes is shaped: `code`
 // beside the English sentence. A console hands the service's own failure body on as it wrote it, so this reads
 // alike whether the screen reaches the brain through a relay or at its address directly.
@@ -273,4 +305,11 @@ export function refusalCode(error: unknown): string | null {
   const code = (error as { data?: { code?: unknown } } | null)?.data?.code;
 
   return typeof code === "string" ? code : null;
+}
+
+// The sentence the brain refused with, where it answered one.
+export function refusalWords(error: unknown): string | null {
+  const words = (error as { data?: { error?: unknown } } | null)?.data?.error;
+
+  return typeof words === "string" ? words : null;
 }

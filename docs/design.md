@@ -12,7 +12,8 @@ as the base every agent may read (「The base」), and serves them over HTTP. Ev
 world beside the conversation in front of it is a memory in its brain: episodes, facts, tips, rules,
 situation rules, its knowledge, its persona and its lore. Nothing an agent reads is a file, and nothing it
 reads about a person is a sheet kept apart: a person's standing sheet is rendered from their names and the
-facts about them.
+facts about them. A memory may also be a promise with a time, for which the brain wakes its agent
+(「Schedules」).
 
 - **One table of memories, with a type on each row.** Episodes, facts, situation rules, persona pieces and
   the rest are values of `type`, never tables of their own. No table stands for one feature.
@@ -24,8 +25,8 @@ facts about them.
   discipline of a turn is a short text the brain ships and the agent's system prompt carries, and how each kind
   of memory is written is the brain tool's manual, handed with the tool's first call in a session. The brain supplies the
   judgement's material, the live memories like a candidate, and does the judgement's mechanics: a confirmation, a
-  version, a closed fact, a new row, in one call. The brain calls no unit, and judges by itself only inside a
-  tending a caller asked for (「Tending」).
+  version, a closed fact, a new row, in one call. The brain calls one unit alone, the receiver that wakes an agent
+  for a promise (「Schedules」), and judges by itself only inside a tending a caller asked for (「Tending」).
 - **Per turn it hands out a short block,** chosen by relevance to the turn under a token
   budget, never the whole store, and never anything that goes into a system prompt. The persona is the one
   exception: it is rendered on demand as the same bytes every time, so a prompt built on it keeps its cache.
@@ -37,7 +38,7 @@ The common wire format and the API design rules are bmo-chat's `docs/conventions
 - **A brain is keyed by its account and its agent.** `accountKey` is the account's opaque key as the caller
   gives it; `agentKey` is the agent's opaque key as the agency registers it. The brain reads
   neither:
-  it only separates by them. Nothing is held outside a brain.
+  it only separates by them.
 - **A brain is of one kind,** `agent` or `org`, set when it is made and never changed. An org brain is keyed
   the same way, by the company as its account and the unit as its agent (「Org brains」). One pair of keys
   names one brain whatever its kind, and a caller finding an agent's brain asks for the kind `agent`, so an
@@ -833,7 +834,8 @@ judged on the brain's own record.
   not locked and not shared, as a write that names none is, and a file older than the `shared` mark reads its
   rows unshared.
 - **Export** writes a brain file from a brain: the whole brain, or the layers named, with the subjects and
-  the live rows those layers hold, and the nodes they are tied to.
+  the live rows those layers hold, and the nodes they are tied to. A row's schedule goes with it; a rule near a
+  memory the file does not carry is left out.
 - **Injection** reads a brain file into a brain it names. It overwrites nothing: a row whose `key` matches a
   live row supersedes it as a new version, a subject found by its type and key is reused, a layer found by
   its name is reused, a node found by its words is reused, and the rest are added. The brain does not ask where the file came from.
@@ -876,7 +878,7 @@ judged on the brain's own record.
 - **A person is a subject** of type `person`, keyed by the id the caller knows them by. What is known about
   them is rows linked to them, a fact one row each, and a fact that holds only in one room is linked to that
   room as well.
-- **The caller says which keys are one person's,** since the brain calls no other unit. A join merges their
+- **The caller says which keys are one person's,** since the brain asks no unit about people. A join merges their
   subjects in every brain that holds one of them, as a room's move merges two rooms, and makes none in a brain
   that holds none. A join is not undone.
 - **A person's sheet is rendered, never stored.** Their sheet is their live `name` and `fact` rows that are
@@ -941,7 +943,7 @@ three tables, versions and reads; what differs is stated here.
   where someone outside the company sits, the internal-only rows are left out after each topic's unit is
   decided, so a rule kept inside is never replaced by a farther unit's. The answer goes by unit, the farthest
   first, then by topic, and records no use; the caller decides what of it a turn carries.
-- **Who writes is the caller's check, and a member's word is a proposal.** The brain calls no unit, so before
+- **Who writes is the caller's check, and a member's word is a proposal.** The brain asks no unit who writes, so before
   each write into an org brain its caller asks the service that keeps the organisation whether the writer
   heads the unit (acting heads among them) or holds the unit's grant to write org memory, or is the person the
   memory is about, and names the outcome on the write as its standing, `head`, `person` or `member`. A head's
@@ -1054,7 +1056,7 @@ brains of the agents it is paired with are no layer: they are read beside its ow
 
   Each narrows, so a company that turns the base off turns it off for every unit under it, and no unit below
   turns it on again; a unit may turn it off for itself alone.
-- **The caller resolves them, never the brain.** The brain calls no unit; the caller that selects a turn's
+- **The caller resolves them, never the brain.** The brain does not ask; the caller that selects a turn's
   reference or hands a session its brain tools asks the chain for the person the agent serves, as it acts, and
   names only the layers the chain leaves on. An agent's own brain is always read.
 - **The declaration** is `bmo-brain --config <file> chain declare` (`docs/boundary-api.md`, 「Configuration」), a
@@ -1106,30 +1108,61 @@ administrator reviews each candidate and decides it.
 - **The command** is `bmo-brain --config <file> base candidates` (`docs/boundary-api.md`, 「Raising candidates」);
   with `--dry-run` it prints what it would come to and writes nothing.
 
+## Schedules
+
+A memory may hold one `schedule`, the promise it makes: when the brain wakes its agent about it. The memory is
+the only source of the promise; a version carries it, and what has run of it is kept apart for the memory's
+line of versions: the next turn, the counts, and each telling. A row that is closed or replaced stops ringing,
+a `pending` row does not ring, and an org brain takes none.
+
+- **The grammar** is the union of its rules, each one of: moments, a time from now, an interval (from the
+  calendar or from when the last was done), an offset from another promise or an anchor, or something
+  happening. Days, times of day, exceptions, moves off days off, repeats until done and a condition in words
+  narrow or add to them. What can be computed is a rule; a day that cannot be is a date in a list; what no
+  signal tells is a condition at an interval, judged by whoever is woken. Every write answers it read back:
+  words and the next turns.
+- **The clock** sleeps to the earliest turn, at most thirty seconds, and looks again as a memory changes. It
+  writes the telling owed and moves the next turn in one transaction. Turns passed while it could not tell
+  them are one telling, with how late it is and how many were passed. A telling owed is delivered to the
+  receiver's `POST /instructions` until it is taken, at growing intervals up to ten minutes; while it is owed
+  nothing more of that promise rings. A promise whose last turn is told and that waits for nothing is moved to
+  `done` with the reason `schedule-ended`.
+- **Where it wakes** is the schedule's room, or for `private` the private room of `person`, which the receiver
+  is asked for; without a person the telling names no room.
+- **Signals** are what a unit says happened: an id, an event, its subjects, its moment and the agent that did
+  it, never the words said. One is taken once by its id, and kept while a running promise may still read it,
+  else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.
+- **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
+  near one follows it.
+- **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in
+  place of what is computed. A country neither knows is refused at the write; an unconfirmed year is said in
+  the telling.
+
 ## What the brain acts on by itself
 
-- **Its clock,** every minute: it prunes its event window and the recall times older than `recall_times_days`,
-  brings every brain it holds up to the database, deletes the noted changes none of them can still need, and
-  wakes its embedder, which another process's write does not reach.
-- **No call to another unit.** The models its configuration names are asked over the gateway, to embed, to
-  rerank, to read an answered ask's rows (「Recall」) and, in a tending a caller asked for, to tie, merge and
-  check (「Tending」); what it holds is written by its callers and by that tending. Two of its
-  commands reach out besides, each an act of its deployment or its administrator rather than of the service: the
-  chain declaration (「The layers a reading takes」) and the candidates of the base (「Raising a memory to the
-  base」).
+- **Its clock,** every minute: it prunes its event window, the recall times older than `recall_times_days` and
+  the signals nothing reads, brings every brain it holds up to the database, deletes the noted changes none of
+  them can still need, and wakes its embedder, which another process's write does not reach. The promises that
+  fall due are told on a clock of their own (「Schedules」).
+- **One unit is called:** the receiver, to wake an agent for a promise and to ask a person's private room. The
+  models its configuration names are asked over the gateway, to embed, to rerank, to read an answered ask's
+  rows (「Recall」) and, in a tending a caller asked for, to tie, merge and check (「Tending」); what it holds is
+  written by its callers and by that tending. Two of its commands reach out besides, each an act of its
+  deployment or its administrator rather than of the service: the chain declaration (「The layers a reading
+  takes」) and the candidates of the base (「Raising a memory to the base」).
 
-Reminders, waits on events and watches are not the brain's: a wait is a tool run outside the brain, which
-runs the thing waited for, holds it, and wakes the agent with the memory it was told to carry. The brain
-keeps the memory; the wait keeps itself.
+A promise is the brain's. Running a command that checks something, and watching it, are not: a wait is a tool
+run outside the brain, which holds what it waits for itself.
 
 ## What the brain holds besides brains
 
-Its event window, the changes noted for the brains it holds and the times of its recalls. Every member a caller reads or writes stands inside a brain: an episode is an
-`episode` row; a reference piece is a memory of a reference type in a layer; a room's rule is a `rule`
-memory; a wait or a reminder is the wait tool's, outside the brain (「What the brain acts on by itself」); a
-session's loaded documents and its handoff note are the agency's session records. No row is held under a
-caller's opaque scope: a brain's count of its searches and the misses it keeps (「What the brain counts」) are its
-own, let go with it, as are the times of its recalls.
+Its event window, the changes noted for the brains it holds, the times of its recalls, and what a promise reads
+that belongs to no one brain: the signals other units told it, the anchors they keep, and the tabled public
+holidays. Every member a caller reads or writes besides stands inside a brain: an episode is an `episode` row; a
+reference piece is a memory of a reference type in a layer; a room's rule is a `rule` memory; a reminder is a
+memory with a schedule; a session's loaded documents and its handoff note are the agency's session records. No
+row is held under a caller's opaque scope: a brain's count of its searches and the misses it keeps (「What the
+brain counts」) are its own, let go with it, as are the times of its recalls.
 
 ## The schema
 
@@ -1266,6 +1299,11 @@ console bundle contract and served by the brain itself (`docs/boundary-api.md`, 
   importance or use; a layer's memories by their position. The filters, the view and the memory open stand
   in the address, so an address handed on opens the same row. The screen's lists are a person's view of the
   brain, not the agent's reading, so they record no use (「Use」).
+- **Promises.** A memory that carries a `schedule` shows it on its row: read back in the screen's language
+  where the packs cover every part of it and in the brain's English sentence otherwise, its next turns, what
+  was told, and skipping, moving, pausing, resuming, editing and removing it. An edit is saved only after the
+  brain has read the draft back (`POST /schedule-previews`); the common shapes are fields and the rest JSON.
+  The memory list shows when each rings next.
 - **Names in the reader's language.** A type, a subject's type and a status are shown by their names in the
   language pack, a type the pack does not name by its own word; no code, enum word or JSON stands in the
   screen. The search takes the shown name as well as the brain's word: the screen sends the names its pack

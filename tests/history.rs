@@ -290,6 +290,7 @@ async fn a_row_told_after_a_later_one_takes_its_place_behind_it() {
         valid_from: Some(500_000),
         recall_condition: None,
         release_condition: None,
+        schedule: None,
         situations: vec![],
         matters: vec![],
         ends: vec![],

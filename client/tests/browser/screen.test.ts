@@ -13,7 +13,7 @@ import type { Browser, Locator, Page, Route } from "playwright-core";
 // brain, read and never written. A row a service left, and a fixed row: no edit, no end and no carry that would
 // write it. The screen stands alone on the host under `host/`, and the brain's routes are answered by a stand-in
 // holding an agent's brain, which keeps every write, so what the screen wrote is read back and the screen read again
-// shows it, and the base beside it. Skipped where the browser playwright-core pins is not on the machine.
+// shows it, and the base beside it. A promise's schedule changed on its memory. Skipped where the browser playwright-core pins is not on the machine.
 
 function browserReady(): boolean {
   try {
@@ -35,6 +35,7 @@ const WORDS = JSON.parse(readFileSync(new URL("../../i18n/locales/ko.json", impo
     error: Record<string, string>;
     field: Record<string, string>;
     judgement: Record<string, string>;
+    schedule: { field: Record<string, string> };
   };
 };
 
@@ -51,6 +52,7 @@ interface Row {
   // 「What a holder leaves」).
   heldBy?: string;
   fixed?: boolean;
+  schedule?: Record<string, unknown>;
 }
 
 interface LayerRow {
@@ -158,12 +160,17 @@ function versioned(id: number, body: Record<string, unknown>): Row {
   const layerId = "layerId" in body ? (body.layerId as number | null) : old.layerId;
   const last = Math.max(-1, ...rows.filter((row) => row.layerId === layerId).map((row) => row.position));
   const position = typeof body.position === "number" ? body.position : layerId === old.layerId ? old.position : last + 1;
-  const row: Row = { ...old, id: Math.max(...rows.map((one) => one.id)) + 1, layerId, position };
+  const schedule = "schedule" in body ? (body.schedule as Row["schedule"]) : old.schedule;
+  const row: Row = { ...old, id: Math.max(...rows.map((one) => one.id)) + 1, layerId, position, schedule };
 
   old.status = "superseded";
   rows.push(row);
 
   return row;
+}
+
+function reading(): Record<string, unknown> {
+  return { words: "Every day.", turns: [{ at: AT, shown: "Mon 2027-01-04 09:00 +00:00", turn: AT, unconfirmed: false }], then: "more" };
 }
 
 function json(route: Route, body: unknown): Promise<void> {
@@ -240,6 +247,8 @@ async function answer(route: Route): Promise<void> {
       return json(route, memoryOf(row));
     }
 
+    if (method === "POST" && path === "/schedule-previews") return json(route, reading());
+
     if (method === "POST" && path === "/brains/1/similar") return json(route, { memories: rows.filter((row) => row.fixed).map(memoryOf), nodes: [] });
 
     if (method === "PATCH" && layer !== null) {
@@ -251,6 +260,14 @@ async function answer(route: Route): Promise<void> {
     }
 
     return route.fulfill({ status: 404 });
+  }
+
+  const promise = /^\/brains\/1\/memories\/(\d+)\/schedule$/.exec(path);
+
+  if (promise !== null) {
+    const row = rows.find((one) => one.id === Number(promise[1]))!;
+
+    return json(route, { memoryId: row.id, lineageId: row.id, schedule: row.schedule, nextAt: AT, standing: "due", reading: reading(), tellings: [] });
   }
 
   // One row of this brain and its lineage, as the row view reads them, under whatever id a test seeds.
@@ -300,6 +317,13 @@ async function answer(route: Route): Promise<void> {
       return json(route, []);
     case "/brains/1/memories":
       return json(route, { items: listed(url.searchParams).map(memoryOf), more: false });
+    case "/brains/1/schedules":
+      return json(route, {
+        items: rows
+          .filter((row) => row.schedule !== undefined && row.status === "active")
+          .map((row) => ({ memoryId: row.id, lineageId: row.id, text: row.text, schedule: row.schedule, nextAt: AT, standing: "due" })),
+        more: false
+      });
     case "/brains/1/persona":
       return route.fulfill({ status: 200, contentType: "text/plain", body: listed(new URLSearchParams("type=persona&layerId=1")).map((row) => row.text).join("\n\n") });
     default:
@@ -770,6 +794,39 @@ describe.skipIf(!ready)("the brain's screen in a browser", () => {
       await dialog.waitFor({ state: "hidden" });
       await page.locator("[data-fixed-note]").waitFor();
       expect(await control(WORDS.brain.action.done!).count()).toBe(0);
+    }, 90_000);
+  });
+
+  describe("a promise's schedule is changed on its memory", () => {
+    test("a changed time is read back first, then saved with every part the fields do not show", async () => {
+      const schedule = {
+        zone: "Etc/UTC",
+        rules: [{ every: { n: 1, unit: "day", from: "calendar", times: [{ at: "09:00:00" }] }, start: "2027-01-04T09:00:00" }],
+        except: [{ dates: ["2027-01-11"] }]
+      };
+
+      rows.push({ id: 94, type: "lore", text: "Water the plants.", layerId: 3, position: 9, status: "active", schedule });
+
+      await page.goto(`${origin}/brain/1/list?memory=94`, { waitUntil: "load" });
+      await page.locator("[data-schedule-edit]").click();
+
+      const dialog = page.getByRole("dialog");
+      const save = dialog.locator("[data-schedule-save]");
+
+      await save.waitFor();
+      expect(await save.isDisabled()).toBe(true);
+      await dialog.getByRole("textbox", { name: WORDS.brain.schedule.field.times! }).fill("10:30");
+      await dialog.locator("[data-preview]").waitFor();
+      await save.click();
+
+      const written = () => writes.find((write) => write.path === "/brains/1/memories/94/versions");
+
+      await until(() => written() !== undefined, "the schedule's write");
+      expect(written()!.body).toEqual({
+        actorName: "screen",
+        schedule: { ...schedule, rules: [{ ...schedule.rules[0]!, every: { ...schedule.rules[0]!.every, times: [{ at: "10:30" }] } }] }
+      });
+      await dialog.waitFor({ state: "hidden" });
     }, 90_000);
   });
 });

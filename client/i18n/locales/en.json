@@ -71,7 +71,8 @@
       "type": "Type",
       "use": "Use",
       "valid_from": "Valid from",
-      "writer": "Writer"
+      "writer": "Writer",
+      "next_at": "Next reminder"
     },
     "hint": {
       "ended_on": "If given, these words become a new version, and that version is moved to done.",
@@ -271,6 +272,131 @@
       "near": "Similar nodes stand already. Link one, or press again to make a new one.",
       "new_situation": "New situation node",
       "new_matter": "New matter node"
+    },
+    "schedule": {
+      "title": "Reminder schedule",
+      "edit": "Edit schedule",
+      "pause": "Pause",
+      "resume": "Resume",
+      "remove": "Delete schedule",
+      "remove_title": "Delete this reminder schedule?",
+      "remove_effect": "The memory stays and no longer reminds.",
+      "skip": "Skip this one",
+      "move": "Change time",
+      "move_to": "New time",
+      "json": "Edit as JSON",
+      "json_fault": "This is not valid JSON.",
+      "tellings": "Reminders sent",
+      "told": "Delivered",
+      "not_told": "Not delivered",
+      "missed": "{n} missed",
+      "unconfirmed": "holidays unconfirmed",
+      "standing": {
+        "due": "Scheduled",
+        "waiting": "Waiting",
+        "paused": "Paused",
+        "ended": "Ended",
+        "unfound": "No next time found",
+        "stopped": "Off"
+      },
+      "then": {
+        "more": "More after these",
+        "waiting": "The next waits for something to happen",
+        "ended": "No more after these",
+        "unfound": "No further time found"
+      },
+      "field": {
+        "at": "Date and time",
+        "n": "Every",
+        "unit": "Unit",
+        "from": "Counted from",
+        "weekdays": "Weekdays",
+        "times": "Times of day",
+        "until": "Until",
+        "count": "Times in all",
+        "condition": "Condition"
+      },
+      "unit": {
+        "minute": "minutes",
+        "hour": "hours",
+        "day": "days",
+        "week": "weeks",
+        "month": "months",
+        "year": "years"
+      },
+      "from": {
+        "calendar": "The calendar",
+        "done": "When last done"
+      },
+      "read": {
+        "at": "At {at}",
+        "every": {
+          "minute": "Every minute",
+          "hour": "Every hour",
+          "day": "Every day",
+          "week": "Every week",
+          "month": "Every month",
+          "year": "Every year"
+        },
+        "every_n": {
+          "minute": "Every {n} minutes",
+          "hour": "Every {n} hours",
+          "day": "Every {n} days",
+          "week": "Every {n} weeks",
+          "month": "Every {n} months",
+          "year": "Every {n} years"
+        },
+        "span": {
+          "years": "{n} years",
+          "months": "{n} months",
+          "weeks": "{n} weeks",
+          "days": "{n} days",
+          "hours": "{n} hours",
+          "minutes": "{n} minutes"
+        },
+        "from_done": "counted from when done",
+        "kind": {
+          "weekday": "weekdays",
+          "weekend": "weekends",
+          "workday": "working days",
+          "off": "days off"
+        },
+        "holiday": "public holidays",
+        "month_day": "day {n}",
+        "month_last": "the last day",
+        "month_from_end": "day {n} from the end",
+        "nth": "{of} number {n}",
+        "nth_last": "the last {of}",
+        "each": "every {n} minutes from {from} to {to}",
+        "any": "any time from {from} to {to}",
+        "sun": {
+          "rise": "sunrise",
+          "set": "sunset"
+        },
+        "sun_after": "{n} minutes after {sun}",
+        "sun_before": "{n} minutes before {sun}",
+        "start": "From {at}",
+        "until": "Until {at}",
+        "count": "{n} times in all",
+        "and": "And also",
+        "also": "Also at {at}",
+        "except": "Not on {days}",
+        "shift": {
+          "before": "A day off moves to the working day before",
+          "after": "A day off moves to the working day after"
+        },
+        "moved": "{turn} moved to {to}",
+        "skipped": "{turn} skipped",
+        "again": "Again every {every} until done, at most {n} more times",
+        "condition": "Condition: {words}",
+        "paused": "Paused until resumed",
+        "paused_until": "Paused until {at}",
+        "room": "In room {n}",
+        "private": "In the personal chat",
+        "private_of": "In the personal chat of {person}",
+        "zone": "{zone} time",
+        "country": "Public holidays of {country}"
+      }
     }
   }
 }

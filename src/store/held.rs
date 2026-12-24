@@ -258,6 +258,7 @@ impl Store {
           valid_from: memory.valid_from,
           recall_condition: memory.recall_condition.clone(),
           release_condition: memory.release_condition.clone(),
+          schedule: None,
           labels: memory.labels.clone(),
           ..Default::default()
         };
@@ -404,6 +405,7 @@ impl Store {
         valid_from: Some(row.valid_from),
         recall_condition: row.recall_condition.clone(),
         release_condition: row.release_condition.clone(),
+        schedule: None,
         labels: row.labels.0.clone(),
         actor_name: row.actor_name.clone(),
         ..Default::default()

@@ -3,7 +3,7 @@
 // Each width is held twice — as the rem it stands for, and as the literal class the stylesheet is built from — so
 // the two are read together and never part.
 
-export type MemoryColumnId = "type" | "text" | "layer" | "status" | "importance" | "validFrom";
+export type MemoryColumnId = "type" | "text" | "layer" | "status" | "importance" | "validFrom" | "nextAt";
 
 export interface MemoryColumn {
   id: MemoryColumnId;
@@ -26,3 +26,6 @@ export const MEMORY_COLUMNS: readonly MemoryColumn[] = [
 
 // Under this width of its pane the table gives way to the stacked rows a phone shows.
 export const STACK_BELOW_PX = 588;
+
+// Stands after the others, and only where a memory listed makes a promise.
+export const NEXT_COLUMN: MemoryColumn = { id: "nextAt", rem: 6, flexible: false, th: "w-24 text-end", td: "max-w-24 text-end text-sm tabular-nums" };

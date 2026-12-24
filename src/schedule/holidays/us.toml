@@ -1,0 +1,54 @@
+# The United States' federal holidays: 5 U.S.C. 6103, and Executive Order 11582 for one on a Sunday, as the
+# Office of Personnel Management lists them.
+confirmed = [2026, 2027, 2028, 2029]
+substitute = "nearest"
+
+[[holiday]]
+name = "new-year"
+days = { yearDays = [{ month = 1, day = 1 }] }
+substituted = ["saturday", "sunday"]
+
+[[holiday]]
+name = "martin-luther-king-day"
+days = { months = [1], nth = [{ n = 3, of = "monday" }] }
+
+[[holiday]]
+name = "washington-birthday"
+days = { months = [2], nth = [{ n = 3, of = "monday" }] }
+
+[[holiday]]
+name = "memorial-day"
+days = { months = [5], nth = [{ n = -1, of = "monday" }] }
+
+[[holiday]]
+name = "juneteenth"
+days = { yearDays = [{ month = 6, day = 19 }] }
+since = 2021
+substituted = ["saturday", "sunday"]
+
+[[holiday]]
+name = "independence-day"
+days = { yearDays = [{ month = 7, day = 4 }] }
+substituted = ["saturday", "sunday"]
+
+[[holiday]]
+name = "labor-day"
+days = { months = [9], nth = [{ n = 1, of = "monday" }] }
+
+[[holiday]]
+name = "columbus-day"
+days = { months = [10], nth = [{ n = 2, of = "monday" }] }
+
+[[holiday]]
+name = "veterans-day"
+days = { yearDays = [{ month = 11, day = 11 }] }
+substituted = ["saturday", "sunday"]
+
+[[holiday]]
+name = "thanksgiving"
+days = { months = [11], nth = [{ n = 4, of = "thursday" }] }
+
+[[holiday]]
+name = "christmas"
+days = { yearDays = [{ month = 12, day = 25 }] }
+substituted = ["saturday", "sunday"]

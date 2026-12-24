@@ -132,6 +132,13 @@
       ],
       "description": "true for a rule that must not change, such as a rule of using the service: the row written may then not be versioned, merged, replaced or closed until a person lifts the fix in the console."
     },
+    "schedule": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Makes it a promise the brain wakes you for, as the manual's Promises section writes it; `room` is required. The answer's written.reading says it back."
+    },
     "probe": {
       "type": [
         "string",

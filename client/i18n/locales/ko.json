@@ -71,7 +71,8 @@
       "type": "유형",
       "use": "사용 빈도",
       "valid_from": "유효 시작일",
-      "writer": "작성자"
+      "writer": "작성자",
+      "next_at": "다음 알림"
     },
     "hint": {
       "ended_on": "입력하면 이 글이 새 버전으로 저장되고 종료 상태로 바뀝니다.",
@@ -271,6 +272,131 @@
       "near": "비슷한 노드가 있습니다. 골라서 연결하거나, 다시 누르면 새로 만듭니다.",
       "new_situation": "새 상황 노드",
       "new_matter": "새 주제 노드"
+    },
+    "schedule": {
+      "title": "알림 일정",
+      "edit": "일정 수정",
+      "pause": "일시정지",
+      "resume": "재개",
+      "remove": "일정 삭제",
+      "remove_title": "알림 일정을 삭제할까요?",
+      "remove_effect": "기억은 남고, 더는 알리지 않습니다.",
+      "skip": "이번만 건너뛰기",
+      "move": "시각 변경",
+      "move_to": "변경할 시각",
+      "json": "JSON으로 수정",
+      "json_fault": "JSON 형식이 올바르지 않습니다.",
+      "tellings": "알림 기록",
+      "told": "전달됨",
+      "not_told": "전달 안 됨",
+      "missed": "놓친 알림 {n}번",
+      "unconfirmed": "공휴일 미확인",
+      "standing": {
+        "due": "예정",
+        "waiting": "대기",
+        "paused": "일시정지",
+        "ended": "종료",
+        "unfound": "다음 시각 없음",
+        "stopped": "꺼짐"
+      },
+      "then": {
+        "more": "이후에도 계속",
+        "waiting": "다음은 어떤 일이 생긴 뒤",
+        "ended": "이후 알림 없음",
+        "unfound": "다음 시각을 찾지 못함"
+      },
+      "field": {
+        "at": "시각",
+        "n": "간격",
+        "unit": "단위",
+        "from": "세는 기준",
+        "weekdays": "요일",
+        "times": "하루 중 시각",
+        "until": "종료 시각",
+        "count": "총 횟수",
+        "condition": "조건"
+      },
+      "unit": {
+        "minute": "분",
+        "hour": "시간",
+        "day": "일",
+        "week": "주",
+        "month": "개월",
+        "year": "년"
+      },
+      "from": {
+        "calendar": "달력",
+        "done": "지난번 끝낸 때"
+      },
+      "read": {
+        "at": "한 번: {at}",
+        "every": {
+          "minute": "매분",
+          "hour": "매시간",
+          "day": "매일",
+          "week": "매주",
+          "month": "매월",
+          "year": "매년"
+        },
+        "every_n": {
+          "minute": "{n}분마다",
+          "hour": "{n}시간마다",
+          "day": "{n}일마다",
+          "week": "{n}주마다",
+          "month": "{n}개월마다",
+          "year": "{n}년마다"
+        },
+        "span": {
+          "years": "{n}년",
+          "months": "{n}개월",
+          "weeks": "{n}주",
+          "days": "{n}일",
+          "hours": "{n}시간",
+          "minutes": "{n}분"
+        },
+        "from_done": "끝낸 때부터 계산",
+        "kind": {
+          "weekday": "평일",
+          "weekend": "주말",
+          "workday": "근무일",
+          "off": "쉬는 날"
+        },
+        "holiday": "공휴일",
+        "month_day": "{n}일",
+        "month_last": "마지막 날",
+        "month_from_end": "끝에서 {n}번째 날",
+        "nth": "{n}번째 {of}",
+        "nth_last": "마지막 {of}",
+        "each": "{from}부터 {to}까지 {n}분마다",
+        "any": "{from}부터 {to} 사이 아무 때",
+        "sun": {
+          "rise": "일출",
+          "set": "일몰"
+        },
+        "sun_after": "{sun} {n}분 후",
+        "sun_before": "{sun} {n}분 전",
+        "start": "{at}부터",
+        "until": "{at}까지",
+        "count": "총 {n}번",
+        "and": "그리고",
+        "also": "추가: {at}",
+        "except": "제외: {days}",
+        "shift": {
+          "before": "쉬는 날이면 이전 근무일로",
+          "after": "쉬는 날이면 다음 근무일로"
+        },
+        "moved": "{turn} → {to}",
+        "skipped": "건너뜀: {turn}",
+        "again": "끝낼 때까지 {every}마다 다시 알림, 최대 {n}번",
+        "condition": "조건: {words}",
+        "paused": "일시정지 중",
+        "paused_until": "{at}까지 일시정지",
+        "room": "{n}번 방에서 알림",
+        "private": "개인 채팅에서 알림",
+        "private_of": "{person}님의 개인 채팅에서 알림",
+        "zone": "{zone} 시간",
+        "country": "공휴일 기준: {country}"
+      }
     }
   }
 }
