@@ -4485,7 +4485,7 @@
             "type": "integer"
           },
           "read_rows": {
-            "default": 50,
+            "default": 40,
             "description": "Of an ask with a vector: the most rows, first by score, the reading that follows the answer judges.",
             "format": "int64",
             "type": "integer"

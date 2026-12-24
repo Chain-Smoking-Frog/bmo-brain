@@ -404,7 +404,7 @@ impl Default for Rules {
         needed: 1.346,
         passed: -0.613,
       },
-      read_rows: 50,
+      read_rows: 40,
       read_batch: 5,
       read_chars: 320,
       read_ms: 20_000,
