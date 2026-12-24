@@ -22,7 +22,8 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Context, DayHoliday, Defaults, Heard, Next, SourceTurn, Told, Year, holiday, machine_zone, next,
+  self, Context, DayHoliday, Defaults, Heard, Next, SourceTurn, Told, Year, held, holiday, machine_zone,
+  next,
 };
 
 /// The reason a promise with no turn left closes under.
@@ -121,6 +122,8 @@ pub(super) struct State {
   settled_at: i64,
   pub cursor: i64,
   read_at: i64,
+  /// The signals a pause holds back, by id.
+  late: Json<BTreeSet<String>>,
   pub told: Json<BTreeMap<usize, Counted>>,
   done: Json<BTreeMap<usize, i64>>,
   pub open: Option<Json<Open>>,
@@ -129,7 +132,7 @@ pub(super) struct State {
 }
 
 const STATE_COLUMNS: &str =
-  "seed, schedule, rules, settled_at, cursor, read_at, told, done, open, next_at, standing";
+  "seed, schedule, rules, settled_at, cursor, read_at, late, told, done, open, next_at, standing";
 
 #[derive(FromRow)]
 struct Noted {
@@ -175,6 +178,8 @@ pub(super) struct Facts {
   agent: String,
   years: BTreeMap<i32, Year>,
   signals: Vec<Noted>,
+  /// The signals an earlier reading found held back by a pause.
+  late: BTreeSet<String>,
   pub told: BTreeMap<usize, Told>,
   done: BTreeMap<usize, i64>,
   sources: Vec<(NearSource, Source)>,
@@ -234,21 +239,49 @@ impl Facts {
     self.marks.map_or(noted.at, |marks| noted.at.max(marks.settled_at + 1))
   }
 
-  /// Whether a signal was told late: the moment it happened was already read past.
-  fn late(&self, noted: &Noted) -> bool {
-    let at = self.happened(noted);
-    self.marks.is_some_and(|marks| at <= marks.cursor && noted.heard_at > marks.read_at)
+  /// The soonest the turn of a signal told late may ring; none for one told in time. One is late where the moment
+  /// it happened was already read past, and stays so while a pause holds it back.
+  fn earliest(&self, noted: &Noted) -> Option<i64> {
+    let marks = self.marks?;
+    if self.late.contains(&noted.id) {
+      return Some(noted.heard_at.max(marks.cursor + 1));
+    }
+
+    let late = self.happened(noted) <= marks.cursor && noted.heard_at > marks.read_at;
+    late.then_some(noted.heard_at)
   }
 
   /// The moment a signal counts from: when it happened, or for one told late, when it was told.
   fn moment(&self, noted: &Noted) -> i64 {
-    if self.late(noted) { noted.heard_at } else { self.happened(noted) }
+    if self.earliest(noted).is_some() { noted.heard_at } else { self.happened(noted) }
   }
 
   /// When the last of the signals that count from `until` or earlier was heard.
   pub fn heard_by(&self, until: i64) -> Option<i64> {
     let behind = self.signals.iter().filter(|noted| self.moment(noted) <= until);
     behind.map(|noted| noted.heard_at).max()
+  }
+
+  /// The signals matching `signal` that `takes` lets in, oldest first.
+  fn matching(&self, signal: &Signal, takes: impl Fn(&Noted) -> bool) -> Vec<Heard> {
+    // Speech asked of nobody in particular is somebody else's than the agent's own.
+    let anyone = signal.event == SPOKEN && signal.subjects.iter().all(|subject| subject.kind != PERSON);
+    let mut heard: Vec<Heard> = self
+      .signals
+      .iter()
+      .filter(|noted| noted.event == signal.event && takes(noted))
+      .filter(|noted| !(anyone && noted.agent_key.as_deref() == Some(self.agent.as_str())))
+      .filter(|noted| signal.subjects.iter().all(|subject| noted.subjects.0.contains(subject)))
+      .map(|noted| Heard {
+        id: noted.id.clone(),
+        at: self.moment(noted),
+        happened: self.happened(noted),
+        earliest: self.earliest(noted),
+        held: self.late.contains(&noted.id),
+      })
+      .collect();
+    heard.sort_by_key(|heard| heard.at);
+    heard
   }
 }
 
@@ -267,24 +300,11 @@ impl Context for Facts {
   }
 
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard> {
-    // Speech asked of nobody in particular is somebody else's than the agent's own.
-    let anyone = signal.event == SPOKEN && signal.subjects.iter().all(|subject| subject.kind != PERSON);
-    let mut heard: Vec<Heard> = self
-      .signals
-      .iter()
-      .filter(|noted| noted.at >= from && noted.event == signal.event)
-      .filter(|noted| !(anyone && noted.agent_key.as_deref() == Some(self.agent.as_str())))
-      .filter(|noted| signal.subjects.iter().all(|subject| noted.subjects.0.contains(subject)))
-      .map(|noted| Heard {
-        id: noted.id.clone(),
-        at: self.moment(noted),
-        happened: self.happened(noted),
-        earliest: self.late(noted).then_some(noted.heard_at),
-        held: false,
-      })
-      .collect();
-    heard.sort_by_key(|heard| heard.at);
-    heard
+    self.matching(signal, |noted| noted.at >= from)
+  }
+
+  fn awaited(&self, signal: &Signal, start: i64) -> Vec<Heard> {
+    self.matching(signal, |noted| noted.at >= start || self.late.contains(&noted.id))
   }
 
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn {
@@ -588,6 +608,7 @@ pub(super) async fn facts(
     };
     facts.told = state.told.0.iter().map(|(rule, counted)| (*rule, told(counted))).collect();
     facts.done = state.done.0.clone();
+    facts.late.clone_from(&state.late.0);
   }
 
   facts.marks = state.map(|state| Marks {
@@ -718,14 +739,28 @@ fn standing_named(name: &str) -> RunStanding {
 /// One lineage's state stopped: no turn or repeat of it falls due, and the tellings it owed are dropped.
 async fn stop(conn: &mut PgConnection, lineage: i64) -> Held<()> {
   for stopping in [
-    "UPDATE schedules SET standing = 'stopped', next_at = NULL, next_turn = NULL, open = NULL, again_at = NULL \
-     WHERE lineage_id = $1",
+    "UPDATE schedules SET standing = 'stopped', next_at = NULL, next_turn = NULL, open = NULL, again_at = NULL, \
+     late = '[]' WHERE lineage_id = $1",
     "UPDATE schedule_tellings SET state = 'dropped' WHERE lineage_id = $1 AND state = 'owed'",
   ] {
     sqlx::query(stopping).bind(lineage).execute(&mut *conn).await?;
   }
 
   Ok(())
+}
+
+/// The signals the schedule that stood still holds back at `at`. A turn it had by then is spent, whatever passed it
+/// over, unless a ring of its own is owed yet.
+async fn still_held(
+  conn: &mut PgConnection,
+  brain_id: i64,
+  state: &State,
+  at: i64,
+) -> Held<BTreeSet<String>> {
+  let schedule = &state.schedule.0;
+  let read = facts(conn, brain_id, schedule, state.seed, Some(state), &mut Vec::new()).await?;
+  let unrung = state.next_at.is_some_and(|due| due <= at);
+  held(schedule, if unrung { state.cursor } else { at }, &read).map_err(|why| Fault::Failed(why.0))
 }
 
 /// One lineage's state made what its rows now say: running where its live row is an active one carrying a
@@ -754,12 +789,22 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   // `at` may be older than the last reading, which held the brain first: what that one read is not read again.
   let cursor = state.as_ref().map_or(at, |state| state.cursor.max(at));
   let read_at = state.as_ref().map_or(at, |state| state.read_at.max(at));
-  let started = State {
+  let late = match &state {
+    Some(state)
+      if state.standing != name_of(RunStanding::Stopped)
+        && (state.schedule.0 != schedule || !state.late.0.is_empty()) =>
+    {
+      still_held(conn, brain_id, state, at).await?
+    }
+    _ => BTreeSet::new(),
+  };
+  let mut started = State {
     seed: state.as_ref().map_or(lineage, |state| state.seed),
     rules: Json(schedule.rules.clone()),
     settled_at: kept.map_or(cursor, |state| state.settled_at),
     cursor: resumed.map_or(cursor, |state| state.cursor),
     read_at: resumed.map_or(read_at, |state| state.read_at),
+    late: Json(late),
     told: kept.map_or_else(Json::default, |state| state.told.clone()),
     done: kept.map_or_else(Json::default, |state| state.done.clone()),
     open: kept.and_then(|state| state.open.clone()),
@@ -768,8 +813,11 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
     standing: String::new(),
   };
   let (standing, next_at, turn) = if status == MemoryStatus::Active.name() {
-    let read = facts(conn, brain_id, &schedule, started.seed, Some(&started), &mut Vec::new()).await?;
-    let found = next(&schedule, started.cursor, &read).map_err(|why| Fault::BadRequest(why.0))?;
+    let mut read = facts(conn, brain_id, &schedule, started.seed, Some(&started), &mut Vec::new()).await?;
+    let refused = |why: schedule::Invalid| Fault::BadRequest(why.0);
+    started.late = Json(held(&schedule, started.cursor, &read).map_err(refused)?);
+    read.late.clone_from(&started.late.0);
+    let found = next(&schedule, started.cursor, &read).map_err(refused)?;
     standing_of(&found)
   } else {
     (RunStanding::Stopped, None, None)
@@ -777,9 +825,10 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
 
   sqlx::query(
     "INSERT INTO schedules (lineage_id, brain_id, seed, schedule, rules, settled_at, cursor, told, done, open, \
-     next_turn, next_at, standing, read_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+     next_turn, next_at, standing, read_at, late) \
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) \
      ON CONFLICT (lineage_id) DO UPDATE SET schedule = $4, rules = $5, settled_at = $6, cursor = $7, told = $8, \
-     done = $9, open = $10, next_turn = $11, next_at = $12, standing = $13, read_at = $14",
+     done = $9, open = $10, next_turn = $11, next_at = $12, standing = $13, read_at = $14, late = $15",
   )
   .bind(lineage)
   .bind(brain_id)
@@ -795,6 +844,7 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   .bind(next_at)
   .bind(name_of(standing))
   .bind(started.read_at)
+  .bind(&started.late)
   .execute(&mut *conn)
   .await?;
   if standing == RunStanding::Stopped {

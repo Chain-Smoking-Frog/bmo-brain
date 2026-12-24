@@ -345,9 +345,24 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
   }
 }
 
-/// The ids of the signals told late whose turns a pause holds back, for the rules that may still ring for them.
-pub fn held(schedule: &Schedule, context: &dyn Context) -> Result<BTreeSet<String>, Invalid> {
+/// The ids of the signals told late whose turns a pause holds back, for the rules that may still ring for them. One
+/// a rule had a turn for at `after` or before is held back no more.
+pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<BTreeSet<String>, Invalid> {
   let scan = Scan::new(schedule, context)?;
-  let rules = schedule.rules.iter().enumerate();
-  Ok(rules.flat_map(|(index, rule)| rules::held(&scan, index, rule)).collect())
+  let resting = schedule.paused.is_some() && scan.resumes().is_none();
+  let (mut waiting, mut passed) = (BTreeSet::new(), BTreeSet::new());
+  for (index, rule) in schedule.rules.iter().enumerate() {
+    let Some(on) = &rule.on else { continue };
+    let may_ring = on.each || context.told(index).last.is_none();
+    for (at, id) in rules::held(&scan, rule, on) {
+      if !resting && at <= after {
+        passed.insert(id);
+      } else if may_ring {
+        waiting.insert(id);
+      }
+    }
+  }
+
+  waiting.retain(|id| !passed.contains(id));
+  Ok(waiting)
 }

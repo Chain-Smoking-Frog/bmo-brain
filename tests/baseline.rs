@@ -13,7 +13,7 @@ const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 const HELD_BACK_ORDERS_UNDO: &str = include_str!("../docs/held-back-orders-undo.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 15] = [
+const MIGRATED: [(i64, &str); 16] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -29,6 +29,7 @@ const MIGRATED: [(i64, &str); 15] = [
   (13, "recall pace"),
   (14, "schedules"),
   (15, "held back orders"),
+  (16, "held back signals"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -139,7 +140,7 @@ fn with_additions(laid: &str) -> String {
     ) + ", " + TENDING_INDEXES
 }
 
-// The columns and indexes of the tables the asks, the schedules and the held back orders migrations make, as `shape` writes them.
+// The columns and indexes of the tables the asks, the schedules, the held back orders and the held back signals migrations make, as `shape` writes them.
 const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.moment text NO 'step'::text, asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
 const ORDER_VERDICTS: &str = "order_verdicts.first_id bigint NO , order_verdicts.second_id bigint NO , order_verdicts.verdict text NO ";
 const PAIR_VERDICTS: &str =
@@ -153,7 +154,7 @@ const RECALL_INDEXES: &str = "CREATE INDEX recall_changes_by_brain ON public.rec
 const HOLIDAY_YEARS: &str = "holiday_years.country text NO , holiday_years.year integer NO , holiday_years.days jsonb NO , holiday_years.updated_at bigint NO ";
 const HOLIDAY_INDEXES: &str =
   "CREATE UNIQUE INDEX holiday_years_pkey ON public.holiday_years USING btree (country, year)";
-const SCHEDULING: &str = "schedule_anchors.unit text NO , schedule_anchors.key text NO , schedule_anchors.schedule jsonb NO , schedule_anchors.lasts jsonb YES , schedule_anchors.updated_at bigint NO , schedule_signals.id text NO , schedule_signals.event text NO , schedule_signals.subjects jsonb NO '[]'::jsonb, schedule_signals.at bigint NO , schedule_signals.heard_at bigint NO , schedule_signals.agent_key text YES , schedule_tellings.lineage_id bigint NO , schedule_tellings.turn text NO , schedule_tellings.nth integer NO , schedule_tellings.at bigint NO , schedule_tellings.state text NO , schedule_tellings.missed integer NO 0, schedule_tellings.unconfirmed boolean NO false, schedule_tellings.attempts integer NO 0, schedule_tellings.retry_at bigint NO 0, schedule_tellings.failure text YES , schedule_tellings.told_at bigint YES , schedules.lineage_id bigint NO , schedules.brain_id bigint NO , schedules.seed bigint NO , schedules.schedule jsonb NO , schedules.rules jsonb NO , schedules.settled_at bigint NO , schedules.cursor bigint NO , schedules.read_at bigint NO , schedules.told jsonb NO '{}'::jsonb, schedules.done jsonb NO '{}'::jsonb, schedules.open jsonb YES , schedules.next_turn text YES , schedules.next_at bigint YES , schedules.again_at bigint YES , schedules.standing text NO ";
+const SCHEDULING: &str = "schedule_anchors.unit text NO , schedule_anchors.key text NO , schedule_anchors.schedule jsonb NO , schedule_anchors.lasts jsonb YES , schedule_anchors.updated_at bigint NO , schedule_signals.id text NO , schedule_signals.event text NO , schedule_signals.subjects jsonb NO '[]'::jsonb, schedule_signals.at bigint NO , schedule_signals.heard_at bigint NO , schedule_signals.agent_key text YES , schedule_tellings.lineage_id bigint NO , schedule_tellings.turn text NO , schedule_tellings.nth integer NO , schedule_tellings.at bigint NO , schedule_tellings.state text NO , schedule_tellings.missed integer NO 0, schedule_tellings.unconfirmed boolean NO false, schedule_tellings.attempts integer NO 0, schedule_tellings.retry_at bigint NO 0, schedule_tellings.failure text YES , schedule_tellings.told_at bigint YES , schedules.lineage_id bigint NO , schedules.brain_id bigint NO , schedules.seed bigint NO , schedules.schedule jsonb NO , schedules.rules jsonb NO , schedules.settled_at bigint NO , schedules.cursor bigint NO , schedules.read_at bigint NO , schedules.told jsonb NO '{}'::jsonb, schedules.done jsonb NO '{}'::jsonb, schedules.open jsonb YES , schedules.next_turn text YES , schedules.next_at bigint YES , schedules.again_at bigint YES , schedules.standing text NO , schedules.late jsonb NO '[]'::jsonb";
 const SCHEDULING_INDEXES: &str = "CREATE UNIQUE INDEX schedule_anchors_pkey ON public.schedule_anchors USING btree (unit, key), CREATE INDEX schedule_signals_by_event ON public.schedule_signals USING btree (event, at), CREATE UNIQUE INDEX schedule_signals_pkey ON public.schedule_signals USING btree (id), CREATE INDEX schedule_tellings_owed ON public.schedule_tellings USING btree (retry_at) WHERE (state = 'owed'::text), CREATE UNIQUE INDEX schedule_tellings_pkey ON public.schedule_tellings USING btree (lineage_id, turn, nth), CREATE INDEX schedules_by_again ON public.schedules USING btree (again_at) WHERE (again_at IS NOT NULL), CREATE INDEX schedules_by_brain ON public.schedules USING btree (brain_id, next_at, lineage_id), CREATE INDEX schedules_by_next ON public.schedules USING btree (next_at) WHERE (next_at IS NOT NULL), CREATE UNIQUE INDEX schedules_pkey ON public.schedules USING btree (lineage_id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
@@ -223,14 +224,15 @@ async fn installed(through: usize) -> Bare {
   bare
 }
 
-// The service's migrations but the one described so, as a version of the service without it holds them.
-fn migrator_without(description: &str) -> Migrator {
+// The service's migrations but those described so, as a version of the service without them holds them.
+fn migrator_without(descriptions: &[&str]) -> Migrator {
   let migrations: Vec<_> = MIGRATOR
     .iter()
-    .filter(|migration| migration.description != description)
+    .filter(|migration| !descriptions.contains(&migration.description.as_ref()))
     .cloned()
     .collect();
-  assert_eq!(migrations.len(), MIGRATOR.iter().len() - 1, "one migration is {description}");
+  let left_out = MIGRATOR.iter().len() - migrations.len();
+  assert_eq!(left_out, descriptions.len(), "each of {descriptions:?} is one migration");
   Migrator {
     migrations: migrations.into(),
     ..Migrator::DEFAULT
@@ -377,7 +379,7 @@ async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
   for missing in ["recall pace", "unlisted brains"] {
     let bare = Bare::blank().await;
     let mut db = bare.connect().await;
-    migrator_without(missing).run(&mut db).await.unwrap();
+    migrator_without(&[missing]).run(&mut db).await.unwrap();
 
     Store::over(bare.pool().await)
       .migrate()
@@ -400,22 +402,24 @@ async fn the_schedules_and_the_held_back_orders_go_in_whichever_runs_first() {
   Store::over(blank.pool().await).migrate().await.unwrap();
   let whole = shape(&mut blank.connect().await).await;
 
-  for later in ["held back orders", "schedules"] {
+  // The held back signals change the schedules' table, so they never stand without it.
+  let (orders, signals) = ("held back orders", "held back signals");
+  for later in [vec![orders, signals], vec![signals], vec![orders], vec!["schedules", signals]] {
     let bare = Bare::blank().await;
     let mut db = bare.connect().await;
-    migrator_without(later).run(&mut db).await.unwrap();
+    migrator_without(&later).run(&mut db).await.unwrap();
     let mut before = migrated();
-    before.retain(|(_, description)| description != later);
+    before.retain(|(_, description)| !later.contains(&description.as_str()));
     assert_eq!(recorded(&mut db).await, before);
 
-    // The first start adds the one missing, the second changes nothing.
+    // The first start adds those missing, the second changes nothing.
     for _ in 0..2 {
       Store::over(bare.pool().await)
         .migrate()
         .await
-        .unwrap_or_else(|why| panic!("{later} last: {why}"));
-      assert_eq!(recorded(&mut db).await, migrated(), "{later} last");
-      assert_eq!(unordered(&shape(&mut db).await), unordered(&whole), "{later} last");
+        .unwrap_or_else(|why| panic!("{later:?} last: {why}"));
+      assert_eq!(recorded(&mut db).await, migrated(), "{later:?} last");
+      assert_eq!(unordered(&shape(&mut db).await), unordered(&whole), "{later:?} last");
     }
   }
 }
@@ -425,10 +429,11 @@ type ClosedRow = (String, Option<String>, Option<i64>, Option<i64>);
 
 #[tokio::test]
 async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_service_after_it() {
-  for record_gone in [false, true] {
+  // As they ran, with their record gone, and before the held back signals came.
+  for (record_gone, short) in [(false, vec![]), (true, vec![]), (false, vec!["held back signals"])] {
     let bare = Bare::blank().await;
-    Store::over(bare.pool().await).migrate().await.unwrap();
     let mut db = bare.connect().await;
+    migrator_without(&short).run(&mut db).await.unwrap();
     sqlx::raw_sql(
       "INSERT INTO brains (account_key, agent_key, name, created_at) VALUES ('account-a', 'agent-a', 'a', 1); \
        INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
@@ -444,10 +449,12 @@ async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_
     .await
     .unwrap();
     if record_gone {
-      sqlx::query("DELETE FROM _sqlx_migrations WHERE description = 'held back orders'")
-        .execute(&mut db)
-        .await
-        .unwrap();
+      sqlx::query(
+        "DELETE FROM _sqlx_migrations WHERE description IN ('held back orders', 'held back signals')",
+      )
+      .execute(&mut db)
+      .await
+      .unwrap();
     }
     let started = now();
     sqlx::raw_sql(HELD_BACK_ORDERS_UNDO).execute(&mut db).await.unwrap();
@@ -478,7 +485,7 @@ async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_
     .unwrap();
     assert_eq!(kept, [(true, "stopped".to_owned())]);
 
-    migrator_without("held back orders").run(&mut db).await.unwrap();
+    migrator_without(&["held back orders", "held back signals"]).run(&mut db).await.unwrap();
     Store::over(bare.pool().await).migrate().await.unwrap();
     assert_eq!(recorded(&mut db).await, migrated());
   }

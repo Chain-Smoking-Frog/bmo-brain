@@ -5,8 +5,8 @@ use crate::support;
 
 use bmo_brain::waker;
 use bmo_brain_client::{
-  AnchorBody, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Occurrence, PersonJoin, RunStanding,
-  Schedule, ScheduleAction, ScheduleChange, ScheduleStatus,
+  AnchorBody, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewMemory, Occurrence, PersonJoin,
+  RunStanding, Schedule, ScheduleAction, ScheduleChange, ScheduleStatus, WallTime,
 };
 use chrono::DateTime;
 use serde_json::{Value, json};
@@ -23,6 +23,21 @@ fn moment(day: u32, clock: &str) -> i64 {
   DateTime::parse_from_rfc3339(&format!("2090-01-{day:02}T{clock}:00+09:00"))
     .unwrap()
     .timestamp_millis()
+}
+
+/// The minute that begins `hours` from now or just before.
+fn hours_on(hours: i64) -> i64 {
+  (bmo_brain::store::now() + hours * HOUR).div_euclid(MINUTE) * MINUTE
+}
+
+/// What Seoul's clocks show at `at`.
+fn wall(at: i64) -> String {
+  let shown = DateTime::from_timestamp_millis(at + 9 * HOUR).unwrap();
+  shown.format("%Y-%m-%dT%H:%M:%S").to_string()
+}
+
+fn deployed(each: bool) -> Value {
+  json!({ "on": { "event": "deployed", "each": each }, "start": "2020-01-01T00:00" })
 }
 
 fn schedule(mut value: Value) -> Schedule {
@@ -91,14 +106,65 @@ impl World {
   }
 
   async fn changed(&self, memory: i64, action: ScheduleAction) {
+    self.changed_so(memory, action, None, None).await;
+  }
+
+  async fn paused(&self, memory: i64, until: i64) {
+    self.changed_so(memory, ScheduleAction::Pause, None, Some(until)).await;
+  }
+
+  async fn changed_so(&self, memory: i64, action: ScheduleAction, turn: Option<i64>, until: Option<i64>) {
     let change = ScheduleChange {
       action,
       actor_name: "writer-a".to_owned(),
-      turn: None,
+      turn,
       to: None,
-      until: None,
+      until: until.map(|until| WallTime(wall(until).parse().unwrap())),
     };
     self.served.client.schedule_change(self.brain, memory, &change).await.unwrap();
+  }
+
+  /// Every promise as if its rules were set at `settled` and it was last read at `read`.
+  async fn read_back_to(&self, settled: i64, read: i64) {
+    sqlx::query("UPDATE schedules SET settled_at = $1, cursor = $2, read_at = $2")
+      .bind(settled)
+      .bind(read)
+      .execute(&self.served.store.pool)
+      .await
+      .unwrap();
+  }
+
+  /// A promise `rules` give, paused until `ends`, and the signal `late` told in the pause of a moment four hours
+  /// ago that was read past already.
+  async fn told_late(&self, rules: Value, ends: i64) -> i64 {
+    let paused = json!({ "rules": rules, "paused": { "until": wall(ends) } });
+    let promise = self.promise("Look at the deployment", paused).await;
+    self.tell_late().await;
+    promise
+  }
+
+  async fn tell_late(&self) {
+    let now = bmo_brain::store::now();
+    self.read_back_to(now - 5 * HOUR, now - HOUR).await;
+    self.signal("late", "deployed", vec![], now - 4 * HOUR, None).await;
+  }
+
+  /// How many instructions were posted once the waker passed at each of these moments.
+  async fn told_by(&self, moments: &[i64]) -> Vec<usize> {
+    let mut told = Vec::new();
+    for at in moments {
+      self.pass(*at).await;
+      told.push(self.said().len());
+    }
+
+    told
+  }
+
+  async fn signals_kept(&self) -> Vec<String> {
+    sqlx::query_scalar("SELECT id FROM schedule_signals ORDER BY id")
+      .fetch_all(&self.served.store.pool)
+      .await
+      .unwrap()
   }
 
   /// An order held back, or approved again by a person at the console.
@@ -390,11 +456,7 @@ async fn a_deadline_and_an_unless_are_judged_by_what_was_heard() {
   // Signals a running promise still reads outlive the window; the others go.
   world.signal("nobody", "use-ended", vec![], now, None).await;
   world.served.store.prune_signals(bmo_brain::store::now() + 1).await.unwrap();
-  let kept: Vec<String> = sqlx::query_scalar("SELECT id FROM schedule_signals ORDER BY id")
-    .fetch_all(&world.served.store.pool)
-    .await
-    .unwrap();
-  assert_eq!(kept, ["deployed", "ended"]);
+  assert_eq!(world.signals_kept().await, ["deployed", "ended"]);
 }
 
 #[tokio::test]
@@ -846,4 +908,258 @@ async fn a_signal_told_late_beside_another_of_its_event_loses_no_turn() {
     assert_eq!(said.len(), 2, "{on}: {said:?}");
     assert!(said[1].contains("missed before it: 1"), "{on}: {said:?}");
   }
+}
+
+#[tokio::test]
+async fn signals_told_late_in_a_pause_ring_once_as_it_ends() {
+  for (told, minutes) in [("11:50", 30), ("10:00", 180)] {
+    for each in [true, false] {
+      let case = format!("told {told}, each: {each}");
+      let world = World::new().await;
+      let on = json!({ "event": "deployed", "each": each, "offset": { "minutes": minutes } });
+      let paused = json!({ "rules": [{ "on": on }], "paused": { "until": "2090-01-01T12:00" } });
+      let promise = world.promise("Look at the deployment", paused).await;
+      world.read_back_to(bmo_brain::store::now(), moment(1, told)).await;
+
+      // Each telling reads the promise again, the first signal then a second time.
+      for (id, happened) in [("first", "08:00"), ("second", "08:30")] {
+        world.signal(id, "deployed", vec![], moment(1, happened), None).await;
+        assert_eq!(world.next_at(promise).await, Some(moment(1, "12:00")), "{case}, {id}");
+      }
+
+      let clocks = ["11:59", "12:00", "12:01", "15:00"].map(|clock| moment(1, clock));
+      assert_eq!(world.told_by(&clocks).await, [0, 1, 1, 1], "{case}");
+      let expected = if each { MemoryStatus::Active } else { MemoryStatus::Done };
+      assert_eq!(world.stands(promise).await.0, expected, "{case}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn an_edit_in_a_pause_keeps_the_signal_it_holds_back() {
+  let far = json!({ "at": ["2090-01-01T09:00"] });
+  for each in [true, false] {
+    for edit in ["read again", "skipped", "worded", "ruled anew", "merged", "from the version before"] {
+      let case = format!("{edit}, each: {each}");
+      let world = World::new().await;
+      let ends = hours_on(6);
+      let promise = world.told_late(json!([deployed(each), far]), ends).await;
+      let mut version = MemoryVersion {
+        actor_name: "writer-a".to_owned(),
+        ..MemoryVersion::default()
+      };
+      let skip = ScheduleAction::Skip;
+      match edit {
+        "skipped" => world.changed_so(promise, skip, Some(moment(2, "09:00")), None).await,
+        "worded" => version.text = Some("Look at the last deployment".to_owned()),
+        "ruled anew" => {
+          // Its rules carry no `start`, so they start now, after the signal happened.
+          let on = json!({ "on": { "event": "deployed", "each": each } });
+          let rules = json!([on, far, { "at": ["2090-01-03T09:00"] }]);
+          let anew = json!({ "rules": rules, "paused": { "until": wall(ends) } });
+          version.schedule = Some(Some(schedule(anew)));
+        }
+        "merged" => {
+          let other = NewMemory {
+            kind: "fact".to_owned(),
+            text: "The deployment is watched".to_owned(),
+            actor_name: "writer-a".to_owned(),
+            ..NewMemory::default()
+          };
+          let other = world.served.client.memory_add(world.brain, &other).await.unwrap().id;
+          let merge = MemoryMerge {
+            memory_ids: vec![promise, other],
+            kind: "fact".to_owned(),
+            text: "Look at the watched deployment".to_owned(),
+            actor_name: "writer-a".to_owned(),
+            ..MemoryMerge::default()
+          };
+          world.served.client.memory_merge(world.brain, &merge).await.unwrap();
+        }
+        "from the version before" => {
+          // The column as the migration that adds it leaves it.
+          let mut db = PgConnection::connect(&world.served.address()).await.unwrap();
+          sqlx::query("UPDATE schedules SET late = '[]'").execute(&mut db).await.unwrap();
+          world.changed_so(promise, skip, Some(moment(2, "09:00")), None).await;
+        }
+        _ => {
+          world.status(promise).await;
+          let now = bmo_brain::store::now();
+          world.served.store.ring(now).await.unwrap();
+          world.signal("elsewhere", "job-ended", vec![], now, None).await;
+        }
+      }
+      if version.text.is_some() || version.schedule.is_some() {
+        world.served.client.memory_version(world.brain, promise, &version).await.unwrap();
+      }
+
+      let moments = [ends - MINUTE, ends, ends + MINUTE, ends + HOUR];
+      assert_eq!(world.told_by(&moments).await, [0, 1, 1, 1], "{case}");
+
+      // A rule that rings once has rung, whatever it hears after; one that rings each time goes on.
+      world.signal("next", "deployed", vec![], ends + 2 * HOUR, None).await;
+      let expected = if each { 2 } else { 1 };
+      assert_eq!(world.told_by(&[ends + 3 * HOUR]).await, [expected], "{case}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn a_signal_held_back_rings_once_wherever_its_pause_comes_to_end() {
+  for each in [true, false] {
+    let world = World::new().await;
+    let promise = world.told_late(json!([deployed(each)]), hours_on(6)).await;
+    world.changed(promise, ScheduleAction::Resume).await;
+    let now = bmo_brain::store::now();
+    assert_eq!(world.told_by(&[now + 1, now + MINUTE, now + 7 * HOUR]).await, [1, 1, 1], "each: {each}");
+
+    let world = World::new().await;
+    let (first, last) = (hours_on(6), hours_on(9));
+    let promise = world.told_late(json!([deployed(each)]), first).await;
+    world.paused(promise, last).await;
+    let moments = [first, last - MINUTE, last, last + MINUTE];
+    assert_eq!(world.told_by(&moments).await, [0, 0, 1, 1], "each: {each}");
+
+    let world = World::new().await;
+    let promise = world.told_late(json!([deployed(each)]), first).await;
+    world.changed(promise, ScheduleAction::Pause).await;
+    assert_eq!(world.told_by(&[last]).await, [0], "each: {each}");
+    world.changed(promise, ScheduleAction::Resume).await;
+    assert_eq!(world.told_by(&[last + 1, last + MINUTE]).await, [1, 1], "each: {each}");
+  }
+}
+
+#[tokio::test]
+async fn a_signal_held_back_waits_out_a_telling_still_owed() {
+  let world = World::new().await;
+  let far = json!({ "at": ["2090-01-01T09:00"] });
+  let promise = world.promise("Look at the deployment", json!({ "rules": [deployed(true), far] })).await;
+  let now = bmo_brain::store::now();
+  world.signal("first", "deployed", vec![], now + 1, None).await;
+  world.served.store.ring(now + 1).await.unwrap();
+
+  // The first is not told of yet as the pause is lifted, and as an edit comes after.
+  world.paused(promise, hours_on(6)).await;
+  world.signal("late", "deployed", vec![], now, None).await;
+  world.changed(promise, ScheduleAction::Resume).await;
+  world.changed_so(promise, ScheduleAction::Skip, Some(moment(2, "09:00")), None).await;
+
+  let later = [2, 3, 4, 5].map(|minutes| now + minutes * MINUTE);
+  world.pass(later[0]).await;
+  assert_eq!(world.told_by(&later[1..]).await, [2, 2, 2]);
+}
+
+#[tokio::test]
+async fn a_ring_as_the_pause_ends_leaves_the_signals_whose_turn_is_still_ahead() {
+  let world = World::new().await;
+  let on = json!({ "event": "deployed", "each": true, "offset": { "hours": 8 } });
+  let ends = hours_on(6);
+  let rules = json!([{ "on": on, "start": "2020-01-01T00:00" }]);
+  let promise = world.told_late(rules, ends).await;
+  let now = bmo_brain::store::now();
+  world.signal("ahead", "deployed", vec![], now - HOUR - MINUTE, None).await;
+  assert_eq!(world.told_by(&[ends, ends + MINUTE]).await, [1, 1]);
+
+  // Its turn, seven hours from now, then falls in a longer pause.
+  let last = hours_on(9);
+  world.paused(promise, last).await;
+  assert_eq!(world.told_by(&[last - MINUTE, last, last + MINUTE]).await, [1, 2, 2]);
+}
+
+#[tokio::test]
+async fn a_pause_owes_nothing_for_a_signal_told_in_time_or_a_rule_that_rang() {
+  let ends = hours_on(6);
+  let after = [ends, ends + MINUTE];
+  for each in [true, false] {
+    let world = World::new().await;
+    let paused = json!({ "rules": [deployed(each)], "paused": { "until": wall(ends) } });
+    let promise = world.promise("Look at the deployment", paused).await;
+    let now = bmo_brain::store::now();
+    world.read_back_to(now - 5 * HOUR, now - HOUR).await;
+    world.signal("in time", "deployed", vec![], now - HOUR / 2, None).await;
+    world.changed_so(promise, ScheduleAction::Skip, Some(moment(2, "09:00")), None).await;
+    assert_eq!(world.told_by(&after).await, [0, 0], "each: {each}");
+  }
+
+  let world = World::new().await;
+  let far = json!({ "at": ["2090-01-01T09:00"] });
+  let promise = world
+    .promise("Look at the deployment", json!({ "rules": [deployed(false), far] }))
+    .await;
+  let now = bmo_brain::store::now();
+  world.signal("first", "deployed", vec![], now + 1, None).await;
+  world.pass(now + 1).await;
+  world.paused(promise, ends).await;
+  world.signal("late", "deployed", vec![], now, None).await;
+  world.changed(promise, ScheduleAction::Resume).await;
+  assert_eq!(world.told_by(&after).await, [1, 1]);
+}
+
+#[tokio::test]
+async fn a_turn_an_unless_passed_over_is_not_owed_after_an_edit() {
+  let world = World::new().await;
+  let ended = hours_on(0) - 30 * MINUTE;
+  let watched = json!({ "rules": [deployed(true)], "unless": [{ "event": "called" }], "paused": { "until": wall(ended) } });
+  let promise = world.promise("Look at the deployment", watched).await;
+  let now = bmo_brain::store::now();
+  world.read_back_to(now - 5 * HOUR, now - 2 * HOUR).await;
+  world.signal("late", "deployed", vec![], now - 3 * HOUR, None).await;
+  sqlx::query("UPDATE schedule_signals SET heard_at = $1")
+    .bind(now - HOUR)
+    .execute(&world.served.store.pool)
+    .await
+    .unwrap();
+  world.signal("call", "called", vec![], ended, None).await;
+  assert_eq!(world.status(promise).await.standing, RunStanding::Waiting);
+
+  world.changed(promise, ScheduleAction::Resume).await;
+  assert_eq!(world.told_by(&[bmo_brain::store::now() + MINUTE]).await, [0]);
+}
+
+#[tokio::test]
+async fn a_signal_held_back_is_kept_until_it_rings() {
+  let world = World::new().await;
+  let ends = hours_on(6);
+  world.told_late(json!([deployed(true)]), ends).await;
+  let cut = ends + 30 * DAY;
+
+  world.served.store.prune_signals(cut).await.unwrap();
+  assert_eq!(world.signals_kept().await, ["late"]);
+  assert_eq!(world.told_by(&[ends]).await, [1]);
+  world.served.store.prune_signals(cut).await.unwrap();
+  assert!(world.signals_kept().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_brain_file_carries_no_signal_held_back() {
+  let world = World::new().await;
+  let client = &world.served.client;
+  let ends = hours_on(6);
+  world.told_late(json!([deployed(true)]), ends).await;
+  let file = client.export(world.brain, &Default::default()).await.unwrap();
+
+  // The file read back into its own brain changes nothing of the promise there; another brain owes nothing.
+  client.inject(world.brain, file.clone()).await.unwrap();
+  let copy = brain_for(client, "agent-b").await;
+  client.inject(copy, file).await.unwrap();
+  assert_eq!(client.schedules(copy, &Default::default()).await.unwrap().items.len(), 1);
+  assert_eq!(world.told_by(&[ends, ends + MINUTE]).await, [1, 1]);
+  assert_eq!(world.receiver.asked()[0]["agentName"], "agent-a");
+}
+
+#[tokio::test]
+async fn an_order_held_back_in_its_pause_owes_no_signal_once_approved() {
+  let world = World::new().await;
+  let ends = hours_on(6);
+  let paused = json!({ "rules": [deployed(true)], "paused": { "until": wall(ends) } });
+  let promise = world.written("rule", "Look at the deployment", paused).await;
+  world.tell_late().await;
+
+  world.moved(promise, MemoryStatus::Pending).await;
+  world.served.store.prune_signals(ends).await.unwrap();
+  assert!(world.signals_kept().await.is_empty());
+  let now = bmo_brain::store::now();
+  world.signal("meanwhile", "deployed", vec![], now - 4 * HOUR, None).await;
+  world.moved(promise, MemoryStatus::Active).await;
+  assert_eq!(world.told_by(&[ends, ends + MINUTE]).await, [0, 0]);
 }

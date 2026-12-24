@@ -87,7 +87,7 @@ impl Store {
     Ok(SignalTaken { new: true })
   }
 
-  /// The signals taken before `cut` that no running schedule reads any more let go of.
+  /// The signals taken before `cut` that no running schedule reads or holds back any more let go of.
   pub async fn prune_signals(&self, cut: i64) -> Held<()> {
     let running: Vec<(Json<Schedule>, i64)> =
       sqlx::query_as("SELECT schedule, cursor FROM schedules WHERE standing <> 'stopped'")
@@ -105,7 +105,8 @@ impl Store {
     sqlx::query(
       "DELETE FROM schedule_signals s WHERE s.heard_at < $1 AND NOT EXISTS \
        (SELECT 1 FROM UNNEST($2::text[], $3::bigint[]) AS read (event, floor) \
-       WHERE read.event = s.event AND s.at >= read.floor)",
+       WHERE read.event = s.event AND s.at >= read.floor) \
+       AND NOT EXISTS (SELECT 1 FROM schedules held WHERE held.late ? s.id)",
     )
     .bind(cut)
     .bind(events)

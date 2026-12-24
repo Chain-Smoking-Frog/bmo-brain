@@ -470,7 +470,7 @@ fn a_pause_ends_by_the_clocks_of_its_schedule() {
 #[test]
 fn a_signal_held_back_is_known_until_its_rule_rings() {
   let ids = |schedule: &Schedule, world: &World| -> Vec<String> {
-    held(schedule, world).expect("a readable schedule").into_iter().collect()
+    held(schedule, written(), world).expect("a readable schedule").into_iter().collect()
   };
   let on = |each: bool| json!({ "event": "deployed", "each": each });
   let mut world = world_of(vec![
@@ -487,7 +487,11 @@ fn a_signal_held_back_is_known_until_its_rule_rings() {
   assert_eq!(ids(&running(true), &world), ["before"]);
   // One of a set the rest of which is still to come.
   let both = json!({ "all": [{ "event": "deployed" }, { "event": "job-ended" }] });
-  assert_eq!(ids(&paused_to_noon(both), &world), ["before", "within"]);
+  let both = paused_to_noon(both);
+  assert_eq!(ids(&both, &world), ["before", "within"]);
+  let evening = at("2026-12-25 18:00");
+  assert_eq!(held(&both, evening, &world).unwrap().len(), 2, "its turn is not known yet");
+  assert!(held(&paused_to_noon(on(true)), evening, &world).unwrap().is_empty());
   let bounded = settled(json!({
     "rules": [{ "on": on(true), "until": "2026-12-25T10:45" }],
     "paused": { "until": "2026-12-25T12:00" }

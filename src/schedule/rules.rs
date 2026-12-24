@@ -469,17 +469,25 @@ fn held_turn(scan: &Scan, zone: Tz, offset: Span, found: &[Vec<Heard>]) -> Optio
   Some((at, Name::Signal(ids.join("+"))))
 }
 
-/// The ids of the signals a pause holds back that the rule at `index` may still ring for.
-pub(super) fn held(scan: &Scan, index: usize, rule: &Rule) -> Vec<String> {
-  let Some(on) = &rule.on else { return Vec::new() };
-  if !on.each && scan.context.told(index).last.is_some() {
-    return Vec::new();
-  }
+/// When a rule of several signals has heard each of them; none while one was not heard.
+fn complete_at(scan: &Scan, zone: Tz, offset: Span, found: &[Vec<Heard>]) -> Option<i64> {
+  let firsts = found
+    .iter()
+    .map(|heard| heard.iter().map(|heard| rings(scan, zone, heard, offset)).min());
+  firsts.collect::<Option<Vec<_>>>()?.into_iter().max()
+}
 
+/// The signals a pause holds back that the rule listens for, each with its turn: the last moment there is while
+/// another signal the rule waits for was not heard.
+pub(super) fn held(scan: &Scan, rule: &Rule, on: &On) -> Vec<(i64, String)> {
   let zone = scan.zone_of(rule);
   let bound = |bound: Option<WallTime>| bound.map(|bound| times::instant(zone, bound.0));
-  let found = listened(scan, on, bound(rule.start), bound(rule.until)).into_iter().flatten();
-  found.filter(|heard| scan.holds(heard)).map(|heard| heard.id).collect()
+  let found = listened(scan, on, bound(rule.start), bound(rule.until));
+  let complete = complete_at(scan, zone, on.offset, &found).unwrap_or(i64::MAX);
+  let held = found.into_iter().flatten().filter(|heard| scan.holds(heard));
+  held
+    .map(|heard| (rings(scan, zone, &heard, on.offset).max(complete), heard.id))
+    .collect()
 }
 
 /// When it happens, and at its deadline where it has not.
@@ -495,15 +503,12 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
       .collect()
   } else {
     // Every one of them, at the moment the last first happened.
-    let turns = found
-      .iter()
-      .filter_map(|heard| heard.iter().map(|heard| rings(scan, zone, heard, on.offset)).min());
     let firsts: Option<Vec<_>> = found.iter().map(|heard| heard.first()).collect();
     firsts
       .and_then(|firsts| {
         let at = firsts.iter().map(|heard| heard.at).max()?;
         let ids: Vec<_> = firsts.iter().map(|heard| heard.id.as_str()).collect();
-        Some((at, turns.max()?, ids.join("+")))
+        Some((at, complete_at(scan, zone, on.offset, &found)?, ids.join("+")))
       })
       .into_iter()
       .collect()
@@ -519,19 +524,23 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   }
 
   turns.sort();
+  let told = scan.context.told(reading.index).last.filter(|_| !on.each);
+  if let Some(told) = told {
+    turns.retain(|(at, _)| *at <= told);
+  }
   if !on.each {
     turns.truncate(1);
     // A turn that went by untold, as in a pause, is not the one a signal held back still waits for.
     if let [turn] = turns.as_mut_slice()
       && turn.0 <= reading.after
-      && scan.context.told(reading.index).last.is_none()
+      && told.is_none()
       && let Some(held) = held_turn(scan, zone, on.offset, &found)
     {
       *turn = held;
     }
   }
 
-  let fired = !turns.is_empty();
+  let fired = !turns.is_empty() || told.is_some();
   let beyond = turns.iter().any(|(at, _)| *at > reading.hi);
   for (at, name) in turns {
     if !reading.moment(name, at) {

@@ -12,7 +12,7 @@ use super::schedules::{
   Counted, Open, SCHEDULE_ENDED, State, facts, leaning_on, lineage_of, refresh_schedule, state_of,
 };
 use super::{Held, Store};
-use crate::schedule::{self, Context, Next, next};
+use crate::schedule::{self, Context, Next, held, next};
 
 /// A turn this late is told as late, and a chain counts from when it is told.
 pub const LATE_MS: i64 = 60 * 1000;
@@ -121,6 +121,7 @@ pub(super) async fn ring_state(
   .bind(last.unconfirmed)
   .fetch_one(&mut *conn)
   .await?;
+  let late = held(schedule, last.at, &read).map_err(|why| super::Fault::Failed(why.0))?;
   let mut told = state.told.0.clone();
   for rule in &rules {
     let counted = told.entry(*rule).or_insert(Counted {
@@ -137,7 +138,7 @@ pub(super) async fn ring_state(
     told_at: None,
   };
   sqlx::query(
-    "UPDATE schedules SET cursor = $2, told = $3, open = $4, again_at = NULL, read_at = $5 \
+    "UPDATE schedules SET cursor = $2, told = $3, open = $4, again_at = NULL, read_at = $5, late = $6 \
      WHERE lineage_id = $1",
   )
   .bind(lineage)
@@ -145,6 +146,7 @@ pub(super) async fn ring_state(
   .bind(Json(told))
   .bind(Json(open))
   .bind(at)
+  .bind(Json(late))
   .execute(&mut *conn)
   .await?;
   Ok(true)
