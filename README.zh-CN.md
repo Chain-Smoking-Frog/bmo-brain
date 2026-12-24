@@ -53,7 +53,7 @@ bun install --cwd client --frozen-lockfile
 bun run --cwd client check
 ```
 
-测试会在 `BMO_TEST_POSTGRES` 指定的 PostgreSQL 服务器上创建自己的数据库；未指定时使用本地 socket 上的服务器。
+测试会在 `BMO_TEST_POSTGRES` 指定的 PostgreSQL 服务器上创建自己的数据库；未指定时使用 bmo-testbed 的测试服务器，该服务器不存在时说明原因并停止。
 `client/tests/browser/` 下的控制台包测试通过 playwright-core 在真实的 Chromium 中操作界面：界面单独运行在
 `client/tests/browser/host/` 下的 Nuxt 宿主上，大脑的路由由测试中的替身应答。如果机器上没有 playwright-core
 所固定的浏览器，这些测试会被跳过。

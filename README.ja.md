@@ -60,8 +60,9 @@ bun install --cwd client --frozen-lockfile
 bun run --cwd client check
 ```
 
-テストは `BMO_TEST_POSTGRES` が指す PostgreSQL サーバー（指定がなければローカルソケットのサーバー）に自前の
-データベースを作ります。`client/tests/browser/` 以下のコンソールバンドルのテストは、playwright-core を通じて
+テストは `BMO_TEST_POSTGRES` が指す PostgreSQL サーバー（指定がなければ bmo-testbed のテストサーバー）に自前の
+データベースを作り、そのサーバーがなければ理由を示して停止します。
+`client/tests/browser/` 以下のコンソールバンドルのテストは、playwright-core を通じて
 実際の Chromium で画面を操作します。画面は `client/tests/browser/host/` 以下の Nuxt ホストに単独で載せられ、
 ブレインのルートにはテスト内のスタンドインが応答します。playwright-core が固定しているブラウザーがマシンに
 なければ、これらのテストはスキップされます。
