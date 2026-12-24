@@ -11,7 +11,7 @@ use bmo_brain_client::{
   PersonaQuery, Phrasing, RecallAsk, SheetQuery, SubjectsQuery, TypesQuery, UnlinkQuery,
 };
 use bmo_brain_client::{
-  Consolidated, DuplicatesQuery, Learning, MemoryFix, SimilarAsk, UnconsolidatedQuery,
+  ConflictsQuery, Consolidated, DuplicatesQuery, Learning, MemoryFix, SimilarAsk, UnconsolidatedQuery,
 };
 use schemars::generate::SchemaGenerator;
 use schemars::{JsonSchema, Schema};
@@ -443,6 +443,14 @@ pub fn tools() -> Vec<BrainTool> {
       "POST /brains/{brainId}/consolidated",
       |client, Within { brain_id, body }: Within<Consolidated>| async move {
         client.consolidated(brain_id, &body).await
+      },
+    ),
+    tool(
+      "brain_conflicts",
+      "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, and hold the older of two that do.",
+      "GET /brains/{brainId}/conflicts",
+      |client, Within { brain_id, body }: Within<ConflictsQuery>| async move {
+        client.conflicts(brain_id, &body).await
       },
     ),
     tool(

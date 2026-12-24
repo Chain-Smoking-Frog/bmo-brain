@@ -13,10 +13,10 @@ use bmo_brain_client::{
   SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
 };
 use bmo_brain_client::{
-  ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,
-  DuplicatesQuery, Learned, Learning, MissesQuery, PairsApart, Restoration, SearchMiss, SharedRecallAsk,
-  SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery, Tally, Tending, UnconsolidatedEpisode,
-  UnconsolidatedQuery,
+  ConflictsQuery, ConsoleManifest, ConsoleWords, Consolidated, ConsolidationQuery, ConsolidationState,
+  DuplicateCandidate, DuplicatesQuery, Learned, Learning, MissesQuery, PairsApart, Restoration, SearchMiss,
+  SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, TalliesQuery, Tally, Tending,
+  UnconsolidatedEpisode, UnconsolidatedQuery,
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
@@ -864,6 +864,21 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters
       },
       answers: vec![(200, json_answer::<ConsolidationState>(g))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/brains/{brainId}/conflicts",
+      id: "listConflicts",
+      tag: "writing",
+      summary: "The pairs of the owner's live orders about one person or room that may contradict each other.",
+      parameters: {
+        let mut parameters = brain(g);
+        parameters.extend(query::<ConflictsQuery>(g));
+        parameters
+      },
+      answers: vec![(200, json_answer::<Vec<DuplicateCandidate>>(g))],
       codes: vec![BadRequest, NotFound],
       ..Default::default()
     },

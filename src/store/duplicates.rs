@@ -13,8 +13,8 @@ use super::words::{index_words, overlap};
 use super::{Held, Store, UNCOMPARED, limit_within, rows_of};
 
 /// How many candidates a reading answers where the ask names no limit, and at most.
-const CANDIDATES: i64 = 50;
-const CANDIDATES_MOST: i64 = 500;
+pub(super) const CANDIDATES: i64 = 50;
+pub(super) const CANDIDATES_MOST: i64 = 500;
 
 /// A judged pair: its two ids, the verdict, and each row's stems.
 type Verdict = (i64, i64, String, Option<Vec<String>>, Option<Vec<String>>);
@@ -26,8 +26,8 @@ pub(super) type Listed = (i64, i64, Option<Vec<String>>);
 pub(super) struct Found {
   /// Whether a tending left it for the agent to judge.
   open: bool,
-  first: i64,
-  second: i64,
+  pub(super) first: i64,
+  pub(super) second: i64,
   subjects: Vec<i64>,
   vector: Option<f64>,
   words: f64,

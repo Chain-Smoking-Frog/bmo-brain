@@ -566,7 +566,7 @@
         "type": "object"
       },
       "DuplicateCandidate": {
-        "description": "A pair of live rows about one subject that may say one thing, with why it stands as a candidate.",
+        "description": "A pair of live rows about one subject that may say one thing, or opposite things, with why it stands as a candidate.",
         "properties": {
           "first": {
             "$ref": "#/components/schemas/Memory",
@@ -1148,6 +1148,14 @@
             "default": null,
             "description": "What the learning's probe came to; null where it asked none or wrote no row."
           },
+          "relatedOrders": {
+            "default": [],
+            "description": "The live orders on the topic of the one the owner gave, about the same person or room, closest first;\nempty for any other learning.",
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            },
+            "type": "array"
+          },
           "versioned": {
             "description": "Whether the row written is a new version of an existing memory.",
             "type": "boolean"
@@ -1169,7 +1177,8 @@
           "invalidatedIds",
           "written",
           "versioned",
-          "probe"
+          "probe",
+          "relatedOrders"
         ],
         "type": "object"
       },
@@ -3242,6 +3251,18 @@
             "format": "double",
             "type": "number"
           },
+          "conflict_similarity": {
+            "default": 0.55,
+            "description": "The cosine at which two of the owner's orders about one person or room may contradict each other.",
+            "format": "double",
+            "type": "number"
+          },
+          "conflict_word_share": {
+            "default": 0.2,
+            "description": "The Jaccard overlap of their stems at which two of the owner's orders about one person or room may\ncontradict each other.",
+            "format": "double",
+            "type": "number"
+          },
           "consolidation_threshold": {
             "default": 150,
             "description": "The sum of importance of unconsolidated episodes that triggers a consolidation.",
@@ -3569,7 +3590,9 @@
           "rumor_fade_weight",
           "duplicate_similarity",
           "duplicate_word_share",
-          "duplicate_rows_per_subject"
+          "duplicate_rows_per_subject",
+          "conflict_similarity",
+          "conflict_word_share"
         ],
         "type": "object"
       },
@@ -5130,6 +5153,74 @@
           "not-found"
         ],
         "x-console": "screen"
+      }
+    },
+    "/brains/{brainId}/conflicts": {
+      "get": {
+        "operationId": "listConflicts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Fifty where none is given, at most five hundred.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "description": "Fifty where none is given, at most five hundred.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DuplicateCandidate"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The pairs of the owner's live orders about one person or room that may contradict each other.",
+        "tags": [
+          "writing"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
       }
     },
     "/brains/{brainId}/consolidated": {
@@ -11797,6 +11888,38 @@
         "$ref": "#/components/schemas/Recorded"
       },
       "route": "POST /brains/{brainId}/consolidated"
+    },
+    {
+      "description": "The pairs of the owner's live orders about one person or room that may contradict each other, read before the duplicates: judge each, and hold the older of two that do.",
+      "input": {
+        "description": "A brain and what a route of it takes.",
+        "properties": {
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "limit": {
+            "description": "Fifty where none is given, at most five hundred.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brainId"
+        ],
+        "type": "object"
+      },
+      "name": "brain_conflicts",
+      "output": {
+        "items": {
+          "$ref": "#/components/schemas/DuplicateCandidate"
+        },
+        "type": "array"
+      },
+      "route": "GET /brains/{brainId}/conflicts"
     },
     {
       "description": "The pairs of live memories about one subject close in meaning or words: judge each and merge, version or close.",

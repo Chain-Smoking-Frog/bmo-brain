@@ -91,6 +91,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/brains/{brainId}/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The pairs of the owner's live orders about one person or room that may contradict each other. */
+        get: operations["listConflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brains/{brainId}/consolidated": {
         parameters: {
             query?: never;
@@ -1154,7 +1171,7 @@ export interface components {
              */
             validFrom?: number | null;
         };
-        /** @description A pair of live rows about one subject that may say one thing, with why it stands as a candidate. */
+        /** @description A pair of live rows about one subject that may say one thing, or opposite things, with why it stands as a candidate. */
         DuplicateCandidate: {
             /** @description The older row. */
             first: components["schemas"]["Memory"];
@@ -1408,6 +1425,12 @@ export interface components {
              * @default null
              */
             probe: components["schemas"]["Probed"] | null;
+            /**
+             * @description The live orders on the topic of the one the owner gave, about the same person or room, closest first;
+             *     empty for any other learning.
+             * @default []
+             */
+            relatedOrders: components["schemas"]["Memory"][];
             /** @description Whether the row written is a new version of an existing memory. */
             versioned: boolean;
             /** @description The version written, as a first version or over the memory strengthened; null where only confirmed. */
@@ -2279,6 +2302,19 @@ export interface components {
              * @default 0.5
              */
             condition_share: number;
+            /**
+             * Format: double
+             * @description The cosine at which two of the owner's orders about one person or room may contradict each other.
+             * @default 0.55
+             */
+            conflict_similarity: number;
+            /**
+             * Format: double
+             * @description The Jaccard overlap of their stems at which two of the owner's orders about one person or room may
+             *     contradict each other.
+             * @default 0.2
+             */
+            conflict_word_share: number;
             /**
              * Format: int64
              * @description The sum of importance of unconsolidated episodes that triggers a consolidation.
@@ -3378,6 +3414,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Recorded"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listConflicts: {
+        parameters: {
+            query?: {
+                /** @description Fifty where none is given, at most five hundred. */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                brainId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCandidate"][];
                 };
             };
             400: components["responses"]["BadRequest"];

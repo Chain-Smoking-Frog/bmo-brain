@@ -337,6 +337,11 @@ pub struct Rules {
   pub duplicate_word_share: f64,
   /// The newest rows of one subject compared for duplicate candidates.
   pub duplicate_rows_per_subject: i64,
+  /// The cosine at which two of the owner's orders about one person or room may contradict each other.
+  pub conflict_similarity: f64,
+  /// The Jaccard overlap of their stems at which two of the owner's orders about one person or room may
+  /// contradict each other.
+  pub conflict_word_share: f64,
 }
 
 impl Default for Rules {
@@ -418,6 +423,8 @@ impl Default for Rules {
       duplicate_similarity: 0.88,
       duplicate_word_share: 0.6,
       duplicate_rows_per_subject: 400,
+      conflict_similarity: 0.55,
+      conflict_word_share: 0.2,
     }
   }
 }
@@ -535,6 +542,10 @@ pub struct Learned {
   /// What the learning's probe came to; null where it asked none or wrote no row.
   #[serde(default)]
   pub probe: Option<Probed>,
+  /// The live orders on the topic of the one the owner gave, about the same person or room, closest first;
+  /// empty for any other learning.
+  #[serde(default)]
+  pub related_orders: Vec<Memory>,
 }
 
 /// Whether a probe's words bring up the row a learning wrote.
@@ -681,6 +692,15 @@ pub struct DuplicatesQuery {
   pub limit: Option<i64>,
 }
 
+/// Which order conflict candidates a reading answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictsQuery {
+  /// Fifty where none is given, at most five hundred.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub limit: Option<i64>,
+}
+
 /// Pairs of rows a reader judged to say two different things, so no later reading offers them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -689,7 +709,7 @@ pub struct PairsApart {
   pub pairs: Vec<[i64; 2]>,
 }
 
-/// A pair of live rows about one subject that may say one thing, with why it stands as a candidate.
+/// A pair of live rows about one subject that may say one thing, or opposite things, with why it stands as a candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateCandidate {

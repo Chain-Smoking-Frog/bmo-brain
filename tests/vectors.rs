@@ -14,8 +14,9 @@ use axum::routing::post;
 use bmo_brain::store::Store;
 use bmo_brain::store::vectors::{EmbedFailure, EmbeddingConfig, says_the_model_is_unknown};
 use bmo_brain_client::{
-  BrainClient, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, NewNode, Recall, RecallAsk, RecallPart,
-  RecallState, Rules, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, SubjectKey,
+  BrainClient, ConflictsQuery, DuplicatesQuery, MemoriesQuery, NewBrain, NewMemory, NewNode, Recall,
+  RecallAsk, RecallPart, RecallState, Rules, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
+  SimilarAsk, SubjectKey,
 };
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
@@ -935,4 +936,32 @@ async fn a_nodes_phrasings_are_embedded_and_a_learning_finds_it_near_in_meaning(
   }))
   .unwrap();
   assert_eq!(refused(client.learn(brain, &body).await), (409, "similar-node".to_owned()));
+}
+
+#[tokio::test]
+async fn orders_that_share_a_topic_and_few_words_meet_by_their_meaning_and_orders_on_two_topics_do_not() {
+  let gateway = Gateway::new().await;
+  let served = unfloored(gateway.config("stand-in")).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let learned = async |text: &str| {
+    let body = serde_json::from_value(json!({
+      "type": "rule", "text": text, "source": "owner", "actorName": "writer-a",
+      "subjects": [{ "type": "room", "key": "room:a" }],
+    }))
+    .unwrap();
+    let learned = client.learn(brain, &body).await.unwrap();
+    served.store.embed_backlog().await.unwrap();
+    let related: Vec<i64> = learned.related_orders.iter().map(|memory| memory.id).collect();
+    (learned.written.unwrap().id, related)
+  };
+  let (wash, _) = learned("Wash the automobile").await;
+  let (_, beside_tomatoes) = learned("Water the tomatoes").await;
+  let (leave, beside_leave) = learned("Keep the vehicle dusty").await;
+
+  assert_eq!(beside_tomatoes, Vec::<i64>::new());
+  assert_eq!(beside_leave, [wash]);
+  let pairs = client.conflicts(brain, &ConflictsQuery::default()).await.unwrap();
+  assert_eq!(pairs.iter().map(|p| (p.first.id, p.second.id)).collect::<Vec<_>>(), [(wash, leave)]);
+  assert!(pairs[0].word_share < 0.2, "{:?}", pairs[0]);
 }

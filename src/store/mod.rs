@@ -6,6 +6,7 @@ pub mod base;
 pub mod baseline;
 mod block;
 pub mod brains;
+mod conflicts;
 pub mod consolidation;
 mod cues;
 pub mod duplicates;

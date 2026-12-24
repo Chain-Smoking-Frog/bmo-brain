@@ -224,7 +224,8 @@ impl Store {
   /// version; the ones it replaces closed, unless it is heard; and the row written as a fact or, heard, as a
   /// rumor. A member's learning in an org brain is a proposal: heard, written as a rumor whatever its type,
   /// and strengthening nothing. One transaction, so a judgement is never half applied. The row written is
-  /// marked for the session named, and the probe is asked once it stands.
+  /// marked for the session named, and once it stands the orders beside one of the owner's are read and the
+  /// probe is asked.
   pub async fn learn(&self, brain_id: i64, body: &Learning) -> Held<Learned> {
     given("actorName", &body.actor_name)?;
     written_type(&body.kind)?;
@@ -273,6 +274,7 @@ impl Store {
       written: None,
       versioned: false,
       probe: None,
+      related_orders: vec![],
     };
     let mut confirms = body.confirms.clone();
     confirms.sort_unstable();
@@ -468,9 +470,16 @@ impl Store {
       mark(&mut tx, brain_id, session, &[memory.id], at).await?;
     }
     let written = memory.id;
-    learned.written = Some(memory);
     self.commit(tx).await?;
-    // The row stands from here on, so a probe that fails is answered as one and never as a failed learning.
+    // The row stands from here on, so neither reading below fails the learning.
+    let judged: Vec<i64> =
+      confirms.iter().chain(&body.strengthens).chain(&body.replaces).copied().collect();
+    learned.related_orders =
+      self.related_orders(&memory, body.source, &judged).await.unwrap_or_else(|why| {
+        eprintln!("bmo-brain: the orders beside memory {written} could not be read: {why}");
+        vec![]
+      });
+    learned.written = Some(memory);
     if let Some(probe) = &body.probe {
       learned.probe = Some(self.probe(brain_id, probe, written).await.unwrap_or_else(|why| {
         eprintln!("bmo-brain: the probe of memory {written} failed: {why}");

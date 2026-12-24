@@ -10,13 +10,13 @@ use serde::de::DeserializeOwned;
 use crate::tending::Tending;
 use crate::wire::{Event, EventsQuery, Health, Page, WireError};
 use crate::{
-  Brain, BrainsQuery, Confirmations, Consolidated, ConsolidationQuery, ConsolidationState, Declaration,
-  Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery,
-  Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
-  MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
-  NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PersonJoin, PersonJoined, PersonaQuery,
-  Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove,
-  RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, Similar,
+  Brain, BrainsQuery, Confirmations, ConflictsQuery, Consolidated, ConsolidationQuery, ConsolidationState,
+  Declaration, Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder,
+  HoldersQuery, Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory,
+  MemoryFix, MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode,
+  NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PersonJoin, PersonJoined,
+  PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration,
+  RoomMove, RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, Similar,
   SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery,
   UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
 };
@@ -593,6 +593,11 @@ impl BrainClient {
     query: &DuplicatesQuery,
   ) -> Answer<Vec<DuplicateCandidate>> {
     self.answered(self.get(&["brains", &brain_id.to_string(), "duplicates"], query)).await
+  }
+
+  /// `GET /brains/{brainId}/conflicts`
+  pub async fn conflicts(&self, brain_id: i64, query: &ConflictsQuery) -> Answer<Vec<DuplicateCandidate>> {
+    self.answered(self.get(&["brains", &brain_id.to_string(), "conflicts"], query)).await
   }
 
   /// `GET /brains/{brainId}/misses`

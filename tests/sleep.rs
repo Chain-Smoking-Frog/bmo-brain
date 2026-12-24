@@ -1,14 +1,14 @@
 //! What a sleep reads of its brain (docs/design.md, 「Sleep」 and 「Use」): the duplicate candidates, pairs of
-//! live rows about one subject close in words, each with its reasons; the rows written since the last sleep;
+//! live rows about one subject close in words, each with its reasons; the owner's orders that may contradict; the rows written since the last sleep;
 //! an old rumor nobody uses losing rank in recall, and only rank; and a live row held back until it is approved.
 
 use crate::support;
 
 use bmo_brain_client::{
-  ConsolidationQuery, DuplicatesQuery, MemoryMove, MemoryStatus, NewMemory, NewNode, Recall, RecallAsk,
-  RecallPart, SubjectKey,
+  ConflictsQuery, ConsolidationQuery, DuplicatesQuery, MemoryMove, MemoryStatus, NewMemory, NewNode,
+  PairsApart, Recall, RecallAsk, RecallPart, SubjectKey,
 };
-use support::{Served, brain_of, refused, subject};
+use support::{Served, brain_of, labels, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -396,4 +396,41 @@ async fn a_node_is_never_held_back() {
   let answer = client.memory_move(brain, node.id, &moved_to(MemoryStatus::Pending, None)).await;
 
   assert_eq!(refused(answer), (409, "conflict".to_owned()));
+}
+
+#[tokio::test]
+async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_until_one_is_held_back_or_set_apart()
+ {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = async |kind: &str, text: &str, room: &str, source: &str| {
+    let body = NewMemory {
+      labels: labels(&[("source", source)]),
+      ..memory(kind, text, 8, &[subject("room", room)])
+    };
+    client.memory_add(brain, &body).await.unwrap().id
+  };
+  let older = order("rule", "Answer the lantern club in verse.", "room:a", "owner").await;
+  let newer = order("situation", "Never answer the lantern club in verse.", "room:a", "owner").await;
+  order("rule", "Answer the lantern club in verse.", "room:b", "owner").await;
+  order("rule", "Answer the lantern club in verse.", "room:a", "own").await;
+  order("fact", "Answer the lantern club in verse.", "room:a", "owner").await;
+  let conflicts = async || pairs_of(&client.conflicts(brain, &ConflictsQuery::default()).await.unwrap());
+  let duplicates = async || pairs_of(&client.duplicates(brain, &DuplicatesQuery::default()).await.unwrap());
+
+  assert_eq!(conflicts().await, [(older, newer)]);
+  assert!(duplicates().await.contains(&(older, newer)));
+
+  client.memory_move(brain, older, &moved_to(MemoryStatus::Pending, None)).await.unwrap();
+  assert!(conflicts().await.is_empty());
+  client.memory_move(brain, older, &moved_to(MemoryStatus::Active, None)).await.unwrap();
+  assert_eq!(conflicts().await, [(older, newer)]);
+
+  let apart = PairsApart {
+    pairs: vec![[newer, older]],
+  };
+  client.duplicates_apart(brain, &apart).await.unwrap();
+  assert!(conflicts().await.is_empty());
+  assert!(!duplicates().await.contains(&(older, newer)));
 }

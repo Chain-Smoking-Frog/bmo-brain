@@ -2,11 +2,14 @@
 //! the likes of a candidate, a learning applied whole by its judgement and source, and the consolidation's
 //! reads and marks with the due signal in recall.
 
+use std::sync::atomic::Ordering;
+
 use crate::support;
+use crate::vectors::Gateway;
 
 use bmo_brain_client::{
-  Consolidated, Learning, Memory, MemoryStatus, NewMemory, RecallAsk, SimilarAsk, Source, SubjectKey,
-  UnconsolidatedQuery,
+  Consolidated, Learned, Learning, Memory, MemoryStatus, NewMemory, RecallAsk, Rules, SimilarAsk, Source,
+  SubjectKey, UnconsolidatedQuery,
 };
 use sqlx::{Connection, PgConnection};
 use support::{Served, brain_of, labels, refused, subject};
@@ -508,4 +511,62 @@ async fn a_probe_that_fails_leaves_the_learning_written_once_and_says_why() {
   assert!(probe.error.as_deref().is_some_and(|why| why.contains("words refused")), "{probe:?}");
   let stored = client.memories(brain, &Default::default()).await.unwrap();
   assert_eq!(stored.items.iter().map(|m| m.id).collect::<Vec<_>>(), [learned.written.unwrap().id]);
+}
+
+fn order(text: &str, room: &str, source: Source) -> Learning {
+  Learning {
+    subjects: vec![subject("room", room)],
+    ..learning("rule", text, source)
+  }
+}
+
+fn related(learned: &Learned) -> Vec<i64> {
+  learned.related_orders.iter().map(|memory| memory.id).collect()
+}
+
+#[tokio::test]
+async fn an_order_of_the_owners_is_answered_with_the_other_orders_about_its_room() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let learn = async |body: &Learning| client.learn(brain, body).await.unwrap();
+  let verse = learn(&order("Answer the lantern club in verse.", "room:a", Source::Own)).await;
+  assert!(related(&verse).is_empty(), "no order of the owner's");
+  let verse = verse.written.unwrap().id;
+  learn(&order("Answer the lantern club in verse.", "room:b", Source::Owner)).await;
+  let fact = Learning {
+    kind: "fact".to_owned(),
+    ..order("The lantern club answers in verse.", "room:a", Source::Owner)
+  };
+  assert!(related(&learn(&fact).await).is_empty(), "a fact is no order");
+
+  let prose = learn(&order("Answer the lantern club in prose.", "room:a", Source::Owner)).await;
+  assert_eq!(related(&prose), [verse]);
+
+  let judging = Learning {
+    confirms: vec![prose.written.unwrap().id],
+    replaces: vec![verse],
+    ..order("Leave the lantern club unanswered.", "room:a", Source::Owner)
+  };
+  assert!(related(&learn(&judging).await).is_empty(), "the rows it names are judged already");
+}
+
+#[tokio::test]
+async fn an_order_is_kept_and_answered_with_the_others_while_no_embedding_answers() {
+  let gateway = Gateway::new().await;
+  gateway.gate.down.store(true, Ordering::SeqCst);
+  let served = Served::embedding_by(gateway.config("stand-in"), Rules::default()).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let first = order("Answer the lantern club in verse.", "room:a", Source::Owner);
+  let first = client.learn(brain, &first).await.unwrap().written.unwrap().id;
+
+  let second = order("Leave every kite outside.", "room:a", Source::Owner);
+  let second = client.learn(brain, &second).await.unwrap();
+
+  assert_eq!(related(&second), [first]);
+  assert_eq!(
+    client.memory(brain, second.written.unwrap().id).await.unwrap().status,
+    MemoryStatus::Active
+  );
 }

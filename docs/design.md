@@ -359,6 +359,9 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
 - **It consolidates every pending episode,** as many readings of the unconsolidated episodes as it takes, each
   through the write judgement and marked consolidated as a turn's consolidation is, under the token budget its
   caller gives the run rather than a turn's cap.
+- **It settles the owner's orders that contradict each other.** The brain answers the pairs that may
+  (「Order conflict candidates」 below); the agent judges each, and of two that do it holds the older back as
+  `pending` (「Versions」).
 - **It folds duplicates together.** The brain answers the pairs of live rows that are candidates for one
   (「Duplicate candidates」 below); the agent judges each pair and writes what it judges through the writes that
   already stand: a merge of rows that say one thing, a new version where one says the other more fully, and for
@@ -386,6 +389,17 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   two facts saying opposite things, is the agent's to read.
 - **A tending's verdicts stand in the list:** a pair it judged apart is answered no more, and one it left open
   is answered first, marked `open`, whatever subjects the two share.
+
+### Order conflict candidates
+
+- **A candidate is a pair of the owner's live orders about one person or room:** both `active`, of type `rule` or
+  `situation` with the label `source` set to `owner`, neither a node nor a row a holder left, sharing at least one
+  subject of type `person` or `room`.
+- **The two are on one topic,** measured more loosely than a duplicate, since opposite orders seldom share their
+  words: their vectors' cosine at `conflict_similarity` or above, or their stems' overlap at
+  `conflict_word_share` or above. Where either holds no vector, sharing the subject is enough.
+- **It is compared, ordered and answered as a duplicate candidate is** (「Duplicate candidates」), and a pair judged
+  apart is left out of both lists. The brain judges no pair itself.
 
 ## Tending
 
@@ -439,7 +453,8 @@ an old rumor nobody uses loses more of it.
   balance, the core's cap of facts per speaker, the share of a condition's words a turn holds before the
   condition matches, the token budget, the most use moments a row keeps, consolidation's tag importance and its
   window, the span of one session, a rumor's fade and its weight, and the closeness of a duplicate candidate in
-  meaning and in words with the most rows of one subject compared, and the reading's rows, questions, characters,
+  meaning and in words with the most rows of one subject compared, the closeness of an order conflict candidate
+  in both, and the reading's rows, questions, characters,
   wait, asks at once and reuse. The brain reads them from its configuration and names each in its health answer.
 
 ## Recall
@@ -767,6 +782,10 @@ judged on the brain's own record.
 - **A room's rules are memories of type `rule`** linked to the room's subject, each with its `key` the
   caller's rule id and its grantee among its subjects. Revoking a rule invalidates it. A turn that names the
   room is owed its rules (「Recall」).
+- **An order of the owner's is answered with the orders beside it.** A learning from the owner that writes a live
+  `rule` or `situation` answers the live orders on its topic (「Order conflict candidates」) about the same person
+  or room, whoever gave them, so the agent sees at once what the new one may overturn. They are read once the
+  row stands, so failing to read them never undoes it.
 - **A person is a subject** of type `person`, keyed by the id the caller knows them by. What is known about
   them is rows linked to them, a fact one row each, and a fact that holds only in one room is linked to that
   room as well.
