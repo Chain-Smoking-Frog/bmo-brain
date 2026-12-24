@@ -362,7 +362,7 @@ moves a caller's word may make:
 
 | Status | Means | May move to |
 |---|---|---|
-| `active` | the memory holds | `done`, `invalidated`, `retracted` |
+| `active` | the memory holds | `pending` (never a node), `done`, `invalidated`, `retracted` |
 | `pending` | it waits for a person's approval | `active`, `done`, `invalidated`, `retracted` |
 | `done` | what it asked is finished | none |
 | `superseded` | a later version replaced it; set by a version alone | none |

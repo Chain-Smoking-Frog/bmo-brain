@@ -53,12 +53,13 @@ impl MemoryStatus {
   }
 
   /// Whether a move may make this status a row's next one by a caller's word: `active` from `pending`,
-  /// `done`, `invalidated` and `retracted` from `active` or `pending`. `superseded` is only ever set by a new
-  /// version.
+  /// `pending` from `active`, `done`, `invalidated` and `retracted` from either. `superseded` is only ever set
+  /// by a new version.
   pub fn may_move_to(self, next: Self) -> bool {
     matches!(
       (self, next),
       (Self::Pending, Self::Active)
+        | (Self::Active, Self::Pending)
         | (Self::Active | Self::Pending, Self::Done)
         | (Self::Active | Self::Pending, Self::Invalidated)
         | (Self::Active | Self::Pending, Self::Retracted)

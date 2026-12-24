@@ -1135,6 +1135,9 @@ impl Store {
         body.status.name()
       )));
     }
+    if row.node && body.status == MemoryStatus::Pending {
+      return Err(Fault::Conflict(format!("Memory {id} is a node; a node is never held back as pending.")));
+    }
     let at = body.at.unwrap_or_else(now);
     if row.node && !body.status.is_live() {
       not_always(&row)?;

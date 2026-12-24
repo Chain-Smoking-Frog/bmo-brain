@@ -252,7 +252,9 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
 - **`pending` is one thing only:** a memory waiting for a person's approval. The agent never parks a
   memory as `pending` because it has one source (「Writing」), and it does not offer common knowledge for
   approval either: what members bring to the shared knowledge the agent collects and keeps on its own, as a
-  fact or a rumor by the rule below. A `pending` row is one a person asked to be approved.
+  fact or a rumor by the rule below. A `pending` row is one a person asked to be approved, or a live one held
+  back by a move until a person approves it again: it keeps the move's reason, holds its key and is not handed
+  out. A node (「Nodes」) is never held back.
 - **A fixed row may not be overwritten.** A memory that must not change, such as a rule of a service's use,
   carries `fixed`, given as it is written or set on a live row later. No version, merge, status move but a
   pending row's approval, learning or brain file's row of its key changes or closes it, each refused whole. Any writer fixes a row, a head alone in an org brain. Lifting a fix is a

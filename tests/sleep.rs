@@ -1,13 +1,14 @@
 //! What a sleep reads of its brain (docs/design.md, 「Sleep」 and 「Use」): the duplicate candidates, pairs of
 //! live rows about one subject close in words, each with its reasons; the rows written since the last sleep;
-//! and an old rumor nobody uses losing rank in recall, and only rank.
+//! an old rumor nobody uses losing rank in recall, and only rank; and a live row held back until it is approved.
 
 use crate::support;
 
 use bmo_brain_client::{
-  ConsolidationQuery, DuplicatesQuery, MemoryStatus, NewMemory, Recall, RecallAsk, RecallPart, SubjectKey,
+  ConsolidationQuery, DuplicatesQuery, MemoryMove, MemoryStatus, NewMemory, NewNode, Recall, RecallAsk,
+  RecallPart, SubjectKey,
 };
-use support::{Served, brain_of, subject};
+use support::{Served, brain_of, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -321,4 +322,78 @@ async fn no_type_but_a_rumor_fades() {
   let active: Vec<f64> = recall.chosen.iter().map(|c| c.activation.unwrap()).collect();
   let weight = bmo_brain_client::Rules::default().rumor_fade_weight;
   assert!((active[0] - active[1] + weight.ln()).abs() < 1e-3, "{active:?}");
+}
+
+fn moved_to(status: MemoryStatus, reason: Option<&str>) -> MemoryMove {
+  MemoryMove {
+    status,
+    at: None,
+    actor_name: "writer-a".to_owned(),
+    reason: reason.map(str::to_owned),
+    text: None,
+    standing: None,
+  }
+}
+
+#[tokio::test]
+async fn a_live_rule_held_back_keeps_its_reason_and_is_recalled_again_once_approved() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let room = subject("room", "room:a");
+  let rule = client
+    .memory_add(
+      brain,
+      &memory("rule", "Answer the lantern club in verse.", 8, std::slice::from_ref(&room)),
+    )
+    .await
+    .unwrap();
+  let asked = RecallAsk {
+    room: Some(room),
+    ..ask("how do we answer the lantern club")
+  };
+  let recalled = async || {
+    let recall = client.recall(brain, &asked).await.unwrap();
+    recall.chosen.iter().any(|choice| choice.memory_id == rule.id)
+  };
+  assert!(recalled().await);
+
+  let why = "contradicts a later rule";
+  let held_back = client
+    .memory_move(brain, rule.id, &moved_to(MemoryStatus::Pending, Some(why)))
+    .await
+    .unwrap();
+
+  assert_eq!(held_back.status, MemoryStatus::Pending);
+  assert_eq!(held_back.reason.as_deref(), Some(why));
+  assert_eq!((held_back.valid_to, held_back.superseded_at), (None, None));
+  assert!(!recalled().await);
+
+  let approved = client.memory_move(brain, rule.id, &moved_to(MemoryStatus::Active, None)).await.unwrap();
+
+  assert_eq!(approved.status, MemoryStatus::Active);
+  assert!(recalled().await);
+}
+
+#[tokio::test]
+async fn a_node_is_never_held_back() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let node = client
+    .node_add(
+      brain,
+      &NewNode {
+        kind: "matter".to_owned(),
+        text: "lantern repair".to_owned(),
+        actor_name: "writer-a".to_owned(),
+        ..Default::default()
+      },
+    )
+    .await
+    .unwrap();
+
+  let answer = client.memory_move(brain, node.id, &moved_to(MemoryStatus::Pending, None)).await;
+
+  assert_eq!(refused(answer), (409, "conflict".to_owned()));
 }
