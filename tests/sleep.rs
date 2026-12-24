@@ -8,7 +8,7 @@ use bmo_brain_client::{
   BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
   DuplicatesQuery, ExportQuery, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove,
   MemoryStatus, MemoryVersion, NewLayer, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall,
-  RecallAsk, RecallPart, Restoration, SubjectKey,
+  RecallAsk, RecallPart, Restoration, Schedule, SubjectKey,
 };
 use sqlx::{Connection, PgConnection};
 use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, refused, subject};
@@ -1492,6 +1492,121 @@ async fn a_brain_file_makes_no_held_back_row_of_a_type_that_is_no_order() {
   let file = edited(&file, "held-fact", "UPDATE memories SET type = 'fact'");
   let empty = brain_for(client, "agent-c").await;
   assert_eq!(injected(client, empty, file).await, (0, 0, 1));
+}
+
+/// A schedule of these rules.
+fn schedule(rules: serde_json::Value) -> Schedule {
+  serde_json::from_value(serde_json::json!({ "zone": "Asia/Seoul", "rules": rules })).unwrap()
+}
+
+/// The rule of a turn an hour before each of the memory's.
+fn hour_before(memory: i64) -> serde_json::Value {
+  serde_json::json!({ "near": { "of": { "memory": memory }, "offset": { "hours": -1 } } })
+}
+
+/// The live rows of a brain that say this.
+async fn saying(client: &BrainClient, brain: i64, text: &str) -> Vec<Memory> {
+  let rows = client.memories(brain, &MemoriesQuery::default()).await.unwrap().items;
+  rows.into_iter().filter(|row| row.text == text).collect()
+}
+
+#[tokio::test]
+async fn a_brain_file_carries_the_schedule_of_a_held_back_order_and_one_of_shape_eight_does_too() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let source = brain_of(client).await;
+  let order = NewMemory {
+    key: Some("rules:verse".to_owned()),
+    schedule: Some(schedule(serde_json::json!([{ "every": { "unit": "day" } }]))),
+    ..verse_rule()
+  };
+  let held = held_order(client, source, order).await;
+  assert!(held.schedule.is_some());
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+
+  let same = brain_for(client, "agent-b").await;
+  client.inject(same, file.clone()).await.unwrap();
+  let row = keyed(client, same).await;
+  assert_eq!((hold_of(&row), &row.schedule), (HELD, &held.schedule));
+
+  let older = brain_for(client, "agent-c").await;
+  client.inject(older, of_shape_eight(&file)).await.unwrap();
+  let row = keyed(client, older).await;
+  assert_eq!((hold_of(&row), &row.schedule), ((MemoryStatus::Pending, None, None), &held.schedule));
+}
+
+#[tokio::test]
+async fn a_promise_near_an_order_a_brain_file_does_not_revive_stands_near_the_held_back_one() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = NewMemory {
+    schedule: Some(schedule(serde_json::json!([{ "every": { "unit": "day" } }]))),
+    ..owners(VERSE, 1_000)
+  };
+  let order = client.memory_add(brain, &order).await.unwrap();
+  let promise = NewMemory {
+    schedule: Some(schedule(serde_json::json!([hour_before(order.id)]))),
+    ..memory("fact", "Tune the lute.", 5, &[])
+  };
+  client.memory_add(brain, &promise).await.unwrap();
+  let file = client.export(brain, &ExportQuery::default()).await.unwrap();
+  // Worded anew before it is held back, so the row that stands is not the one the file names.
+  let anew = client.memory_version(brain, order.id, &worded(NEVER, 2_000)).await.unwrap();
+  let held = client
+    .memory_move(brain, anew.id, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+
+  assert_eq!(injected(client, brain, file).await, (1, 0, 1));
+
+  let rows = saying(client, brain, &promise.text).await;
+  let added = rows.iter().max_by_key(|row| row.id).unwrap();
+  let rules = serde_json::to_value(&added.schedule.as_ref().unwrap().rules).unwrap();
+  assert_eq!(rules[0]["near"]["of"]["memory"], held.id, "{rules}");
+  assert_eq!(client.schedule_status(brain, added.id).await.unwrap().next_at, None);
+}
+
+#[tokio::test]
+async fn a_rule_near_a_row_a_brain_file_does_not_bring_is_left_out_and_the_rest_goes_in() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let source = brain_of(client).await;
+  let daily = serde_json::json!({ "every": { "unit": "day" } });
+  let order = NewMemory {
+    schedule: Some(schedule(serde_json::json!([daily]))),
+    ..verse_rule()
+  };
+  let order = held_order(client, source, order).await;
+  let promise = |text: &str, rules: serde_json::Value| NewMemory {
+    schedule: Some(schedule(rules)),
+    ..memory("fact", text, 5, &[])
+  };
+  let both = promise("Tune the lute.", serde_json::json!([hour_before(order.id), daily]));
+  let near = promise("Light the lantern.", serde_json::json!([hour_before(order.id)]));
+  for promise in [&both, &near] {
+    client.memory_add(source, promise).await.unwrap();
+  }
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+  let file = edited(&file, "leaned-on-fact", "UPDATE memories SET type = 'fact'");
+
+  let empty = brain_for(client, "agent-b").await;
+  assert_eq!(injected(client, empty, file).await, (2, 0, 1));
+
+  let kept = saying(client, empty, &both.text).await.remove(0).schedule.unwrap();
+  assert_eq!(kept.rules.len(), 1, "{kept:?}");
+  assert!(kept.rules[0].near.is_none(), "{kept:?}");
+  assert_eq!(saying(client, empty, &near.text).await.remove(0).schedule, None);
+}
+
+/// The file as a shape-8 brain wrote it: neither `reason` nor `pending_by`.
+fn of_shape_eight(file: &[u8]) -> Vec<u8> {
+  edited(
+    file,
+    "shape-eight",
+    "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
+     UPDATE brain_file SET shape = 8;",
+  )
 }
 
 /// The file as a shape-7 brain wrote it: no `schedule`, `reason` or `pending_by`.
