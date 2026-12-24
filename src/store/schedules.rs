@@ -840,6 +840,20 @@ impl Store {
     own: Option<i64>,
     at: i64,
   ) -> Held<Schedule> {
+    let settled = self.carried(conn, brain, incoming, own, at).await?;
+    anchored(conn, &settled, own).await?;
+    Ok(settled)
+  }
+
+  /// A schedule a brain file brings: as `settled`, but an anchor this install does not have yet is waited for.
+  pub(super) async fn carried(
+    &self,
+    conn: &mut PgConnection,
+    brain: &Brain,
+    incoming: &Schedule,
+    own: Option<i64>,
+    at: i64,
+  ) -> Held<Schedule> {
     if brain.kind == BrainKind::Org {
       return Err(Fault::BadRequest("An organisation's memory makes no promise.".to_owned()));
     }
@@ -867,7 +881,6 @@ impl Store {
     }
 
     self.leans_rightly(conn, brain.id, &settled, own).await?;
-    anchored(conn, &settled, own).await?;
     Ok(settled)
   }
 

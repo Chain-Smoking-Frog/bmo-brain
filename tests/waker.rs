@@ -11,7 +11,7 @@ use bmo_brain_client::{
 use chrono::DateTime;
 use serde_json::{Value, json};
 use support::receiver::{PRIVATE_ROOM, SILENT, StandIn};
-use support::{Served, brain_of, refused, subject, until};
+use support::{Served, brain_for, brain_of, refused, subject, until};
 
 const MINUTE: i64 = 60 * 1000;
 const HOUR: i64 = 60 * MINUTE;
@@ -310,12 +310,6 @@ async fn a_signal_rings_what_waits_for_it_once_and_the_agents_own_speech_is_not_
   assert_eq!(world.next_at(memory).await, Some(now + 2));
   world.pass(bmo_brain::store::now()).await;
   assert_eq!(world.receiver.asked().len(), 1);
-  let state: (String, i64, i64) =
-    sqlx::query_as("SELECT standing, cursor, (SELECT at FROM schedule_tellings) FROM schedules")
-      .fetch_one(&world.served.store.pool)
-      .await
-      .unwrap();
-  println!("DEBUG {state:?} {now}");
   assert_eq!(world.stands(memory).await.0, MemoryStatus::Done);
 }
 
@@ -407,4 +401,76 @@ async fn a_promise_near_an_anchor_follows_it() {
   assert!(client.anchor_delete("unit-a", "class").await.unwrap().removed);
   assert_eq!(world.status(memory).await.standing, RunStanding::Ended);
   assert_eq!(world.stands(memory).await.0, MemoryStatus::Active);
+}
+
+#[tokio::test]
+async fn a_brain_file_goes_in_before_its_anchor_and_rings_once_that_stands() {
+  let world = World::new().await;
+  let client = &world.served.client;
+  let body = AnchorBody {
+    schedule: schedule(once("2090-01-01T09:00")),
+    lasts: None,
+  };
+  client.anchor_put("unit-a", "class", &body).await.unwrap();
+  let near = json!({ "rules": [{ "near": { "of": { "anchor": { "unit": "unit-a", "key": "class" } } } }] });
+  world.promise("Leave", near).await;
+  let file = client.export(world.brain, &Default::default()).await.unwrap();
+  client.anchor_delete("unit-a", "class").await.unwrap();
+
+  let copy = brain_for(client, "agent-b").await;
+  client.inject(copy, file).await.unwrap();
+  client.anchor_put("unit-a", "class", &body).await.unwrap();
+  let listed = client.schedules(copy, &Default::default()).await.unwrap();
+  assert_eq!(listed.items[0].next_at, Some(moment(1, "09:00")));
+}
+
+#[tokio::test]
+async fn a_turn_told_again_stops_at_the_signal_it_waits_for() {
+  let world = World::new().await;
+  let value = json!({ "rules": [], "also": ["2090-01-01T09:00"],
+    "again": { "every": { "minutes": 10 }, "times": 5, "until": { "event": "read" } } });
+  world.promise("Take the pill", value).await;
+
+  world.pass(moment(1, "09:00")).await;
+  world.signal("seen", "read", vec![], moment(1, "09:05"), None).await;
+  world.pass(moment(1, "09:10")).await;
+  world.pass(moment(1, "09:20")).await;
+  assert_eq!(world.receiver.asked().len(), 1);
+}
+
+#[tokio::test]
+async fn a_signal_before_the_deadline_is_told_once_and_one_since_the_start_counts() {
+  let world = World::new().await;
+  let by = json!({ "rules": [{ "on": { "event": "job-ended", "by": "2090-01-01T09:00" } }] });
+  world.promise("Check the build", by).await;
+  let now = bmo_brain::store::now();
+  world.signal("ended", "job-ended", vec![], now + 1, None).await;
+  world.pass(bmo_brain::store::now() + 1).await;
+  world.pass(moment(1, "09:00")).await;
+  assert_eq!(world.receiver.asked().len(), 1);
+
+  world.signal("earlier", "deployed", vec![], now - HOUR, None).await;
+  let since = json!({ "rules": [{ "on": { "event": "deployed" }, "start": "2020-01-01T00:00" }] });
+  let memory = world.promise("Look at the deployment", since).await;
+  assert_eq!(world.status(memory).await.standing, RunStanding::Due);
+}
+
+#[tokio::test]
+async fn a_told_turn_that_is_moved_is_told_again_under_another_kind() {
+  let world = World::new().await;
+  let memory = world.promise("Water the plants", daily()).await;
+  world.pass(moment(1, "09:00")).await;
+  let change = ScheduleChange {
+    action: ScheduleAction::Move,
+    actor_name: "writer-a".to_owned(),
+    turn: Some(moment(1, "09:00")),
+    to: serde_json::from_value(json!("2090-01-01T15:00")).unwrap(),
+    until: None,
+  };
+  world.served.client.schedule_change(world.brain, memory, &change).await.unwrap();
+  world.pass(moment(1, "15:00")).await;
+
+  let kinds: Vec<Value> = world.receiver.asked().iter().map(|body| body["kind"].clone()).collect();
+  assert_eq!(kinds.len(), 2, "{kinds:?}");
+  assert_ne!(kinds[0], kinds[1]);
 }

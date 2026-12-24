@@ -555,7 +555,7 @@ async fn inject_memory(
       }
       let schedule = if maps.scheduled {
         match &memory.schedule {
-          Some(schedule) => Some(store.settled(conn, brain, schedule, Some(old.lineage_id), at).await?),
+          Some(schedule) => Some(store.carried(conn, brain, schedule, Some(old.lineage_id), at).await?),
           None => None,
         }
       } else {
@@ -613,7 +613,7 @@ async fn inject_memory(
     }
     None => {
       let schedule = match &memory.schedule {
-        Some(schedule) => Some(store.settled(conn, brain, schedule, None, at).await?),
+        Some(schedule) => Some(store.carried(conn, brain, schedule, None, at).await?),
         None => None,
       };
       let id = insert_row(
