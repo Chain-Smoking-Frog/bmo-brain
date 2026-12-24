@@ -528,7 +528,6 @@ async fn a_node_phrased_untied_or_closed_stands_so_in_the_next_recall() {
   assert!(handed().await.is_empty());
 }
 
-/// A row's writing moved back by this many days.
 #[tokio::test]
 async fn a_held_brains_changed_listing_mark_holds_at_once() {
   let served = Served::new().await;
@@ -548,6 +547,7 @@ async fn a_held_brains_changed_listing_mark_holds_at_once() {
   assert_eq!(searched(&client.recall(brain, &asked).await.unwrap()), [row.id]);
 }
 
+/// A row's writing moved back by this many days.
 async fn age(served: &Served, id: i64, days: i64) {
   sqlx::query(
     "UPDATE memories SET created_at = created_at - $2, valid_from = valid_from - $2 WHERE id = $1",
