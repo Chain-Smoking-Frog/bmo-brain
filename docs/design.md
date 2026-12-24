@@ -457,7 +457,9 @@ The brain answers a block and a list of what it chose.
   and writes nothing to embed.
 - **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
   already: of the core only the instructions its words match are printed, and a row handed before is left out
-  rather than marked, after the searched part's cut.
+  rather than marked, after the searched part's cut. A step that names a room searches no row that stands on
+  every turn, its turn's opening having handed them; a step of no room had no opening, so it searches them as
+  any other row.
 - **Recall closes nothing.** No words end a memory. A row tied as ending to a node the turn matches, and handed
   out for another reason, carries a line saying it may have ended and is named in `ending`; whoever confirms it
   closes it.
@@ -533,7 +535,7 @@ The brain answers a block and a list of what it chose.
   owed to the turn (below).
 - **The core carries what a holder left:** each live held row of the brain that stands before every turn or
   attaches by its nodes (「What a holder leaves」), by
-  holder and then by the key the holder gave it, ahead of the searched part and never among its candidates,
+  holder and then by the key the holder gave it, ahead of the searched part and not among its candidates,
   so a turn is told what a live holder stands for whatever it says. The budget is no exception for these
   either: a line that would carry the block past it is left out like any other.
 - **Cues.** A turn's cues are the subjects it names that stand in the brain, its room, its speakers and its

@@ -401,6 +401,23 @@ async fn every_turn_is_handed_a_held_row_and_no_turn_ends_it() {
 }
 
 #[tokio::test]
+async fn a_step_of_no_room_is_handed_a_held_row_its_words_reach_once() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = agent_brain(client, "account-a", "agent-a").await;
+  declare(client, "holder-a", vec![declared("routes-plans", "plans go to the holder.")]).await;
+  let step = RecallAsk {
+    session_key: Some("run-a".to_owned()),
+    record: None,
+    step: Some(true),
+    ..ask("where do plans go")
+  };
+
+  assert_eq!(client.recall(brain, &step).await.unwrap().chosen.len(), 1);
+  assert!(client.recall(brain, &step).await.unwrap().chosen.is_empty());
+}
+
+#[tokio::test]
 async fn a_brain_made_after_a_declaration_is_given_what_stands() {
   let served = Served::new().await;
   let client = &served.client;

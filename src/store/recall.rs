@@ -578,7 +578,7 @@ impl Store {
     core.retain(|memory| matched.standing(memory));
     core.retain(|memory| memory.held_by.is_some() || !owed.iter().any(|owed| owed.id == memory.id));
     let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
-    if purpose == Purpose::Step {
+    if purpose == Purpose::Step && situation.room.is_some() {
       let rows = self.standing_rows(&mut conn, brain_id, situation.room).await?;
       core_ids.extend(rows.into_iter().map(|row| row.id));
     }
@@ -1004,8 +1004,8 @@ impl Store {
     let mut core = self.instructions(&mut tx, turn, &matched).await?;
     core.retain(|memory| memory.held_by.is_some() || !owed.iter().any(|owed| owed.id == memory.id));
     let mut core_ids: BTreeSet<i64> = core.iter().map(|memory| memory.id).collect();
-    if purpose == Purpose::Step || purpose == Purpose::Probe {
-      // A step prints no row that stood at its turn's opening, nor searches one.
+    if purpose == Purpose::Probe || purpose == Purpose::Step && situation.room.is_some() {
+      // A room's step follows an opening that handed these rows; a step of no room had none.
       let rows = self.standing_rows(&mut tx, brain_id, situation.room).await?;
       core_ids.extend(rows.into_iter().map(|row| row.id));
     }
