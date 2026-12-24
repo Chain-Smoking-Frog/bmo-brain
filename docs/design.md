@@ -252,9 +252,13 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
 - **`pending` is one thing only:** a memory waiting for a person's approval. The agent never parks a
   memory as `pending` because it has one source (「Writing」), and it does not offer common knowledge for
   approval either: what members bring to the shared knowledge the agent collects and keeps on its own, as a
-  fact or a rumor by the rule below. A `pending` row is one a person asked to be approved, or a live one held
-  back by a move until a person approves it again: it keeps the move's reason, holds its key and is not handed
-  out. A node (「Nodes」) is never held back.
+  fact or a rumor by the rule below. A `pending` row is a proposal a person asked to be approved, or a live order
+  held back. Either holds its key, is not handed out and is taken by no merge.
+- **An order is held back with a reason and by a name.** A live `rule` or `situation` alone moves to `pending`,
+  never a node (「Nodes」), a fixed row or a row a holder left; the move gives a reason, and the row keeps it with
+  who moved it, `pendingBy`. A new version of the row keeps both, as does a restoration of one closed while held
+  back, which is `pending` again. Only a person at the console approves it, and the approval clears both. A
+  proposal is approved by whoever may move it.
 - **A fixed row may not be overwritten.** A memory that must not change, such as a rule of a service's use,
   carries `fixed`, given as it is written or set on a live row later. No version, merge, status move but a
   pending row's approval, learning or brain file's row of its key changes or closes it, each refused whole. Any writer fixes a row, a head alone in an org brain. Lifting a fix is a
@@ -360,10 +364,14 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   through the write judgement and marked consolidated as a turn's consolidation is, under the token budget its
   caller gives the run rather than a turn's cap.
 - **It settles the owner's orders that contradict each other.** The brain answers the pairs that may
-  (「Order conflict candidates」 below), and the agent reads them before the duplicates, since a pair set apart
-  leaves both lists. Of two that contradict it holds the older back as `pending` (「Versions」), the reason naming
-  the newer, and sets the pair apart, so an older order approved again is not held back again. A pair that holds
-  together is set apart as well. Where the older is fixed, both stay as they are and the owner is told.
+  (「Order conflict candidates」 below), and the agent reads them before the duplicates. Of two that contradict it
+  holds the older back as `pending` (「Versions」), the reason naming the newer. Where the older is fixed, both stay
+  as they are. Either way the owner is told, and the pair is settled as `told`; a pair that can both be kept is
+  settled as `together`.
+- **Its owner is told by a notice.** A sleep has no conversation and the brain calls no other unit, so before it
+  holds an order back the agent writes a `rule` about the owner, of the source `inferred`: owed to every turn the
+  owner speaks in (「Recall」), it is closed by the turn that tells them. An order whose owner and room are both
+  unknown is not held back in a sleep.
 - **It folds duplicates together.** The brain answers the pairs of live rows that are candidates for one
   (「Duplicate candidates」 below); the agent judges each pair and writes what it judges through the writes that
   already stand: a merge of rows that say one thing, a new version where one says the other more fully, and for
@@ -401,8 +409,19 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
 - **The two are on one topic,** measured more loosely than a duplicate, since opposite orders seldom share their
   words: their vectors' cosine at `conflict_similarity` or above, or their stems' overlap at
   `conflict_word_share` or above. Where either holds no vector, sharing the subject is enough.
-- **It is compared, ordered and answered as a duplicate candidate is** (「Duplicate candidates」), and a pair judged
-  apart is left out of both lists. The brain judges no pair itself.
+- **It is compared and ordered as a duplicate candidate is** (「Duplicate candidates」). The brain judges no pair
+  itself.
+- **Which was given first is read off the order's past.** Each order carries `givenAt`, when its first wording began
+  to hold, and `wordings`, the first and the newest nine, across its versions and the rows merged into it; a retracted
+  row and one written behind a live one are left out. The one given first is `first`. Rewording an order moves neither
+  its `givenAt` nor its place in the pair, and whether a wording changed what is asked is the agent's to read.
+- **Its verdicts are its own.** A pair is settled as `together`, both can be kept, or `told`, they contradict and
+  their owner was told, and is offered no more while neither order changes. A new version of either brings it back,
+  and lifting the fix of either brings back a pair that was `told`. A pair of duplicates judged apart is still a
+  candidate here, and a settled pair may still be a duplicate candidate.
+- **An order beside a new one is read more widely.** A sleep pairs the orders of the source `owner` alone; the orders
+  answered beside one the owner has just given (「Rooms, people and rules」) are of any source. Both are compared by
+  their text and recall condition.
 
 ## Tending
 
@@ -457,7 +476,7 @@ an old rumor nobody uses loses more of it.
   condition matches, the token budget, the most use moments a row keeps, consolidation's tag importance and its
   window, the span of one session, a rumor's fade and its weight, and the closeness of a duplicate candidate in
   meaning and in words with the most rows of one subject compared, the closeness of an order conflict candidate
-  in both, and the reading's rows, questions, characters,
+  in both, which the health leaves out, and the reading's rows, questions, characters,
   wait, asks at once and reuse. The brain reads them from its configuration and names each in its health answer.
 
 ## Recall
@@ -756,7 +775,8 @@ judged on the brain's own record.
 - **The brain file** is a brain, or part of one, as a SQLite database holding the three tables and the
   memory-subject links in the brain's own shape, the ties to nodes and the nodes' phrasings, each memory with its marks (「Org brains」), with the ids
   local to the file. It carries the version of the shape it was written in. A row carries its `fixed` flag into
-  whichever brain reads it, and a row of a file older than the flag is not fixed. Read into an agent's brain, a
+  whichever brain reads it, and a row of a file older than the flag is not fixed. A row carries its reason and who
+  held it back as well, so an order held back is still held back where it is read in. Read into an agent's brain, a
   row's marks are left off; read into an org brain from a file older than the marks, a row is internal-only,
   not locked and not shared, as a write that names none is, and a file older than the `shared` mark reads its
   rows unshared.

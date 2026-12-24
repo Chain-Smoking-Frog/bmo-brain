@@ -17,7 +17,7 @@ version, a fact that stopped holding is invalidated, nothing is deleted.
   `bmo/brain_recall`, `bmo/brain_learn`, `bmo/brain_episode`, `bmo/brain_move`, `bmo/brain_confirm`,
   `bmo/brain_fix`,
   `bmo/brain_unconsolidated`, `bmo/brain_consolidated`, `bmo/brain_fold`, `bmo/brain_conflicts`,
-  `bmo/brain_duplicates`,
+  `bmo/brain_settled`, `bmo/brain_duplicates`,
   `bmo/brain_merge`, `bmo/brain_apart` and the `bmo/memory_*` entries. Their manuals, handed with the first call, say how: they find the brain for you and
   take no `brainId`.
 - A harness with the `bmo-brain mcp` server registered calls the server's tools below, by the names the server
@@ -59,7 +59,11 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   is written as a rumor and closes nothing.
 - **Correct with `brain_memory_version`,** never with a second row: the old version is superseded and kept.
   **Close with `brain_memory_move`:** `done` for a promise kept, `invalidated` for a fact that stopped holding;
-  `pending` with a `reason` holds a live one back until a person approves it; `active` approves a `pending` row.
+  `pending` with a `reason` holds a live `rule` or `situation` back until a person approves it in the console;
+  `active` approves a row first written `pending`.
+- **Settle orders that contradict:** `brain_conflicts` answers the pairs of the owner's orders that may, the one given
+  first as `first`. Hold back the older of two that do and always tell the owner; record the pair with
+  `brain_conflicts_settled`, `told` then, or `together` where both can be kept.
 - **Consolidate when the recall says it is due:** `brain_unconsolidated` reads the episodes highest priority
   first, `brain_learn` writes what they come to with the episodes under `grounds`, and `brain_consolidated`
   marks them.
