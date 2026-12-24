@@ -1,8 +1,9 @@
 # The tests' databases
 
 A test that reaches the store does so over a PostgreSQL database of its own on the suite's server, the one
-`BMO_TEST_POSTGRES` names, else the local socket's `bmo_test`. The service's harness and the tool's harness
-make them the same way, through one module of the service's test support.
+`BMO_TEST_POSTGRES` names, else the testbed's own test server, and stops with the reason where that server is
+not there. The service's harness and the tool's harness make them the same way, through one module of the
+service's test support.
 
 - **A template a binary, a copy a test.** The first test of a binary that asks makes a template and runs the
   migrations into it; each test is handed a copy of it, or a blank database where it lays down what an install
