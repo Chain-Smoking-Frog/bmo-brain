@@ -1799,6 +1799,38 @@ async fn a_brain_file_takes_no_schedule_from_a_promise_near_an_order_it_words_ot
 }
 
 #[tokio::test]
+async fn a_brain_file_moves_no_promise_from_the_live_order_it_follows_to_one_held_back() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let daily = serde_json::json!([{ "every": { "unit": "day" } }]);
+  let order = |key: Option<&str>| NewMemory {
+    key: key.map(str::to_owned),
+    schedule: Some(schedule(daily.clone())),
+    ..owners(VERSE, 1_000)
+  };
+  let followed = client.memory_add(brain, &order(Some("rules:verse"))).await.unwrap();
+  let promise = client
+    .memory_add(brain, &lute(serde_json::json!([hour_before(followed.id)])))
+    .await
+    .unwrap();
+  let file = client.export(brain, &ExportQuery::default()).await.unwrap();
+  client.memory_version(brain, followed.id, &worded(NEVER, 2_000)).await.unwrap();
+  held_order(client, brain, order(None)).await;
+  let turn = client.schedule_status(brain, promise.id).await.unwrap().next_at;
+  assert!(turn.is_some());
+
+  assert_eq!(injected(client, brain, file.clone()).await, (0, 0, 1));
+  assert_eq!(lute_of(client, brain).await.id, promise.id);
+
+  let anew = edited(&file, "UPDATE memories SET text = 'Tune the old lute.' WHERE key = 'promises:lute'");
+  assert_eq!(injected(client, brain, anew).await, (0, 1, 1));
+  let row = lute_of(client, brain).await;
+  assert_eq!((row.text.as_str(), &row.schedule), ("Tune the old lute.", &promise.schedule));
+  assert_eq!(client.schedule_status(brain, row.id).await.unwrap().next_at, turn);
+}
+
+#[tokio::test]
 async fn a_brain_file_whose_promise_would_lean_on_itself_here_is_read_in_and_the_promise_left_its_schedule()
 {
   let served = Served::new().await;

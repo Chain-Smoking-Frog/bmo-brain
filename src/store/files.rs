@@ -504,6 +504,14 @@ async fn inject_nodes(
   Ok(map)
 }
 
+/// The row of the brain that stands for a memory of the file.
+struct StandsFor {
+  row: Option<i64>,
+  /// Whether the memory was passed over while the live row of its key says something else, so a promise that
+  /// follows that row here would be moved to another.
+  elsewhere: bool,
+}
+
 /// One live memory of the file applied: it supersedes the live row of its key where it differs from it, and is
 /// added where no row holds its key. Passed over are a pending row of a live row's key, a row that would be held
 /// back and is of no order's type, and a row that would stand, not held back itself, in words an order the brain
@@ -511,7 +519,8 @@ async fn inject_nodes(
 /// stands for it; for one passed over, the live row of its key where that says the same, else the held back order
 /// that says the same once the file is in, else none. A live row the file's memory is written over keeps its own
 /// schedule where the file's has a rule near a row the brain has none for, `unfollowed`, or one that would lean
-/// back on the memory itself: the file holds no circle, so a row of the brain closes it.
+/// back on the memory itself: the file holds no circle, so a row of the brain closes it. A rule is `unfollowed` too
+/// where the memory it is near stands `elsewhere`.
 #[allow(clippy::too_many_arguments)]
 async fn inject_memory(
   store: &Store,
@@ -523,7 +532,7 @@ async fn inject_memory(
   held: &BTreeSet<Said>,
   at: i64,
   injected: &mut Injected,
-) -> Held<Option<i64>> {
+) -> Held<StandsFor> {
   let status = MemoryStatus::named(&memory.status).ok_or_else(|| {
     Fault::Failed(format!(
       "The brain file's memory {} holds no known status: {}.",
@@ -586,13 +595,15 @@ async fn inject_memory(
   let holds_no_order = hold.is_some() && !ORDER_TYPES.contains(&memory.kind.as_str());
   if (over_live && status == MemoryStatus::Pending) || holds_no_order || revives {
     injected.memories_passed_over += 1;
-    return match holder.filter(|_| says_same) {
-      Some(old) => Ok(Some(old.id)),
-      None => held_saying(conn, brain.id, &words, &maps.orders).await,
+    let elsewhere = holder.is_some() && !says_same;
+    let row = match holder.filter(|_| says_same) {
+      Some(old) => Some(old.id),
+      None => held_saying(conn, brain.id, &words, &maps.orders).await?,
     };
+    return Ok(StandsFor { row, elsewhere });
   }
   let fixed = memory.fixed && hold.is_none();
-  match &holder {
+  let row = match &holder {
     Some(old) => {
       // The row keeps its own schedule where the file's cannot be followed whole here.
       let scheduled = maps.scheduled
@@ -616,7 +627,10 @@ async fn inject_memory(
         && old.pending_by.as_deref() == hold.map(|(by, _)| by)
         && (!scheduled || old.schedule.as_ref().map(|schedule| &schedule.0) == memory.schedule.as_ref())
       {
-        return Ok(Some(old.id));
+        return Ok(StandsFor {
+          row: Some(old.id),
+          elsewhere: false,
+        });
       }
       let schedule = if scheduled {
         match &memory.schedule {
@@ -677,7 +691,7 @@ async fn inject_memory(
       }
       refresh_schedule(conn, brain.id, old.lineage_id, at).await?;
       injected.memories_superseded += 1;
-      Ok(Some(new_id))
+      new_id
     }
     None => {
       let schedule = match &memory.schedule {
@@ -716,9 +730,13 @@ async fn inject_memory(
         refresh_schedule(conn, brain.id, id, at).await?;
       }
       injected.memories_added += 1;
-      Ok(Some(id))
+      id
     }
-  }
+  };
+  Ok(StandsFor {
+    row: Some(row),
+    elsewhere: false,
+  })
 }
 
 /// The memories a `near` rule of the file's row names, by the file's ids.
@@ -744,7 +762,7 @@ async fn inject_memories(
   at: i64,
   injected: &mut Injected,
 ) -> Held<()> {
-  let mut written: BTreeMap<i64, Option<i64>> = BTreeMap::new();
+  let mut written: BTreeMap<i64, StandsFor> = BTreeMap::new();
   while !waiting.is_empty() {
     let (ready, later): (Vec<FileMemory>, Vec<FileMemory>) = waiting
       .into_iter()
@@ -758,19 +776,21 @@ async fn inject_memories(
     for mut memory in ready {
       let mut unfollowed = false;
       if let Some(schedule) = &mut memory.schedule {
-        let rules = schedule.rules.len();
         schedule.rules.retain_mut(|rule| match rule.near.as_mut().map(|near| &mut near.of) {
-          Some(NearSource::Memory(id)) => written[id].map(|row| *id = row).is_some(),
+          Some(NearSource::Memory(id)) => {
+            let stands = &written[id];
+            unfollowed |= stands.elsewhere || stands.row.is_none();
+            stands.row.map(|row| *id = row).is_some()
+          }
           _ => true,
         });
-        unfollowed = schedule.rules.len() < rules;
       }
       memory
         .schedule
         .take_if(|schedule| schedule.rules.is_empty() && schedule.also.is_empty());
       let file_id = memory.id;
-      let row = inject_memory(store, conn, brain, memory, unfollowed, maps, held, at, injected).await?;
-      written.insert(file_id, row);
+      let stands = inject_memory(store, conn, brain, memory, unfollowed, maps, held, at, injected).await?;
+      written.insert(file_id, stands);
     }
     waiting = later;
   }
