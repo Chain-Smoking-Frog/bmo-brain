@@ -376,6 +376,8 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   holds an order back the agent writes a `rule` about the owner, of the source `inferred`: owed to every turn the
   owner speaks in (「Recall」), it is closed by the turn that tells them. An order whose owner and room are both
   unknown is not held back in a sleep.
+- **The brain does not check that the owner was told.** It cannot know, so it takes a hold and a `told` with no
+  notice written; telling the owner rests on the agent alone.
 - **It folds duplicates together.** The brain answers the pairs of live rows that are candidates for one
   (「Duplicate candidates」 below); the agent judges each pair and writes what it judges through the writes that
   already stand: a merge of rows that say one thing, a new version where one says the other more fully, and for
@@ -424,13 +426,20 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
 - **Its verdicts are its own.** A pair is settled as `together`, both can be kept, or `told`, they contradict and
   their owner was told, and is offered no more while neither order changes. A pair of duplicates judged apart is
   still a candidate here, and a settled pair may still be a duplicate candidate.
-- **`told` is taken only of a pair with an order held back or fixed.** Of two orders both followed and free to be
-  held back the whole call is refused, and the pair stays a candidate.
+- **`told` is taken only of two live orders, one of them held back or fixed.** Of two orders both followed and free
+  to be held back the whole call is refused, and the pair stays a candidate. A pair with an order that is live no
+  more is refused as well, naming that order's status and the row that follows it where one does, so the pair told
+  of is the one that stands.
 - **A pair told of comes back `reopened` once it changes:** as its held-back order is approved, a fix on either is
-  lifted, or either is followed by a new row, a version, a merge, a restoration or a brain file's row of its key.
-  While one of the two is still held back it waits unlisted. Reopened pairs stand first and are answered whatever
-  their closeness and their orders' source. A pair settled as `together` whose order is worded anew is an ordinary
-  candidate again.
+  lifted, or either is followed by a new row: a version, a merge, a restoration, a brain file's row of its key, a
+  learning that names it under `replaces`, or its holder's declaration in other words. While one of the two is still
+  held back it waits unlisted. Reopened pairs stand first and are answered whatever their closeness and their
+  orders' source. An order closed and written again with nothing naming the closed one follows nothing, and its pair
+  is not marked.
+- **A pair settled as `together` whose order is worded anew is an ordinary candidate again,** and is held to what a
+  candidate is: with an order of another source than `owner` it is listed no more.
+- **A verdict stays in its brain.** A brain file carries none, so a pair settled in one brain is judged anew where
+  its orders are read in.
 - **Settled pairs are read by their verdict.** Asked with `together` or `told`, the brain answers the pairs settled
   so whose orders are both live. A pair told of whose fixed order kept both live is read there, so two live orders
   whose owner was told of them are always in one list or the other.
@@ -831,10 +840,15 @@ judged on the brain's own record.
 - **A brain file neither revives an order held back nor holds a live row back.** A pending row whose key a live row
   of the brain holds is passed over, and the live row stands as it was. A row over one the brain holds back is a
   version of it, held back as the brain held it, and one held back in the file over a proposal is held back. A row
-  that would stand unheld in the words of an order the brain holds back is passed over: its type, text, recall
-  condition and subjects are those the order has, had in an earlier version, or had in a row merged into it, as in a
-  file written before the hold. Another wording, or the same about other subjects, is read in. A row read in held
-  back is not fixed. The answer counts the rows passed over.
+  read in held back is not fixed, and one that is no `rule` or `situation` is passed over, so an order held back
+  stays an order. The answer counts the rows passed over.
+- **A row in the words of an order held back is passed over** where it would stand unheld, as one in a file written
+  before the hold: its text, recall condition and subjects are those the order has, had in an earlier version, or
+  had in a row merged into it. Whitespace is evened out on both sides, and a `rule` and a `situation` count as one
+  type. Another word, punctuation mark or subject makes it another order, and it is read in.
+- **A live row that says the same as an order held back is still changed by its key's row in a file,** such as in its
+  layer or its release condition, since that revives nothing. A row that said something else and would take the
+  held-back words is passed over and stands as it was.
 - **A brain file never carries what a holder left.** Export writes a brain's own rows and leaves the held
   ones out, and a file is read as holding none: a row written over a live held row's key would supersede it,
   and the injection is refused whole instead (「What a holder leaves」). What a holder stands for comes back

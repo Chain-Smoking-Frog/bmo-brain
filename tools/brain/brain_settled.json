@@ -25,7 +25,7 @@
         "together",
         "told"
       ],
-      "description": "together: both can be kept. told: they contradict each other, and their owner was told or a notice was left for them; taken only where one of the two is held back or fixed."
+      "description": "together: both can be kept. told: they contradict each other, and their owner was told or a notice was left for them; taken only where both are live and one of the two is held back or fixed."
     }
   }
 }

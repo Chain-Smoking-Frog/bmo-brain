@@ -199,7 +199,8 @@ has ended with `bmo/brain_move`, naming what shows it; record what still holds w
 ## Orders that contradict
 
 You meet two orders of the owner's that contradict under `relatedOrders` as you learn one, or in a sleep, where you
-read `bmo/brain_conflicts` before `bmo/brain_duplicates`. An order held back is always told to its owner.
+read `bmo/brain_conflicts` before `bmo/brain_duplicates`. Always tell the owner of an order you hold back; the brain
+does not check that you did.
 
 - `bmo/brain_conflicts` (`limit` 1 to 500; default: 50) answers `pairs`, the `reopened` first and then closest first:
   two of the owner's live orders about one person or room, on one topic, `first` the one given first, with
@@ -225,13 +226,15 @@ read `bmo/brain_conflicts` before `bmo/brain_duplicates`. An order held back is 
   record `told`. The pair comes back `reopened` once either order changes or the fix is lifted.
 - Two that can both be kept: record `together`.
 - A `reopened` pair: the owner was told of the two, and since then the held-back one was approved, a fix was lifted or
-  one was worded anew. Never hold one back again on your own: ask the owner which they want. In a sleep, leave a
-  notice that asks, as above, but only where `bmo/brain_list` shows no live notice about these two; it is moved to
-  `done` once they have answered. By their answer: one gives way, hold it back and record `told`; both stay, record
-  `together`; one has ended, move it to `invalidated`.
+  one was worded anew or replaced by an order learned in its place. Never hold one back again on your own: ask the
+  owner which they want. In a sleep, leave a notice that asks, as above, but only where `bmo/brain_list` shows no live
+  notice about these two; it is moved to `done` once they have answered. By their answer: one gives way, hold it back
+  and record `told`; both stay, record `together`; one has ended, move it to `invalidated`.
 - `bmo/brain_settled` (`pairs`, each two memory ids, and `verdict`, `together` or `told`; all required) answers
-  `recordedCount`. `told` is taken only where one of the two is held back or fixed, so hold back first; else the whole
-  call is refused and nothing is recorded. It changes no memory and leaves `bmo/brain_duplicates` as it is.
+  `recordedCount`. `told` is taken only where both are live and one is held back or fixed, so hold back first; else
+  the whole call is refused and nothing is recorded. Where it is refused because one is no longer live, read the order
+  that stands now and, where the two still contradict, record that pair. It changes no memory and leaves
+  `bmo/brain_duplicates` as it is.
 - Approving a held-back order is a person's act in the console; your `bmo/brain_move` to `active` is refused. Where
   the owner tells you to follow it again, learn it anew as theirs (`source` `owner`) with the held one's id under
   `replaces`, never under `strengthens`: a version of it would be held back too, so that call is refused.
@@ -272,6 +275,7 @@ An answer with `isError: true` is a refusal; its text says why.
 | `the brain answered 400 bad-request: reason is missing ...` | hold it back with a `reason` naming the newer order's id |
 | `the brain answered 403 forbidden: ... was held back ...` | a person approves it in the console; told by the owner to follow it again, learn it anew (see "Orders that contradict") |
 | `the brain answered 409 conflict: ... holds the key ...` | another live or held-back row has that `key`: name it under `replaces` where the new one overturns it, else leave it or ask the owner to approve it |
+| `the brain answered 409 conflict: ... a pair is told only while both its orders are live` | one was changed or closed since you read it: read the order that stands now with `bmo/brain_list`, and record that pair where the two still contradict |
 | `the brain answered 409 conflict: Neither memory ... is held back or fixed ...` | both orders are still followed: hold the older back first, then record `told`, or record `together` |
 | `the brain answered 409 conflict: ... is held back; learn what the owner said anew ...` | learn it with the held one's id under `replaces` in place of `strengthens` |
 | `the brain answered 409 conflict: ... is held back ...` | leave its type and take no fix until a person approves it |
