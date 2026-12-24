@@ -2,9 +2,10 @@
 
 use bmo_brain_client::{
   AfterTurns, CountFrom, DayKind, DaySet, Edge, Every, LunarCalendar, NearSource, NthOf, On, Private,
-  ReadTurn, Room, Rule, Schedule, ScheduleReading, Shift, Signal, Span, SunEvent, TimeSpec, Unit,
+  ReadTurn, Room, Rule, Schedule, ScheduleReading, Shift, Signal, Span, SunEvent, TimeSpec, Unit, WallTime,
 };
 use chrono::{Datelike, NaiveDateTime};
+use chrono_tz::Tz;
 
 use super::{Context, Invalid, Next, check, next, times};
 
@@ -43,13 +44,13 @@ pub fn read(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Sc
   };
 
   Ok(ScheduleReading {
-    words: words(schedule),
+    words: words(schedule, after, zone),
     turns,
     then,
   })
 }
 
-fn words(schedule: &Schedule) -> String {
+fn words(schedule: &Schedule, after: i64, zone: Tz) -> String {
   let mut said = Vec::new();
   let rules: Vec<String> = schedule.rules.iter().map(rule_words).collect();
   if !rules.is_empty() {
@@ -70,9 +71,8 @@ fn words(schedule: &Schedule) -> String {
     said.push(format!("A turn on a weekend or public holiday moves to the working day {to}"));
   }
 
-  let zone = schedule.zone.as_deref().and_then(|name| check::zone(name).ok());
   for change in &schedule.changes {
-    let turn = zone.map(|zone| moment(times::local(zone, change.turn))).unwrap_or_default();
+    let turn = moment(times::local(zone, change.turn));
     said.push(match change.to {
       Some(to) => format!("The turn of {turn} is moved to {}", moment(to.0)),
       None => format!("The turn of {turn} is skipped"),
@@ -98,7 +98,8 @@ fn words(schedule: &Schedule) -> String {
     said.push(format!("At each turn the one woken judges whether it is time: \"{condition}\""));
   }
 
-  if let Some(pause) = schedule.paused {
+  let over = |until: WallTime| times::instant(zone, until.0) <= after;
+  if let Some(pause) = schedule.paused.filter(|pause| !pause.until.is_some_and(over)) {
     said.push(match pause.until {
       Some(until) => format!("Paused until {}", moment(until.0)),
       None => "Paused until resumed".to_owned(),

@@ -95,6 +95,24 @@ fn added_turns_ring_beside_the_rules_and_after_them() {
   );
 }
 
+/// The last listed date is over before the working day its turn moved to.
+#[test]
+fn a_turn_moved_past_the_last_listed_date_still_rings() {
+  let listed =
+    json!({ "unit": "day", "days": [{ "dates": ["2027-02-06"] }], "times": [{ "at": "09:00" }] });
+  let moved = settled(json!({ "rules": [{ "every": listed }], "shift": "after" }));
+  let holidays = ["2027-02-08", "2027-02-09"].map(date).to_vec();
+  let world = World {
+    holidays,
+    ..World::default()
+  };
+
+  let Next::Due(due) = first(&moved, at("2027-02-08 12:00"), &world) else {
+    panic!("the moved turn")
+  };
+  assert_eq!(due.at, at("2027-02-10 09:00"));
+}
+
 #[test]
 fn every_other_week_counts_whole_weeks() {
   let fortnight = ruled(json!({ "every": {
