@@ -30,6 +30,7 @@ async fn a_brain_is_made_once_per_account_and_agent_and_listed_by_them() {
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap();
@@ -40,6 +41,7 @@ async fn a_brain_is_made_once_per_account_and_agent_and_listed_by_them() {
       agent_key: "agent-a".to_owned(),
       name: Some("Other".to_owned()),
       kind: None,
+      listed: None,
     })
     .await;
   assert_eq!(refused(again), (409, "conflict".to_owned()));
@@ -60,6 +62,35 @@ async fn a_brain_is_made_once_per_account_and_agent_and_listed_by_them() {
   assert_eq!(refused(client.brain(brain.id).await), (404, "not-found".to_owned()));
   let kinds = served.event_kinds().await;
   assert!(kinds.contains(&"brain.created".to_owned()) && kinds.contains(&"brain.deleted".to_owned()));
+}
+
+#[tokio::test]
+async fn an_unlisted_brain_is_listed_only_to_a_query_that_names_its_agent() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let made = |agent: &str, listed: Option<bool>| NewBrain {
+    account_key: "account-a".to_owned(),
+    agent_key: agent.to_owned(),
+    listed,
+    ..NewBrain::default()
+  };
+  let unlisted = client.brain_add(&made("agent-a", Some(false))).await.unwrap();
+  let listed = client.brain_add(&made("agent-b", None)).await.unwrap();
+  assert!(!unlisted.listed && listed.listed);
+
+  let by_account = BrainsQuery {
+    account_key: Some("account-a".to_owned()),
+    ..BrainsQuery::default()
+  };
+  for query in [BrainsQuery::default(), by_account] {
+    let ids: Vec<i64> = client.brains(&query).await.unwrap().items.iter().map(|brain| brain.id).collect();
+    assert_eq!(ids, [listed.id]);
+  }
+  let by_agent = BrainsQuery {
+    agent_key: Some("agent-a".to_owned()),
+    ..BrainsQuery::default()
+  };
+  assert_eq!(client.brains(&by_agent).await.unwrap().items, [unlisted]);
 }
 
 #[tokio::test]

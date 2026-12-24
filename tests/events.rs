@@ -18,6 +18,7 @@ fn brain(agent: &str) -> NewBrain {
     agent_key: agent.into(),
     name: None,
     kind: None,
+    listed: None,
   }
 }
 

@@ -96,6 +96,7 @@ async fn brain(client: &BrainClient, kind: BrainKind, account: &str, agent: &str
       agent_key: agent.to_owned(),
       name: None,
       kind: Some(kind),
+      listed: None,
     })
     .await
     .unwrap()

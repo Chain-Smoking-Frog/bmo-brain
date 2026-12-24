@@ -279,6 +279,7 @@ async fn a_proposal_ties_a_person_only_to_words_that_name_them_and_never_the_age
     agent_key: "agent-a".to_owned(),
     name: Some("agent-b".to_owned()),
     kind: None,
+    listed: None,
   };
   let brain = client.brain_add(&agent).await.unwrap().id;
   let names = [

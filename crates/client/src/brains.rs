@@ -71,7 +71,14 @@ pub struct Brain {
   /// The agent's opaque key, as the caller gives it.
   pub agent_key: String,
   pub name: String,
+  /// Whether a listing that names no agent's key holds it. An answer that does not say is a listed brain.
+  #[serde(default = "listed_by_default")]
+  pub listed: bool,
   pub created_at: i64,
+}
+
+fn listed_by_default() -> bool {
+  true
 }
 
 /// A brain to make.
@@ -86,6 +93,9 @@ pub struct NewBrain {
   /// The agent's key where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub name: Option<String>,
+  /// Listed where none is given.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub listed: Option<bool>,
 }
 
 /// Which brains to list.

@@ -1010,6 +1010,11 @@ export interface components {
              * @default agent
              */
             kind: components["schemas"]["BrainKind"];
+            /**
+             * @description Whether a listing that names no agent's key holds it. An answer that does not say is a listed brain.
+             * @default true
+             */
+            listed: boolean;
             name: string;
         };
         /** @description Whose a brain is: an agent's, or a unit's of an organisation (docs/design.md, 「Org brains」). */
@@ -1836,6 +1841,8 @@ export interface components {
             agentKey: string;
             /** @description `agent` where none is given. */
             kind?: components["schemas"]["BrainKind"] | null;
+            /** @description Listed where none is given. */
+            listed?: boolean | null;
             /** @description The agent's key where none is given. */
             name?: string | null;
         };

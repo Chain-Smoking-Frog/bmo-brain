@@ -126,7 +126,7 @@ events as a page instead.
 
 ## Brains
 
-A brain is `id`, `kind`, `accountKey`, `agentKey`, `name` and `createdAt`. `kind` is `agent`, an agent's
+A brain is `id`, `kind`, `accountKey`, `agentKey`, `name`, `listed` and `createdAt`. `kind` is `agent`, an agent's
 brain, or `org`, a unit's of an organisation, its `accountKey` the company's and its `agentKey` the unit's
 (`docs/design.md`, 「Org brains」); it is set when the brain is made and never changes. `accountKey` and
 `agentKey` are strings the caller gives, 1 to 200 characters with no control character, and one pair of them
@@ -134,8 +134,8 @@ names at most one brain, whatever its kind.
 
 | Route | Does | Answers |
 |---|---|---|
-| `GET /brains` | lists brains by `kind`, `accountKey` and `agentKey` | 200, a page |
-| `POST /brains` | makes one: `accountKey`, `agentKey`, `kind` (`agent` where none is given), `name` (the agent's key where none is given); a brain of the kind `agent` is given a row of every held memory that stands (`docs/design.md`, 「What a holder leaves」), each carrying its holder's key, type, words, subjects, conditions, importance and labels, and written by the holder that left it | 201, the brain; 409 `conflict` where a brain stands at the pair of keys already |
+| `GET /brains` | lists brains by `kind`, `accountKey` and `agentKey`; an unlisted brain is answered only where `agentKey` is given | 200, a page |
+| `POST /brains` | makes one: `accountKey`, `agentKey`, `kind` (`agent` where none is given), `name` (the agent's key where none is given), `listed` (true where none is given); a brain of the kind `agent` is given a row of every held memory that stands (`docs/design.md`, 「What a holder leaves」), each carrying its holder's key, type, words, subjects, conditions, importance and labels, and written by the holder that left it | 201, the brain; 409 `conflict` where a brain stands at the pair of keys already |
 | `GET /org-topics` | what stands for a member of an organisation (`docs/design.md`, 「Org brains」): `brainIds`, the org brains of the member's units, comma-separated, the farthest first (one to 50, none twice); `audience`, `internal` (where none is given) or `external`, for a room where someone outside the company sits, which leaves the internal-only rows out | 200, a list; 400 for a brain named twice or one that is no org brain; 404 for a brain that does not stand |
 | `GET /brains/{brainId}` | reads one | 200; 404 |
 | `DELETE /brains/{brainId}` | lets it go whole, with everything it held | 200, the brain as it stood; 404 |

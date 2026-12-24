@@ -36,6 +36,7 @@ async fn orchard(client: &BrainClient) -> (i64, [i64; 3]) {
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: None,
+      listed: None,
     })
     .await
     .unwrap()

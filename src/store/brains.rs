@@ -14,7 +14,7 @@ pub(crate) fn event_scope(brain_id: i64) -> String {
 }
 
 /// A brain's columns as a read answers them.
-const BRAIN_COLUMNS: &str = "id, kind, account_key, agent_key, name, created_at";
+const BRAIN_COLUMNS: &str = "id, kind, account_key, agent_key, name, listed, created_at";
 
 #[derive(FromRow)]
 struct BrainRow {
@@ -23,6 +23,7 @@ struct BrainRow {
   account_key: String,
   agent_key: String,
   name: String,
+  listed: bool,
   created_at: i64,
 }
 
@@ -34,6 +35,7 @@ impl From<BrainRow> for Brain {
       account_key: row.account_key,
       agent_key: row.agent_key,
       name: row.name,
+      listed: row.listed,
       created_at: row.created_at,
     }
   }
@@ -116,8 +118,13 @@ impl Store {
     if let Some(account) = &query.account_key {
       sql.push(" AND account_key = ").push_bind(account.clone());
     }
-    if let Some(agent) = &query.agent_key {
-      sql.push(" AND agent_key = ").push_bind(agent.clone());
+    match &query.agent_key {
+      Some(agent) => {
+        sql.push(" AND agent_key = ").push_bind(agent.clone());
+      }
+      None => {
+        sql.push(" AND listed");
+      }
     }
     if let Some(after) = query.after {
       sql.push(" AND id > ").push_bind(after);
@@ -148,13 +155,14 @@ impl Store {
     let kind = body.kind.unwrap_or_default();
     let at = now();
     let row: BrainRow = sqlx::query_as(&format!(
-      "INSERT INTO brains (kind, account_key, agent_key, name, created_at) VALUES ($1, $2, $3, $4, $5) \
-       RETURNING {BRAIN_COLUMNS}"
+      "INSERT INTO brains (kind, account_key, agent_key, name, listed, created_at) \
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING {BRAIN_COLUMNS}"
     ))
     .bind(kind.name())
     .bind(&body.account_key)
     .bind(&body.agent_key)
     .bind(&name)
+    .bind(body.listed.unwrap_or(true))
     .bind(at)
     .fetch_one(&mut *tx)
     .await?;

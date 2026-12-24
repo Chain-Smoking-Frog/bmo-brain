@@ -74,6 +74,7 @@ async fn a_key_stands_for_its_own_units_set_alone() {
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: Some(BrainKind::Agent),
+      listed: None,
     })
     .await
     .unwrap();
@@ -121,6 +122,7 @@ async fn the_channel_media_and_tool_units_declare_their_sets_and_paint_alone_rea
       agent_key: "agent-a".to_owned(),
       name: None,
       kind: Some(BrainKind::Agent),
+      listed: None,
     })
     .await
     .unwrap();

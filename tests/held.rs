@@ -102,6 +102,7 @@ async fn agent_brain(client: &BrainClient, account: &str, agent: &str) -> i64 {
       agent_key: agent.to_owned(),
       name: None,
       kind: Some(BrainKind::Agent),
+      listed: None,
     })
     .await
     .unwrap()
@@ -418,6 +419,7 @@ async fn a_brain_made_after_a_declaration_is_given_what_stands() {
       agent_key: "unit-a".to_owned(),
       name: None,
       kind: Some(BrainKind::Org),
+      listed: None,
     })
     .await
     .unwrap()
@@ -777,6 +779,7 @@ async fn a_declaration_within_an_org_brain_stands_there_alone_and_a_reach_naming
       agent_key: "unit-a".to_owned(),
       name: None,
       kind: Some(BrainKind::Org),
+      listed: None,
     })
     .await
     .unwrap()
