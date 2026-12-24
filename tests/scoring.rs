@@ -145,31 +145,33 @@ async fn a_row_near_the_words_pieces_alone_is_scored_with_its_cosine_with_the_wo
 }
 
 #[tokio::test]
-async fn the_active_places_go_to_rows_words_bring_before_rows_merely_near() {
+async fn near_rows_stay_by_their_score_and_a_far_word_row_fills_only_a_free_place() {
   let gateway = Gateway::new().await;
-  let rules = Rules {
-    recall_nearest: 2,
-    score_candidates: 2,
-    score_active: 1,
-    actr_threshold: -1_000.0,
-    ..rules()
-  };
-  let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
-  let brain = brain_of(&served.client).await;
-  // The first two are near by meaning alone; the third shares a word and lies far.
-  let texts = ["Automobile.", "Vehicle.", "Zyzzyva tomato garden paint deploy."];
-  let ids = added(&served.client, brain, &texts).await;
-  // Long unused, the word's row is the least active of the three.
-  sqlx::query("UPDATE memories SET created_at = created_at - 400::bigint * 86400000 WHERE id = $1")
-    .bind(ids[2])
-    .execute(&served.store.pool)
-    .await
-    .unwrap();
+  for (score_candidates, kept) in [(1, vec![1]), (3, vec![0, 1, 2])] {
+    let rules = Rules {
+      recall_nearest: 2,
+      score_candidates,
+      actr_threshold: -1_000.0,
+      ..rules()
+    };
+    let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
+    let brain = brain_of(&served.client).await;
+    // The first two are near by meaning alone and as near as each other; the third shares a word and lies far.
+    let rows = [("Automobile.", 1), ("Vehicle.", 9), ("Zyzzyva tomato garden paint deploy.", 9)];
+    let mut ids = Vec::new();
+    for (text, importance) in rows {
+      let row = NewMemory {
+        importance: Some(importance),
+        ..memory("fact", text, &[])
+      };
+      ids.push(served.client.memory_add(brain, &row).await.unwrap().id);
+    }
 
-  let recall = recalled(&served, brain, &turn("car zyzzyva")).await;
+    let mut found = chosen(&recalled(&served, brain, &turn("car zyzzyva")).await);
 
-  assert_eq!(recall.chosen.len(), 2, "{:?}", recall.chosen);
-  assert!(chosen(&recall).contains(&ids[2]), "{:?}", recall.chosen);
+    found.sort_unstable();
+    assert_eq!(found, kept.iter().map(|at| ids[*at]).collect::<Vec<i64>>(), "{score_candidates}");
+  }
 }
 
 #[tokio::test]

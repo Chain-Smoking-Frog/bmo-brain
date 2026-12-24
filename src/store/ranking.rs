@@ -90,42 +90,6 @@ fn old_road_places(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
   before.into_iter().take(most).filter(|at| standing[*at].old_road).collect()
 }
 
-/// The places of the rows an ask with a vector scores, at most `most`: the old road's, then the nearest in
-/// meaning up to all but `active` places, then those a past ask close to the turn needed, the closest first,
-/// then the most active of those words, nodes or the walk brought, the nearest left over taking the places still
-/// free.
-fn scored_places(standing: &[Weighed], most: usize, active: usize) -> BTreeSet<usize> {
-  let mut places = old_road_places(standing, most);
-  let cosine = |at: &usize| standing[*at].vector.unwrap_or(f64::NEG_INFINITY);
-  let mut nearest: Vec<usize> = (0..standing.len()).filter(|at| standing[*at].vector.is_some()).collect();
-  nearest.sort_by(|a, b| cosine(b).total_cmp(&cosine(a)));
-  for at in nearest.into_iter().take(most.saturating_sub(active)) {
-    if places.len() >= most {
-      break;
-    }
-    places.insert(at);
-  }
-  let mut rest: Vec<usize> = (0..standing.len()).filter(|at| !places.contains(at)).collect();
-  let near_alone = |at: &usize| {
-    let weighed = &standing[*at];
-    weighed.vector.is_some() && !weighed.reached && weighed.hops == UNTIED
-  };
-  let past = |at: &usize| standing[*at].recalled.unwrap_or(f64::NEG_INFINITY);
-  rest.sort_by(|a, b| {
-    past(b)
-      .total_cmp(&past(a))
-      .then_with(|| near_alone(a).cmp(&near_alone(b)))
-      .then_with(|| more_active(&standing[*a], &standing[*b]))
-  });
-  for at in rest {
-    if places.len() >= most {
-      break;
-    }
-    places.insert(at);
-  }
-  places
-}
-
 /// Only the rows at these places kept, in their order.
 fn keep(standing: &mut Vec<Weighed>, places: &BTreeSet<usize>) {
   let mut at = 0;
@@ -331,15 +295,24 @@ impl Store {
     Ok(())
   }
 
-  /// These rows cut to the ones an ask with a vector scores (`scored_places`).
-  pub(super) fn shortlist(&self, standing: &mut Vec<Weighed>) {
+  /// These rows cut to the `score_candidates` an ask with a vector scores: those near it in meaning or needed by
+  /// a past ask close to it, the first by the score `by_score` orders them in, then, where places are left, the
+  /// most active of the others.
+  pub(super) fn shortlist(&self, standing: &mut Vec<Weighed>, by_score: impl FnOnce(&mut [Weighed])) {
     let most = usize::try_from(self.rules.score_candidates.max(0)).unwrap_or(0);
-    let active = usize::try_from(self.rules.score_active.max(0)).unwrap_or(0);
-    let mut places = scored_places(standing, most, active);
-    if self.gathering {
-      places.extend((0..standing.len()).filter(|at| standing[*at].matched()));
-    }
-    keep(standing, &places);
+    // Parted before any scoring, which gives every row holding a vector its cosine.
+    let (mut near, mut others): (Vec<Weighed>, Vec<Weighed>) = std::mem::take(standing)
+      .into_iter()
+      .partition(|weighed| weighed.vector.is_some() || weighed.recalled.is_some());
+    by_score(&mut near);
+    others.sort_by(more_active);
+    near.append(&mut others);
+    let mut place = 0;
+    near.retain(|weighed| {
+      place += 1;
+      place <= most || self.gathering && weighed.matched()
+    });
+    *standing = near;
   }
 
   /// How many of these rows a recall asks the reranker about, of words with a vector or with none.

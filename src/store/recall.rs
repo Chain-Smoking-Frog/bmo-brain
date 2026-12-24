@@ -701,8 +701,10 @@ impl Store {
     // it released among it, is committed first.
     if !found.standing.is_empty() {
       // With a vector the rows are chosen by score, and the reranker is given those the score is read of.
-      if found.query.is_some() {
-        self.shortlist(&mut found.standing);
+      if let Some(query) = &found.query {
+        self.shortlist(&mut found.standing, |near| {
+          self.scored(query, &situation, &found.recollection, at, near);
+        });
       }
       let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
       let rows = if to_rank { self.to_rank(&found.standing, found.query.is_some()) } else { 0 };
