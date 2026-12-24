@@ -4510,7 +4510,7 @@
           },
           "recall_nearest": {
             "default": 100,
-            "description": "Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.",
+            "description": "Of an ask whose words have a vector: the rows nearest them in meaning that may be scored, and as many\nnearest their last pieces.",
             "format": "int64",
             "type": "integer"
           },

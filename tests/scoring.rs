@@ -2,7 +2,7 @@
 //! rows the reranker is given, the floor and the most rows, and the budget the searched part has of its own.
 
 use bmo_brain::store::score::{Signals, score};
-use bmo_brain_client::{BrainClient, NewMemory, Recall, RecallAsk, RecallPart, Rules, SubjectKey};
+use bmo_brain_client::{BrainClient, NewMemory, NewNode, Recall, RecallAsk, RecallPart, Rules, SubjectKey};
 
 use crate::support::{Reranking, Served, brain_of, subject};
 use crate::vectors::Gateway;
@@ -109,6 +109,39 @@ async fn a_row_words_alone_bring_is_scored_with_its_own_cosine() {
   assert_eq!(recall.chosen.len(), 2, "{:?}", recall.chosen);
   let by_words = recall.chosen.iter().find(|choice| choice.memory_id == ids[1]).unwrap();
   assert!(by_words.vector_similarity.is_some_and(|cosine| cosine > 0.0), "{by_words:?}");
+}
+
+#[tokio::test]
+async fn a_row_near_the_words_pieces_alone_is_scored_with_its_cosine_with_the_words_whole() {
+  let gateway = Gateway::new().await;
+  // The instruction leans the words whole towards deploying; their pieces go to the model bare.
+  let mut config = gateway.config("stand-in");
+  config.recall_instruction = "deploy deploy deploy".to_owned();
+  let rules = Rules {
+    recall_nearest: 1,
+    ..rules()
+  };
+  let served = Served::embedding_by(config, rules).await;
+  let brain = brain_of(&served.client).await;
+  // The pieces are embedded for a brain that has nodes or past asks alone.
+  let node = NewNode {
+    kind: "matter".to_owned(),
+    text: "Painting the fence.".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  served.client.node_add(brain, &node).await.unwrap();
+  let ids = added(&served.client, brain, &["Deploy.", "Vehicle."]).await;
+
+  let recall = recalled(&served, brain, &turn("automobile")).await;
+
+  let cosine = |id: i64| {
+    let choice = recall.chosen.iter().find(|choice| choice.memory_id == id);
+    choice
+      .and_then(|choice| choice.vector_similarity)
+      .expect("the row is chosen with a cosine")
+  };
+  assert!(cosine(ids[1]) < cosine(ids[0]), "{:?}", recall.chosen);
 }
 
 #[tokio::test]

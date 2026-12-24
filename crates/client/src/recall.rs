@@ -235,7 +235,8 @@ pub struct Rules {
   pub budget_tokens: i64,
   /// The share of the budget the searched part may take whatever the core and the owed rows spent, from 0 to 1.
   pub searched_share: f64,
-  /// Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.
+  /// Of an ask whose words have a vector: the rows nearest them in meaning that may be scored, and as many
+  /// nearest their last pieces.
   pub recall_nearest: i64,
   /// Of such an ask: the most rows scored, and given the reranker.
   pub score_candidates: i64,

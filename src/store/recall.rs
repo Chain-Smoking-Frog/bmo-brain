@@ -1,6 +1,6 @@
 //! What a turn is handed (docs/design.md, 「Recall」) and a session's fold.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -932,8 +932,8 @@ impl Store {
     self.members(conn, rows).await
   }
 
-  /// The turn's core and searched part. The searched part is the rows the turn's cues reach, the rows nearest its
-  /// words in meaning, the rows tied to the nodes it matches and those sharing a matter with them. Where none
+  /// The turn's core and searched part. The searched part is the rows the turn's cues reach, the rows near its
+  /// words or their last pieces in meaning, the rows tied to the nodes it matches and those sharing a matter with them. Where none
   /// stands, the turn's stems are widened to the brain's stems that share their beginning, and the search by
   /// cues runs once more. A walk from all of them then reaches across the subjects rows share and gives every
   /// candidate its activation.
@@ -1024,7 +1024,7 @@ impl Store {
     standing.retain(|weighed| !core_ids.contains(&weighed.memory.id));
 
     if let Some(query) = &query {
-      for (memory, similarity) in self.nearest_offered(&mut tx, turn, query, &core_ids).await? {
+      for (memory, similarity) in self.nearest_offered(&mut tx, turn, query, &pieces, &core_ids).await? {
         match standing.iter_mut().find(|weighed| weighed.memory.id == memory.id) {
           Some(weighed) => weighed.vector = similarity,
           None => {
@@ -1170,41 +1170,50 @@ impl Store {
       || !given.cues.only_common(&weighed.stems, self.rules.common_stem_share)
   }
 
-  /// The searched rows nearest the turn's words in meaning, nearest first, each with its cosine.
+  /// The searched rows near the turn in meaning, each with its cosine with the words: `recall_nearest` nearest
+  /// the words whole, and as many nearest any of their last pieces.
   async fn nearest_offered(
     &self,
     conn: &mut PgConnection,
     turn: &TurnRead<'_>,
     query: &Query,
+    pieces: &[Vec<f32>],
     core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<(Memory, Option<f64>)>> {
     let kept = usize::try_from(self.rules.recall_nearest.max(0)).unwrap_or(0);
-    let near = self.nearest_live(conn, turn.brain_id, query, kept).await?;
-    let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
-    let rows: Vec<MemoryRow> = sqlx::query_as(&format!(
+    let whole = std::slice::from_ref(&query.unit);
+    let by_whole = self.nearest_live(conn, turn.brain_id, whole, kept).await?;
+    let by_pieces = self.nearest_live(conn, turn.brain_id, pieces, kept).await?;
+    let ids: BTreeSet<i64> = by_whole.iter().chain(&by_pieces).map(|(id, _)| *id).collect();
+    let mut rows: Vec<MemoryRow> = sqlx::query_as(&format!(
       "SELECT {MEMORY_COLUMNS} FROM memories WHERE brain_id = $1 AND id = ANY($2) AND status = 'active' \
        AND NOT node AND NOT (type = ANY($3)) AND ($4::bigint IS NULL OR created_at <= $4)"
     ))
     .bind(turn.brain_id)
-    .bind(&ids)
+    .bind(ids.into_iter().collect::<Vec<i64>>())
     .bind(UNSEARCHED.map(str::to_owned).to_vec())
     .bind(turn.offering.opened_at)
     .fetch_all(&mut *conn)
     .await?;
-    let cosine: BTreeMap<i64, f64> = near.into_iter().collect();
-    let mut found = self.members(conn, rows).await?;
-    found.retain(|memory| !core_ids.contains(&memory.id) && turn.offering.allows(memory.id));
-    found.sort_by(|a, b| {
-      let (x, y) = (cosine.get(&a.id).copied().unwrap_or(0.0), cosine.get(&b.id).copied().unwrap_or(0.0));
-      y.partial_cmp(&x).unwrap_or(std::cmp::Ordering::Equal).then(a.id.cmp(&b.id))
-    });
-    found.truncate(kept);
+    let taken: BTreeSet<i64> = rows
+      .iter()
+      .map(|row| row.id)
+      .filter(|id| !core_ids.contains(id) && turn.offering.allows(*id))
+      .collect();
+    let offered: BTreeSet<i64> = [by_whole, by_pieces]
+      .into_iter()
+      .flat_map(|near| near.into_iter().map(|(id, _)| id).filter(|id| taken.contains(id)).take(kept))
+      .collect();
+    rows.retain(|row| offered.contains(&row.id));
+    let units = self.units_of(&offered.into_iter().collect::<Vec<i64>>());
     Ok(
-      found
+      self
+        .members(conn, rows)
+        .await?
         .into_iter()
         .map(|memory| {
-          let similarity = cosine.get(&memory.id).copied();
-          (memory, similarity)
+          let cosine = units.get(&memory.id).map(|unit| f64::from(dot(unit, &query.unit)));
+          (memory, cosine)
         })
         .collect(),
     )

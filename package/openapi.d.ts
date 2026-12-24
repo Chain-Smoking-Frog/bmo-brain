@@ -2918,7 +2918,8 @@ export interface components {
             recall_ms: number;
             /**
              * Format: int64
-             * @description Of an ask whose words have a vector: the rows nearest them in meaning that may be scored.
+             * @description Of an ask whose words have a vector: the rows nearest them in meaning that may be scored, and as many
+             *     nearest their last pieces.
              * @default 100
              */
             recall_nearest: number;

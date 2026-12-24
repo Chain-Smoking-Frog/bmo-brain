@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::brains::brain_of;
 use super::moves::Movable;
 use super::readings::{Candidate, Question, head, prompt};
-use super::vectors::{Query, dot, query_text, unit};
+use super::vectors::{dot, query_text, unit};
 use super::{Fault, Held, Store, now};
 use crate::base::ClassifierConfig;
 use crate::classifier::{Model, numbers};
@@ -603,7 +603,7 @@ impl Store {
     let mut ids = Vec::new();
     for unit in vectors.iter().filter_map(|vector| unit(vector)) {
       let near = self
-        .nearest_live(&mut conn, brain_id, &Query { unit }, kept)
+        .nearest_live(&mut conn, brain_id, &[unit], kept)
         .await
         .map_err(|why| why.to_string())?;
       ids.extend(near.into_iter().take(kept).map(|(id, _)| id));

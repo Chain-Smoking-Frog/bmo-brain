@@ -322,7 +322,7 @@ impl Store {
     most: usize,
   ) -> Held<(Vec<MemoryRow>, bool)> {
     let kept = usize::try_from(self.rules.vector_candidates.max(0)).unwrap_or(0);
-    let near = self.nearest_live(conn, brain_id, meaning, kept).await?;
+    let near = self.nearest_live(conn, brain_id, std::slice::from_ref(&meaning.unit), kept).await?;
     let ids: Vec<i64> = near.iter().map(|(id, _)| *id).collect();
     let mut others = filter.clone();
     others.words = None;
