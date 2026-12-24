@@ -952,7 +952,7 @@ async fn orders_that_share_a_topic_and_few_words_meet_by_their_meaning_and_order
     .unwrap();
     let learned = client.learn(brain, &body).await.unwrap();
     served.store.embed_backlog().await.unwrap();
-    let related: Vec<i64> = learned.related_orders.iter().map(|memory| memory.id).collect();
+    let related: Vec<i64> = learned.related_orders.iter().map(|order| order.memory.id).collect();
     (learned.written.unwrap().id, related)
   };
   let (wash, _) = learned("Wash the automobile").await;
@@ -962,6 +962,41 @@ async fn orders_that_share_a_topic_and_few_words_meet_by_their_meaning_and_order
   assert_eq!(beside_tomatoes, Vec::<i64>::new());
   assert_eq!(beside_leave, [wash]);
   let pairs = client.conflicts(brain, &ConflictsQuery::default()).await.unwrap();
-  assert_eq!(pairs.iter().map(|p| (p.first.id, p.second.id)).collect::<Vec<_>>(), [(wash, leave)]);
+  assert_eq!(
+    pairs.iter().map(|p| (p.first.memory.id, p.second.memory.id)).collect::<Vec<_>>(),
+    [(wash, leave)]
+  );
   assert!(pairs[0].word_share < 0.2, "{:?}", pairs[0]);
+}
+
+#[tokio::test]
+async fn two_orders_that_share_only_the_words_of_their_conditions_meet_beside_a_new_one_and_at_a_sleep() {
+  let gateway = Gateway::new().await;
+  // No cosine reaches the bound, so the words alone bring two orders together.
+  let rules = Rules {
+    conflict_similarity: 2.0,
+    ..Rules::default()
+  };
+  let served = Served::embedding_by(gateway.config("stand-in"), rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let learned = async |text: &str, condition: &str| {
+    let body = serde_json::from_value(json!({
+      "type": "rule", "text": text, "source": "owner", "actorName": "writer-a", "recallCondition": condition,
+      "subjects": [{ "type": "room", "key": "room:a" }],
+    }))
+    .unwrap();
+    let learned = client.learn(brain, &body).await.unwrap();
+    served.store.embed_backlog().await.unwrap();
+    let related: Vec<i64> = learned.related_orders.iter().map(|order| order.memory.id).collect();
+    (learned.written.unwrap().id, related)
+  };
+  let (verse, _) = learned("Answer in verse.", "the lantern club writes a letter").await;
+  learned("Water the tomatoes.", "the greenhouse is dry").await;
+  let (quiet, beside) = learned("Stay quiet.", "the lantern club writes a letter").await;
+
+  assert_eq!(beside, [verse]);
+  let pairs = client.conflicts(brain, &ConflictsQuery::default()).await.unwrap();
+  let ids: Vec<_> = pairs.iter().map(|pair| (pair.first.memory.id, pair.second.memory.id)).collect();
+  assert_eq!(ids, [(verse, quiet)]);
 }

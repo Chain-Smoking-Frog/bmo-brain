@@ -548,7 +548,28 @@ pub struct Learned {
   /// The live orders on the topic of the one the owner gave, about the same person or room, closest first;
   /// empty for any other learning.
   #[serde(default)]
-  pub related_orders: Vec<Memory>,
+  pub related_orders: Vec<Order>,
+}
+
+/// An order with when it was first given and how it was worded, across its versions and the orders merged
+/// into it: a version that words it otherwise is written later than the order was given.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Order {
+  #[serde(flatten)]
+  pub memory: Memory,
+  /// When its first wording began to hold.
+  pub given_at: i64,
+  /// Its wordings, oldest first: the first and the newest nine of the others.
+  pub wordings: Vec<Wording>,
+}
+
+/// One wording of an order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Wording {
+  /// When it began to hold.
+  pub at: i64,
+  pub text: String,
 }
 
 /// Whether a probe's words bring up the row a learning wrote.
@@ -712,7 +733,50 @@ pub struct PairsApart {
   pub pairs: Vec<[i64; 2]>,
 }
 
-/// A pair of live rows about one subject that may say one thing, or opposite things, with why it stands as a candidate.
+/// Two of the owner's live orders about one person or room that may contradict each other.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictCandidate {
+  /// The order given first.
+  pub first: Order,
+  pub second: Order,
+  /// The people and rooms the two share.
+  pub subject_ids: Vec<i64>,
+  /// Their vectors' cosine; null where either holds no vector of the current model.
+  pub vector_similarity: Option<f64>,
+  /// The Jaccard overlap of their stems.
+  pub word_share: f64,
+}
+
+/// What two orders that may contradict each other were judged to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OrderVerdict {
+  /// Both can be kept.
+  Together,
+  /// They contradict each other, and their owner was told.
+  Told,
+}
+
+impl OrderVerdict {
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Together => "together",
+      Self::Told => "told",
+    }
+  }
+}
+
+/// Pairs of orders judged alike, so that no later reading offers them while neither order changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictsSettled {
+  /// Each pair as its two memory ids.
+  pub pairs: Vec<[i64; 2]>,
+  pub verdict: OrderVerdict,
+}
+
+/// A pair of live rows about one subject that may say one thing, with why it stands as a candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DuplicateCandidate {

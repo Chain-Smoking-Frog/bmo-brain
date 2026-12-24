@@ -6,9 +6,9 @@
 mod agency;
 
 use bmo_brain_client::{
-  BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictsQuery, Consolidated,
-  DuplicateCandidate, DuplicatesQuery, Fold, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge,
-  MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant, Only, PairsApart, Recall, RecallAsk,
+  BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictCandidate, ConflictsQuery,
+  Consolidated, DuplicateCandidate, DuplicatesQuery, Fold, Learning, MemoriesQuery, Memory, MemoryFix,
+  MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant, Only, PairsApart, Recall, RecallAsk,
   SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
@@ -573,7 +573,8 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             "probe": learned.probe,
           });
           if !learned.related_orders.is_empty() {
-            answered["relatedOrders"] = learned.related_orders.iter().map(listed_memory).collect();
+            answered["relatedOrders"] =
+              learned.related_orders.iter().map(|order| listed_memory(&order.memory)).collect();
           }
           answered
         })
@@ -800,7 +801,7 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
         },
       )
       .await
-      .map(|pairs| candidate_pairs(&pairs)),
+      .map(|pairs| conflict_pairs(&pairs)),
     "brain_duplicates" => client
       .duplicates(
         brain,
@@ -860,6 +861,17 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
   Ok(match answered {
     Ok(value) => Answer::structured(value),
     Err(why) => Answer::refusal(failed(why)),
+  })
+}
+
+/// The pairs of orders that may contradict each other as an entry answers them.
+fn conflict_pairs(pairs: &[ConflictCandidate]) -> Value {
+  json!({
+    "pairs": pairs.iter().map(|pair| json!({
+      "first": listed_memory(&pair.first.memory), "second": listed_memory(&pair.second.memory),
+      "subjectIds": pair.subject_ids, "vectorSimilarity": pair.vector_similarity,
+      "wordShare": pair.word_share,
+    })).collect::<Vec<_>>()
   })
 }
 

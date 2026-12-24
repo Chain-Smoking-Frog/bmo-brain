@@ -1017,6 +1017,24 @@ export interface components {
             at?: number | null;
             memoryIds: number[];
         };
+        /** @description Two of the owner's live orders about one person or room that may contradict each other. */
+        ConflictCandidate: {
+            /** @description The order given first. */
+            first: components["schemas"]["Order"];
+            second: components["schemas"]["Order"];
+            /** @description The people and rooms the two share. */
+            subjectIds: number[];
+            /**
+             * Format: double
+             * @description Their vectors' cosine; null where either holds no vector of the current model.
+             */
+            vectorSimilarity: number | null;
+            /**
+             * Format: double
+             * @description The Jaccard overlap of their stems.
+             */
+            wordShare: number;
+        };
         /** @description The console bundle's manifest, in the shape bmo-ui's `console-manifest` module states. */
         ConsoleManifest: {
             /** @description The path every call the screen makes stands under. */
@@ -1171,7 +1189,7 @@ export interface components {
              */
             validFrom?: number | null;
         };
-        /** @description A pair of live rows about one subject that may say one thing, or opposite things, with why it stands as a candidate. */
+        /** @description A pair of live rows about one subject that may say one thing, with why it stands as a candidate. */
         DuplicateCandidate: {
             /** @description The older row. */
             first: components["schemas"]["Memory"];
@@ -1430,7 +1448,7 @@ export interface components {
              *     empty for any other learning.
              * @default []
              */
-            relatedOrders: components["schemas"]["Memory"][];
+            relatedOrders: components["schemas"]["Order"][];
             /** @description Whether the row written is a new version of an existing memory. */
             versioned: boolean;
             /** @description The version written, as a first version or over the memory strengthened; null where only confirmed. */
@@ -1934,6 +1952,144 @@ export interface components {
          * @enum {string}
          */
         Only: "instructions" | "memories";
+        /**
+         * @description An order with when it was first given and how it was worded, across its versions and the orders merged
+         *     into it: a version that words it otherwise is written later than the order was given.
+         */
+        Order: {
+            /** @description Who wrote this version. */
+            actorName: string;
+            /** Format: int64 */
+            brainId: number;
+            /** Format: int64 */
+            consolidatedAt: number | null;
+            /** Format: int64 */
+            createdAt: number;
+            /**
+             * @description Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or
+             *     brain file's row of its key changes it.
+             * @default false
+             */
+            fixed: boolean;
+            /**
+             * Format: int64
+             * @description When its first wording began to hold.
+             */
+            givenAt: number;
+            /**
+             * @description The key of the holder that left the row and may withdraw it alone; null for a row the brain's own
+             *     writers wrote.
+             */
+            heldBy?: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description The writer's weight at the time of writing, 1 to 10.
+             */
+            importance: number;
+            /**
+             * @description In an org brain, whether it is kept from a room where someone outside the company sits; false in an
+             *     agent's brain.
+             * @default false
+             */
+            internalOnly: boolean;
+            /** @description The caller's identifier, unique among the live rows of a brain. */
+            key: string | null;
+            labels: {
+                [key: string]: string;
+            };
+            /** Format: int64 */
+            lastConfirmedAt: number | null;
+            /**
+             * Format: int64
+             * @description Its latest use; null where it was never used.
+             */
+            lastUsedAt: number | null;
+            /** Format: int64 */
+            layerId: number | null;
+            /**
+             * Format: int64
+             * @description The first version's id in this row's line.
+             */
+            lineageId: number;
+            /**
+             * @description In an org brain, whether no lower unit overrides its topic; false in an agent's brain.
+             * @default false
+             */
+            locked: boolean;
+            /**
+             * @description Whether the row is a node memories are tied to, a situation or a matter.
+             * @default false
+             */
+            node: boolean;
+            /**
+             * @description The nodes the memory is tied to.
+             * @default []
+             */
+            nodes: components["schemas"]["NodeLink"][];
+            /**
+             * @description Who held the row back as `pending` while it was live, `reason` saying why; null for a row written
+             *     `pending` at first, one never held back, and one approved again.
+             * @default null
+             */
+            pendingBy: string | null;
+            /**
+             * Format: int64
+             * @description Where it stands within its layer.
+             */
+            position: number;
+            /**
+             * @description Why its status was moved, as the mover said; null where nothing was said.
+             * @default null
+             */
+            reason: string | null;
+            /**
+             * @description The situation in which it is needed, in words, or null where it carries none.
+             * @default null
+             */
+            recallCondition: string | null;
+            /**
+             * @description The situation that ends it, in words, or null where it carries none.
+             * @default null
+             */
+            releaseCondition: string | null;
+            /**
+             * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; false
+             *     in an agent's brain.
+             * @default false
+             */
+            shared: boolean;
+            status: components["schemas"]["MemoryStatus"];
+            subjects: components["schemas"]["SubjectRef"][];
+            /**
+             * Format: int64
+             * @description When it stopped being current: the moment of the version, merge or move that closed it; null while current.
+             * @default null
+             */
+            supersededAt: number | null;
+            /** Format: int64 */
+            supersededBy: number | null;
+            /**
+             * @description The rows this version replaced; none for a first version.
+             * @default []
+             */
+            supersedes: number[];
+            text: string;
+            /** @description What the row is; the reserved types are stated in the design. */
+            type: string;
+            /**
+             * Format: int64
+             * @description How often it was used: handed out, reported used, confirmed or read explicitly.
+             */
+            useCount: number;
+            /** Format: int64 */
+            validFrom: number;
+            /** Format: int64 */
+            validTo: number | null;
+            /** @description Its wordings, oldest first: the first and the newest nine of the others. */
+            wordings: components["schemas"]["Wording"][];
+        };
         /** @description One topic as it stands for a member: the memories of the one unit whose word on it holds. */
         OrgTopic: {
             /**
@@ -3141,6 +3297,15 @@ export interface components {
         Withdrawn: {
             closed: components["schemas"]["BrainsHeld"];
         };
+        /** @description One wording of an order. */
+        Wording: {
+            /**
+             * Format: int64
+             * @description When it began to hold.
+             */
+            at: number;
+            text: string;
+        };
     };
     responses: {
         /** @description `bad-request`: the body, the query or a key is not the shape the route takes */
@@ -3441,7 +3606,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DuplicateCandidate"][];
+                    "application/json": components["schemas"]["ConflictCandidate"][];
                 };
             };
             400: components["responses"]["BadRequest"];

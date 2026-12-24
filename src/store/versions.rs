@@ -1129,6 +1129,15 @@ impl Store {
         .execute(&mut *tx)
         .await?;
     }
+    // What kept the row as it was is gone, so a contradiction its owner was told of is judged again.
+    if row.fixed && !fixed {
+      sqlx::query(
+        "DELETE FROM order_verdicts WHERE verdict = 'told' AND (first_id = $1 OR second_id = $1)",
+      )
+      .bind(row.id)
+      .execute(&mut *tx)
+      .await?;
+    }
     let memory = self.member_of(&mut *tx, row.brain_id, row.id).await?;
     if row.fixed != fixed {
       publish(&mut *tx, "memory.marked", Some(&event_scope(row.brain_id)), &memory).await?;

@@ -521,7 +521,7 @@ fn order(text: &str, room: &str, source: Source) -> Learning {
 }
 
 fn related(learned: &Learned) -> Vec<i64> {
-  learned.related_orders.iter().map(|memory| memory.id).collect()
+  learned.related_orders.iter().map(|order| order.memory.id).collect()
 }
 
 #[tokio::test]

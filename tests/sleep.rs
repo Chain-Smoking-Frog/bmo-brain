@@ -5,11 +5,12 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory, DuplicatesQuery,
-  ExportQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, NewMemory,
-  NewNode, PairsApart, Recall, RecallAsk, RecallPart, Restoration, SubjectKey,
+  BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
+  DuplicatesQuery, ExportQuery, MemoriesQuery, Memory, MemoryMerge, MemoryMove, MemoryStatus,
+  MemoryVersion, NewMemory, NewNode, Order, PairsApart, Recall, RecallAsk, RecallPart, Restoration,
+  SubjectKey,
 };
-use support::{Account, Served, brain_for, brain_of, console, labels, refused, subject};
+use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -401,9 +402,57 @@ async fn a_node_is_never_held_back() {
   assert_eq!(refused(answer), (409, "conflict".to_owned()));
 }
 
+/// An order of the owner's about `room:a`, given at the moment named.
+fn owners(text: &str, at: i64) -> NewMemory {
+  NewMemory {
+    labels: labels(&[("source", "owner")]),
+    valid_from: Some(at),
+    ..memory("rule", text, 8, &[subject("room", "room:a")])
+  }
+}
+
+/// A wording of an order from the moment named.
+fn worded(text: &str, at: i64) -> MemoryVersion {
+  MemoryVersion {
+    text: Some(text.to_owned()),
+    valid_from: Some(at),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  }
+}
+
+async fn conflicts(client: &BrainClient, brain: i64) -> Vec<ConflictCandidate> {
+  client.conflicts(brain, &ConflictsQuery::default()).await.unwrap()
+}
+
+async fn conflict_ids(client: &BrainClient, brain: i64) -> Vec<(i64, i64)> {
+  let pairs = conflicts(client, brain).await;
+  pairs.iter().map(|pair| (pair.first.memory.id, pair.second.memory.id)).collect()
+}
+
+fn wordings(order: &Order) -> Vec<(i64, &str)> {
+  order.wordings.iter().map(|wording| (wording.at, wording.text.as_str())).collect()
+}
+
+/// The status the settling of one pair is answered with, and how many pairs it recorded.
+async fn settled(served: &Served, brain: i64, pair: [i64; 2], verdict: &str) -> (u16, Option<i64>) {
+  let answer = reqwest::Client::new()
+    .post(format!("{}/brains/{brain}/conflicts/settled", served.base))
+    .bearer_auth(TOKEN)
+    .json(&serde_json::json!({ "pairs": [pair], "verdict": verdict }))
+    .send()
+    .await
+    .unwrap();
+  let status = answer.status().as_u16();
+  let body: serde_json::Value = answer.json().await.unwrap();
+  (status, body["recordedCount"].as_i64())
+}
+
+const VERSE: &str = "Answer the lantern club in verse.";
+const NEVER: &str = "Never answer the lantern club in verse.";
+
 #[tokio::test]
-async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_until_one_is_held_back_or_set_apart()
- {
+async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_while_neither_is_held_back() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
@@ -414,32 +463,179 @@ async fn two_of_the_owners_orders_about_one_room_are_a_conflict_candidate_until_
     };
     client.memory_add(brain, &body).await.unwrap().id
   };
-  let older = order("rule", "Answer the lantern club in verse.", "room:a", "owner").await;
-  let newer = order("situation", "Never answer the lantern club in verse.", "room:a", "owner").await;
-  order("rule", "Answer the lantern club in verse.", "room:b", "owner").await;
-  order("rule", "Answer the lantern club in verse.", "room:a", "own").await;
-  order("fact", "Answer the lantern club in verse.", "room:a", "owner").await;
-  let conflicts = async || pairs_of(&client.conflicts(brain, &ConflictsQuery::default()).await.unwrap());
-  let duplicates = async || pairs_of(&client.duplicates(brain, &DuplicatesQuery::default()).await.unwrap());
+  let older = order("rule", VERSE, "room:a", "owner").await;
+  let newer = order("situation", NEVER, "room:a", "owner").await;
+  order("rule", VERSE, "room:b", "owner").await;
+  order("rule", VERSE, "room:a", "own").await;
+  order("fact", VERSE, "room:a", "owner").await;
 
-  assert_eq!(conflicts().await, [(older, newer)]);
-  assert!(duplicates().await.contains(&(older, newer)));
+  assert_eq!(conflict_ids(client, brain).await, [(older, newer)]);
 
-  let held_back = moved_to(MemoryStatus::Pending, Some("contradicts a later rule"));
+  let held_back = moved_to(MemoryStatus::Pending, Some(WHY));
   client.memory_move(brain, older, &held_back).await.unwrap();
-  assert!(conflicts().await.is_empty());
-  console(&served)
-    .memory_move(brain, older, &moved_to(MemoryStatus::Active, None))
+  assert!(conflict_ids(client, brain).await.is_empty());
+  let approval = moved_to(MemoryStatus::Active, None);
+  console(&served).memory_move(brain, older, &approval).await.unwrap();
+  assert_eq!(conflict_ids(client, brain).await, [(older, newer)]);
+}
+
+#[tokio::test]
+async fn an_order_worded_anew_or_merged_still_stands_where_it_was_first_given() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let verse = client.memory_add(brain, &owners(VERSE, 1_000)).await.unwrap();
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap();
+  let reworded = "Answer the lantern club in good verse.";
+  let good = client.memory_version(brain, verse.id, &worded(reworded, 3_000)).await.unwrap();
+  // A version that changes no word is no wording.
+  let weighed = MemoryVersion {
+    text: None,
+    importance: Some(9),
+    ..worded("", 4_000)
+  };
+  let weighed = client.memory_version(brain, good.id, &weighed).await.unwrap();
+
+  let pairs = conflicts(client, brain).await;
+  assert_eq!(conflict_ids(client, brain).await, [(weighed.id, never.id)]);
+  assert_eq!((pairs[0].first.given_at, pairs[0].second.given_at), (1_000, 2_000));
+  assert_eq!(wordings(&pairs[0].first), [(1_000, VERSE), (3_000, reworded)]);
+
+  // Merged with an order given later, it keeps the moment of the one given first.
+  let later = client.memory_add(brain, &owners("Rhyme for the lantern club.", 5_000)).await.unwrap();
+  let merge = MemoryMerge {
+    memory_ids: vec![weighed.id, later.id],
+    kind: "rule".to_owned(),
+    text: "Answer the lantern club in rhymed verse.".to_owned(),
+    labels: Some(labels(&[("source", "owner")])),
+    valid_from: Some(6_000),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let merged = client.memory_merge(brain, &merge).await.unwrap();
+  let pairs = conflicts(client, brain).await;
+  assert_eq!(conflict_ids(client, brain).await, [(merged.id, never.id)]);
+  assert_eq!(pairs[0].first.given_at, 1_000);
+  let at: Vec<i64> = pairs[0].first.wordings.iter().map(|wording| wording.at).collect();
+  assert_eq!(at, [1_000, 3_000, 5_000, 6_000]);
+
+  // The same is read beside an order as it is learned.
+  let learning = serde_json::from_value(serde_json::json!({
+    "type": "rule", "text": "Leave the lantern club unanswered.", "source": "owner", "actorName": "writer-a",
+    "subjects": [{ "type": "room", "key": "room:a" }],
+  }))
+  .unwrap();
+  let related = client.learn(brain, &learning).await.unwrap().related_orders;
+  let given: Vec<_> = related.iter().map(|order| (order.memory.id, order.given_at)).collect();
+  assert!(given.contains(&(merged.id, 1_000)) && given.contains(&(never.id, 2_000)), "{given:?}");
+}
+
+#[tokio::test]
+async fn an_order_is_dated_by_no_wording_it_never_had() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let slip = client
+    .memory_add(brain, &owners("Answer the lantern club in prose.", 2_000))
     .await
     .unwrap();
-  assert_eq!(conflicts().await, [(older, newer)]);
+  let meant = MemoryMove {
+    text: Some(VERSE.to_owned()),
+    ..moved_to(MemoryStatus::Retracted, None)
+  };
+  let verse = client.memory_move(brain, slip.id, &meant).await.unwrap().superseded_by.unwrap();
+  let never = client.memory_add(brain, &owners(NEVER, 1_500)).await.unwrap();
+  // What held before the order and against it is written behind it, in its lineage.
+  let before = serde_json::from_value(serde_json::json!({
+    "type": "rule", "text": "Leave the lantern club unanswered.", "source": "owner", "actorName": "writer-a",
+    "replaces": [verse], "validFrom": 1_000,
+  }))
+  .unwrap();
+  let before = client.learn(brain, &before).await.unwrap().written.unwrap();
+  assert_eq!(before.superseded_by, Some(verse));
 
+  let pairs = conflicts(client, brain).await;
+
+  assert_eq!(conflict_ids(client, brain).await, [(never.id, verse)]);
+  assert_eq!(wordings(&pairs[0].second), [(2_000, VERSE)]);
+}
+
+#[tokio::test]
+async fn an_order_shows_its_first_wording_and_the_newest_nine() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  client.memory_add(brain, &owners(NEVER, 50)).await.unwrap();
+  let mut order = client.memory_add(brain, &owners(VERSE, 100)).await.unwrap().id;
+  for turn in 1..=11 {
+    let text = format!("Answer the lantern club in verse {turn}0.");
+    order = client.memory_version(brain, order, &worded(&text, 100 + turn)).await.unwrap().id;
+  }
+
+  let pairs = conflicts(client, brain).await;
+
+  let at: Vec<i64> = pairs[0].second.wordings.iter().map(|wording| wording.at).collect();
+  assert_eq!(at, [100, 103, 104, 105, 106, 107, 108, 109, 110, 111]);
+  assert_eq!(pairs[0].second.given_at, 100);
+}
+
+#[tokio::test]
+async fn a_pair_of_orders_is_settled_by_a_verdict_of_its_own_until_either_changes() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let duplicates = async || pairs_of(&client.duplicates(brain, &DuplicatesQuery::default()).await.unwrap());
+  let verse = client.memory_add(brain, &owners(VERSE, 1_000)).await.unwrap().id;
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+
+  // That two orders are no duplicates says nothing of whether they contradict each other.
   let apart = PairsApart {
-    pairs: vec![[newer, older]],
+    pairs: vec![[never, verse]],
   };
   client.duplicates_apart(brain, &apart).await.unwrap();
-  assert!(conflicts().await.is_empty());
-  assert!(!duplicates().await.contains(&(older, newer)));
+  assert!(!duplicates().await.contains(&(verse, never)));
+  assert_eq!(conflict_ids(client, brain).await, [(verse, never)]);
+
+  assert_eq!(settled(&served, brain, [never, verse], "apart").await, (400, None));
+  assert_eq!(settled(&served, brain, [never, verse], "told").await, (200, Some(1)));
+  assert!(conflict_ids(client, brain).await.is_empty());
+
+  // Worded anew, the order of the lower id has the higher one, and the pair is judged again.
+  let good = worded("Answer the lantern club in good verse.", 3_000);
+  let good = client.memory_version(brain, verse, &good).await.unwrap().id;
+  assert_eq!(conflict_ids(client, brain).await, [(good, never)]);
+
+  let alike = duplicates().await;
+  assert!(alike.contains(&(never, good)), "{alike:?}");
+  assert_eq!(settled(&served, brain, [good, never], "together").await, (200, Some(1)));
+  assert!(conflict_ids(client, brain).await.is_empty());
+  assert_eq!(duplicates().await, alike);
+}
+
+#[tokio::test]
+async fn an_order_whose_fix_is_lifted_is_judged_again_where_its_owner_was_told() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let fixed = NewMemory {
+    fixed: Some(true),
+    ..owners(VERSE, 1_000)
+  };
+  let fixed = client.memory_add(brain, &fixed).await.unwrap().id;
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+  let prose = client
+    .memory_add(brain, &owners("The lantern club likes prose.", 3_000))
+    .await
+    .unwrap()
+    .id;
+  settled(&served, brain, [fixed, never], "told").await;
+  settled(&served, brain, [fixed, prose], "together").await;
+  settled(&served, brain, [never, prose], "told").await;
+  assert!(conflict_ids(client, brain).await.is_empty());
+
+  console(&served).memory_unfix(brain, fixed).await.unwrap();
+
+  assert_eq!(conflict_ids(client, brain).await, [(fixed, never)]);
 }
 
 const WHY: &str = "contradicts a later rule";

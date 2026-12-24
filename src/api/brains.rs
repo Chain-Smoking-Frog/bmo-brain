@@ -9,14 +9,14 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{delete, get, post, put};
 use bmo_brain_client::{
-  Brain as BrainMember, BrainsQuery, Confirmations, ConflictsQuery, Consolidated, ConsolidationQuery,
-  ConsolidationState, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Injected,
-  Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryMerge, MemoryMove,
-  MemoryStatus, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
-  NodeLinking, OrgTopic, OrgTopicsQuery, Page, PairsApart, PersonaQuery, Phrasing, PhrasingQuery, Recall,
-  RecallAsk, Recorded, Restoration, SearchMiss, SheetQuery, Similar, SimilarAsk, Subject, SubjectChange,
-  SubjectsQuery, TalliesQuery, Tally, Tending, TypeCount, TypesQuery, UnconsolidatedEpisode,
-  UnconsolidatedQuery, UnlinkQuery,
+  Brain as BrainMember, BrainsQuery, Confirmations, ConflictCandidate, ConflictsQuery, ConflictsSettled,
+  Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, ExportQuery,
+  Fold, Folded, Hits, Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory,
+  MemoryMerge, MemoryMove, MemoryStatus, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory,
+  NewNode, NewSubject, NodeLinking, OrgTopic, OrgTopicsQuery, Page, PairsApart, PersonaQuery, Phrasing,
+  PhrasingQuery, Recall, RecallAsk, Recorded, Restoration, SearchMiss, SheetQuery, Similar, SimilarAsk,
+  Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, Tending, TypeCount, TypesQuery,
+  UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery,
 };
 use bmo_brain_client::{BrainKind, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{Declaration, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
@@ -477,8 +477,17 @@ async fn conflicts(
   State(brain): State<Brain>,
   Key(id): Key<i64>,
   Query(query): Query<ConflictsQuery>,
-) -> Answer<Json<Vec<DuplicateCandidate>>> {
+) -> Answer<Json<Vec<ConflictCandidate>>> {
   Ok(Json(brain.store.conflicts(id, query.limit).await?))
+}
+
+async fn conflicts_settled(
+  State(brain): State<Brain>,
+  Key(id): Key<i64>,
+  Body(body): Body<ConflictsSettled>,
+) -> Answer<Json<Recorded>> {
+  let recorded_count = brain.store.settle_conflicts(id, &body).await?;
+  Ok(Json(Recorded { recorded_count }))
 }
 
 async fn duplicates_apart(
@@ -606,6 +615,7 @@ pub fn routes() -> Router<Brain> {
     .route("/brains/{brainId}/consolidation", get(consolidation))
     .route("/brains/{brainId}/consolidated", post(consolidated))
     .route("/brains/{brainId}/conflicts", get(conflicts))
+    .route("/brains/{brainId}/conflicts/settled", post(conflicts_settled))
     .route("/brains/{brainId}/duplicates", get(duplicates))
     .route("/brains/{brainId}/duplicates/apart", post(duplicates_apart))
     .route("/brains/{brainId}/tending", get(tending).post(tend))

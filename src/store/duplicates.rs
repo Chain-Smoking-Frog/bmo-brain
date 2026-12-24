@@ -28,9 +28,9 @@ pub(super) struct Found {
   open: bool,
   pub(super) first: i64,
   pub(super) second: i64,
-  subjects: Vec<i64>,
-  vector: Option<f64>,
-  words: f64,
+  pub(super) subjects: Vec<i64>,
+  pub(super) vector: Option<f64>,
+  pub(super) words: f64,
 }
 
 impl Found {
@@ -55,7 +55,7 @@ impl Store {
   }
 
   /// The pairs found as the candidates a reading answers, in their order.
-  pub(super) async fn candidates_of(
+  async fn candidates_of(
     &self,
     conn: &mut PgConnection,
     found: Vec<Found>,
@@ -88,21 +88,34 @@ impl Store {
 
   /// The pairs judged to say two different things, answered with how many of them are two rows of this brain.
   pub async fn judge_apart(&self, brain_id: i64, pairs: &[[i64; 2]]) -> Held<i64> {
+    self.judge_pairs(brain_id, "pair_verdicts", pairs, "apart").await
+  }
+
+  /// A verdict kept in its table for each pair that is two rows of this brain, over any it had, the lower id
+  /// first; how many were.
+  pub(super) async fn judge_pairs(
+    &self,
+    brain_id: i64,
+    table: &'static str,
+    pairs: &[[i64; 2]],
+    verdict: &str,
+  ) -> Held<i64> {
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
     let (first, second): (Vec<i64>, Vec<i64>) = pairs.iter().map(|[a, b]| (*a.min(b), *a.max(b))).unzip();
-    let judged = sqlx::query(
-      "INSERT INTO pair_verdicts (first_id, second_id, verdict) \
-       SELECT DISTINCT p.first_id, p.second_id, 'apart' FROM UNNEST($2::bigint[], $3::bigint[]) \
+    let judged = sqlx::query(&format!(
+      "INSERT INTO {table} (first_id, second_id, verdict) \
+       SELECT DISTINCT p.first_id, p.second_id, $4 FROM UNNEST($2::bigint[], $3::bigint[]) \
          AS p(first_id, second_id) \
        JOIN memories a ON a.id = p.first_id AND a.brain_id = $1 \
        JOIN memories b ON b.id = p.second_id AND b.brain_id = $1 \
        WHERE p.first_id < p.second_id \
-       ON CONFLICT (first_id, second_id) DO UPDATE SET verdict = 'apart'",
-    )
+       ON CONFLICT (first_id, second_id) DO UPDATE SET verdict = EXCLUDED.verdict"
+    ))
     .bind(brain_id)
     .bind(first)
     .bind(second)
+    .bind(verdict)
     .execute(&mut *tx)
     .await?;
     self.commit(tx).await?;

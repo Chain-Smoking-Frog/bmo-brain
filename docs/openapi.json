@@ -226,6 +226,47 @@
         ],
         "type": "object"
       },
+      "ConflictCandidate": {
+        "description": "Two of the owner's live orders about one person or room that may contradict each other.",
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/Order",
+            "description": "The order given first."
+          },
+          "second": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "subjectIds": {
+            "description": "The people and rooms the two share.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "vectorSimilarity": {
+            "description": "Their vectors' cosine; null where either holds no vector of the current model.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "wordShare": {
+            "description": "The Jaccard overlap of their stems.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "first",
+          "second",
+          "subjectIds",
+          "vectorSimilarity",
+          "wordShare"
+        ],
+        "type": "object"
+      },
       "ConsoleManifest": {
         "description": "The console bundle's manifest, in the shape bmo-ui's `console-manifest` module states.",
         "properties": {
@@ -566,7 +607,7 @@
         "type": "object"
       },
       "DuplicateCandidate": {
-        "description": "A pair of live rows about one subject that may say one thing, or opposite things, with why it stands as a candidate.",
+        "description": "A pair of live rows about one subject that may say one thing, with why it stands as a candidate.",
         "properties": {
           "first": {
             "$ref": "#/components/schemas/Memory",
@@ -1152,7 +1193,7 @@
             "default": [],
             "description": "The live orders on the topic of the one the owner gave, about the same person or room, closest first;\nempty for any other learning.",
             "items": {
-              "$ref": "#/components/schemas/Memory"
+              "$ref": "#/components/schemas/Order"
             },
             "type": "array"
           },
@@ -2437,6 +2478,263 @@
           "memories"
         ],
         "type": "string"
+      },
+      "Order": {
+        "description": "An order with when it was first given and how it was worded, across its versions and the orders merged\ninto it: a version that words it otherwise is written later than the order was given.",
+        "properties": {
+          "actorName": {
+            "description": "Who wrote this version.",
+            "type": "string"
+          },
+          "brainId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "consolidatedAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fixed": {
+            "default": false,
+            "description": "Whether the row may not be overwritten: no new version, merge, status move but a proposal's approval, or\nbrain file's row of its key changes it.",
+            "type": "boolean"
+          },
+          "givenAt": {
+            "description": "When its first wording began to hold.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "heldBy": {
+            "description": "The key of the holder that left the row and may withdraw it alone; null for a row the brain's own\nwriters wrote.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "importance": {
+            "description": "The writer's weight at the time of writing, 1 to 10.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "internalOnly": {
+            "default": false,
+            "description": "In an org brain, whether it is kept from a room where someone outside the company sits; false in an\nagent's brain.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The caller's identifier, unique among the live rows of a brain.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "lastConfirmedAt": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lastUsedAt": {
+            "description": "Its latest use; null where it was never used.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "layerId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lineageId": {
+            "description": "The first version's id in this row's line.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "locked": {
+            "default": false,
+            "description": "In an org brain, whether no lower unit overrides its topic; false in an agent's brain.",
+            "type": "boolean"
+          },
+          "node": {
+            "default": false,
+            "description": "Whether the row is a node memories are tied to, a situation or a matter.",
+            "type": "boolean"
+          },
+          "nodes": {
+            "default": [],
+            "description": "The nodes the memory is tied to.",
+            "items": {
+              "$ref": "#/components/schemas/NodeLink"
+            },
+            "type": "array"
+          },
+          "pendingBy": {
+            "default": null,
+            "description": "Who held the row back as `pending` while it was live, `reason` saying why; null for a row written\n`pending` at first, one never held back, and one approved again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "Where it stands within its layer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "default": null,
+            "description": "Why its status was moved, as the mover said; null where nothing was said.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recallCondition": {
+            "default": null,
+            "description": "The situation in which it is needed, in words, or null where it carries none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "releaseCondition": {
+            "default": null,
+            "description": "The situation that ends it, in words, or null where it carries none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared": {
+            "default": false,
+            "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; false\nin an agent's brain.",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryStatus"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectRef"
+            },
+            "type": "array"
+          },
+          "supersededAt": {
+            "default": null,
+            "description": "When it stopped being current: the moment of the version, merge or move that closed it; null while current.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "supersededBy": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "supersedes": {
+            "default": [],
+            "description": "The rows this version replaced; none for a first version.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "description": "What the row is; the reserved types are stated in the design.",
+            "type": "string"
+          },
+          "useCount": {
+            "description": "How often it was used: handed out, reported used, confirmed or read explicitly.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "validFrom": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "validTo": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "wordings": {
+            "description": "Its wordings, oldest first: the first and the newest nine of the others.",
+            "items": {
+              "$ref": "#/components/schemas/Wording"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "brainId",
+          "key",
+          "type",
+          "text",
+          "layerId",
+          "position",
+          "subjects",
+          "status",
+          "lineageId",
+          "supersededBy",
+          "supersedes",
+          "supersededAt",
+          "validFrom",
+          "validTo",
+          "recallCondition",
+          "releaseCondition",
+          "importance",
+          "useCount",
+          "lastUsedAt",
+          "lastConfirmedAt",
+          "consolidatedAt",
+          "actorName",
+          "reason",
+          "pendingBy",
+          "labels",
+          "locked",
+          "internalOnly",
+          "shared",
+          "fixed",
+          "node",
+          "nodes",
+          "createdAt",
+          "givenAt",
+          "wordings"
+        ],
+        "type": "object"
       },
       "OrgTopic": {
         "description": "One topic as it stands for a member: the memories of the one unit whose word on it holds.",
@@ -4742,6 +5040,24 @@
           "closed"
         ],
         "type": "object"
+      },
+      "Wording": {
+        "description": "One wording of an order.",
+        "properties": {
+          "at": {
+            "description": "When it began to hold.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "text"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -5193,7 +5509,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/DuplicateCandidate"
+                    "$ref": "#/components/schemas/ConflictCandidate"
                   },
                   "type": "array"
                 }
@@ -11919,7 +12235,7 @@
       "name": "brain_conflicts",
       "output": {
         "items": {
-          "$ref": "#/components/schemas/DuplicateCandidate"
+          "$ref": "#/components/schemas/ConflictCandidate"
         },
         "type": "array"
       },
