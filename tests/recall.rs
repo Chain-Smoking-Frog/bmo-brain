@@ -11,8 +11,8 @@ use bmo_brain::store::words::{overlap, stems};
 use std::collections::BTreeSet;
 
 use bmo_brain_client::{
-  Hits, MemoryMove, MemoryStatus, NewMemory, Recall, RecallAsk, RecallPart, RecallState, Rules, SimilarAsk,
-  SubjectKey,
+  Hits, MemoryMove, MemoryStatus, NewMemory, NewNode, NodeLinking, Recall, RecallAsk, RecallPart,
+  RecallState, Relation, Rules, SimilarAsk, SubjectKey,
 };
 use support::{Served, brain_of, later, subject};
 
@@ -383,6 +383,69 @@ async fn a_row_written_relinked_or_closed_stands_so_in_the_next_recall() {
   client.memory_move(brain, first.id, &closed).await.unwrap();
   let after = client.recall(brain, &by_subject).await.unwrap();
   assert!(searched(&after).is_empty(), "{:?}", after.chosen);
+
+  // A change the service did not make, by another connection.
+  sqlx::query("UPDATE memories SET status = 'active' WHERE id = $1")
+    .bind(first.id)
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
+  assert_eq!(searched(&client.recall(brain, &by_subject).await.unwrap()), [first.id]);
+
+  // A change written before a recall and committed after it, a later change committed between them.
+  let mut late = served.store.pool.begin().await.unwrap();
+  sqlx::query(
+    "INSERT INTO memory_subjects (memory_id, subject_id) SELECT $1, id FROM subjects WHERE key = 'orchard'",
+  )
+  .bind(second.id)
+  .execute(&mut *late)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE memories SET status = 'invalidated' WHERE id = $1")
+    .bind(first.id)
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
+  let between = client.recall(brain, &by_subject).await.unwrap();
+  assert!(searched(&between).is_empty(), "{:?}", between.chosen);
+  late.commit().await.unwrap();
+  assert_eq!(searched(&client.recall(brain, &by_subject).await.unwrap()), [second.id]);
+}
+
+#[tokio::test]
+async fn a_node_phrased_untied_or_closed_stands_so_in_the_next_recall() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let matter = NewNode {
+    kind: "matter".to_owned(),
+    text: "Painting the fence.".to_owned(),
+    actor_name: "writer-a".to_owned(),
+    ..Default::default()
+  };
+  let node = client.node_add(brain, &matter).await.unwrap();
+  let row = client.memory_add(brain, &memory("The brushes are in the loft.", 5, &[])).await.unwrap();
+  let calls = NodeLinking {
+    node_id: node.id,
+    relation: Relation::Calls,
+    standing: None,
+  };
+  client.node_link(brain, row.id, &calls).await.unwrap();
+  let said = ask(&[], "whitewash the shed", None);
+  let handed = async || searched(&client.recall(brain, &said).await.unwrap());
+  let run = async |sql: &str| {
+    sqlx::query(sql).bind(node.id).execute(&served.store.pool).await.unwrap();
+  };
+  assert!(handed().await.is_empty());
+
+  run("INSERT INTO node_phrasings (node_id, text) VALUES ($1, 'whitewash the shed')").await;
+  assert_eq!(handed().await, [row.id]);
+  run("UPDATE memories SET status = 'invalidated' WHERE id = $1").await;
+  assert!(handed().await.is_empty());
+  run("UPDATE memories SET status = 'active' WHERE id = $1").await;
+  assert_eq!(handed().await, [row.id]);
+  run("DELETE FROM memory_links WHERE node_id = $1").await;
+  assert!(handed().await.is_empty());
 }
 
 /// A row's writing moved back by this many days.

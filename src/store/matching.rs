@@ -55,11 +55,13 @@ pub(super) fn pieces(words: &str) -> Vec<String> {
   out.split_off(out.len().saturating_sub(PIECES))
 }
 
+#[derive(Debug)]
 struct Phrase {
-  text: String,
-  vector: Option<Arc<Vec<f32>>>,
+  stems: BTreeSet<String>,
+  vector: Option<Vec<f32>>,
 }
 
+#[derive(Debug)]
 struct Node {
   kind: String,
   text: String,
@@ -67,16 +69,70 @@ struct Node {
   phrases: Vec<Phrase>,
 }
 
-/// A brain's live nodes as one recall reads them.
-#[derive(Default)]
+/// A node's phrasing as the store gives it: the node's id, type and text, whether it is the node of every turn,
+/// the phrasing and its vector where the current model made one.
+type Stored = (i64, String, String, bool, String, Option<Vec<f32>>);
+
+/// A brain's live nodes as a recall reads them.
+#[derive(Debug, Default)]
 pub(super) struct Nodes {
-  by_id: BTreeMap<i64, Node>,
+  by_id: BTreeMap<i64, Arc<Node>>,
+}
+
+impl Nodes {
+  /// These nodes with the changed ones read again, or every node of the brain where none are named; the same
+  /// ones where no node is among the changed.
+  pub(super) async fn after(
+    self: &Arc<Self>,
+    conn: &mut PgConnection,
+    brain_id: i64,
+    model: &str,
+    changed: Option<&[i64]>,
+  ) -> Held<Arc<Self>> {
+    let only = changed.map_or("", |_| "AND m.id = ANY($4)");
+    let sql = format!(
+      "SELECT m.id, m.type, m.text, COALESCE(m.key = $3, false), p.text, \
+       CASE WHEN p.model = $2 THEN p.vector END FROM memories m JOIN node_phrasings p ON p.node_id = m.id \
+       WHERE m.brain_id = $1 AND m.node AND m.status = 'active' {only} ORDER BY m.id, p.text"
+    );
+    let mut query = sqlx::query_as(&sql).bind(brain_id).bind(model).bind(ALWAYS_KEY);
+    if let Some(changed) = changed {
+      query = query.bind(changed);
+    }
+    let found: Vec<Stored> = query.fetch_all(&mut *conn).await?;
+    let changed = changed.unwrap_or_default();
+    if found.is_empty() && !changed.iter().any(|id| self.by_id.contains_key(id)) {
+      return Ok(self.clone());
+    }
+    let mut read: BTreeMap<i64, Node> = BTreeMap::new();
+    for (id, kind, text, always, phrasing, vector) in found {
+      read
+        .entry(id)
+        .or_insert_with(|| Node {
+          kind,
+          text,
+          always,
+          phrases: Vec::new(),
+        })
+        .phrases
+        .push(Phrase {
+          stems: stems(&phrasing),
+          vector: vector.and_then(|vector| unit(&vector)),
+        });
+    }
+    let mut by_id = self.by_id.clone();
+    for id in changed {
+      by_id.remove(id);
+    }
+    by_id.extend(read.into_iter().map(|(id, node)| (id, Arc::new(node))));
+    Ok(Arc::new(Self { by_id }))
+  }
 }
 
 /// A turn held to a brain's nodes.
 #[derive(Default)]
 pub(super) struct Matched {
-  nodes: Nodes,
+  nodes: Arc<Nodes>,
   /// Each node's score, the best of its phrasings; none where it could not be measured.
   scores: BTreeMap<i64, Option<f64>>,
   match_at: f64,
@@ -375,64 +431,6 @@ pub(super) struct Turned<'a> {
 }
 
 impl Store {
-  /// A brain's live nodes and their phrasings, the vectors of words met before kept in the process.
-  pub(super) async fn read_nodes(&self, conn: &mut PgConnection, brain_id: i64) -> Held<Nodes> {
-    let model = self.vectors.model().unwrap_or_default();
-    let found: Vec<(i64, String, String, bool, String, bool)> = sqlx::query_as(
-      "SELECT m.id, m.type, m.text, COALESCE(m.key = $3, false), p.text, \
-       COALESCE(p.model = $2 AND p.vector IS NOT NULL, false) FROM memories m \
-       JOIN node_phrasings p ON p.node_id = m.id WHERE m.brain_id = $1 AND m.node AND m.status = 'active' \
-       ORDER BY m.id, p.text",
-    )
-    .bind(brain_id)
-    .bind(model)
-    .bind(ALWAYS_KEY)
-    .fetch_all(&mut *conn)
-    .await?;
-    let missing: Vec<i64> = {
-      let kept = self.reading.phrases(brain_id);
-      found
-        .iter()
-        .filter(|row| row.5 && !kept.contains_key(&row.4))
-        .map(|row| row.0)
-        .collect()
-    };
-    if !missing.is_empty() {
-      let read: Vec<(String, Vec<f32>)> = sqlx::query_as(
-        "SELECT text, vector FROM node_phrasings WHERE node_id = ANY($1) AND model = $2 AND vector IS NOT NULL",
-      )
-      .bind(&missing)
-      .bind(model)
-      .fetch_all(&mut *conn)
-      .await?;
-      let mut kept = self.reading.phrases(brain_id);
-      for (text, vector) in read {
-        if let Some(vector) = unit(&vector) {
-          kept.insert(text, Arc::new(vector));
-        }
-      }
-    }
-    let kept = self.reading.phrases(brain_id);
-    let mut by_id: BTreeMap<i64, Node> = BTreeMap::new();
-    for (id, kind, text, always, phrasing, measured) in found {
-      let vector = measured.then(|| kept.get(&phrasing).cloned()).flatten();
-      by_id
-        .entry(id)
-        .or_insert_with(|| Node {
-          kind,
-          text,
-          always,
-          phrases: Vec::new(),
-        })
-        .phrases
-        .push(Phrase {
-          text: phrasing,
-          vector,
-        });
-    }
-    Ok(Nodes { by_id })
-  }
-
   /// Whether a brain holds a live node.
   pub(super) async fn has_nodes(&self, conn: &mut PgConnection, brain_id: i64) -> Held<bool> {
     Ok(
@@ -463,7 +461,7 @@ impl Store {
 
   /// Every node scored against the turn: the greatest cosine of a piece with a phrasing, a matter also matched
   /// where the turn holds every stem of a phrasing or names it as a concept.
-  pub(super) fn matched(&self, nodes: Nodes, turn: Turned<'_>, vectors: &[Vec<f32>]) -> Matched {
+  pub(super) fn matched(&self, nodes: Arc<Nodes>, turn: Turned<'_>, vectors: &[Vec<f32>]) -> Matched {
     let rules: &Rules = &self.rules;
     let concepts: Vec<BTreeSet<String>> = turn.concepts.iter().map(|phrase| stems(phrase)).collect();
     let scores = nodes
@@ -473,13 +471,13 @@ impl Store {
       .map(|(id, node)| {
         let said = node.kind == MATTER
           && node.phrases.iter().any(|phrase| {
-            let mine = stems(&phrase.text);
-            !mine.is_empty() && (mine.is_subset(turn.stems) || concepts.contains(&mine))
+            let mine = &phrase.stems;
+            !mine.is_empty() && (mine.is_subset(turn.stems) || concepts.contains(mine))
           });
         let cosine = node
           .phrases
           .iter()
-          .filter_map(|phrase| phrase.vector.as_deref())
+          .filter_map(|phrase| phrase.vector.as_ref())
           .flat_map(|mine| vectors.iter().map(|piece| f64::from(dot(mine, piece))))
           .reduce(f64::max);
         (*id, if said { Some(1.0) } else { cosine })

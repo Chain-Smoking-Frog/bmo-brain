@@ -449,6 +449,9 @@ spoke, the words of the turn, what else the situation is about (`subjects`, such
 and `concepts`, phrases naming what is being done), the session's key and the moment it opened, and the budget.
 The brain answers a block and a list of what it chose.
 
+- **A brain is held in the process.** Its live rows and nodes are read whole once; after that a recall reads
+  again only the rows the store's triggers noted as changed since the last one looked, whichever connection
+  changed them.
 - **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
   already: of the core only the instructions its words match are printed, and a row handed before is left out
   rather than marked, after the searched part's cut.

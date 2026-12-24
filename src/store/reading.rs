@@ -1,66 +1,35 @@
-//! What a recall reads of a brain's live memories at once and reckons with in memory (docs/design.md,
-//! 「Recall」): each row's type, status, importance and time of writing and its links, read anew each time; its
-//! stems and its recall condition, which only a new row changes, kept by the row's id.
+//! What a recall reckons with of a brain's live memories and nodes, held in the process (docs/design.md,
+//! 「Recall」): read whole once, then only the rows the store noted as changed since the last recall looked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use regex::Regex;
 use sqlx::PgConnection;
 
-use super::Held;
+use super::matching::Nodes;
 use super::words::row_stems;
+use super::{Held, Store};
 
-/// What never changes of a row once written.
-#[derive(Debug)]
-struct Fixed {
-  stems: Arc<BTreeSet<String>>,
-  /// The recall condition, lowercased as a word is looked for in it.
-  condition: Option<String>,
-}
-
-/// A row not met before: its id, its stems, its text where it holds none yet, and its recall condition.
-type Unkept = (i64, Option<Vec<String>>, String, Option<String>);
-
-/// The rows' fixed parts read so far, by brain and row.
+/// The brains held so far.
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
-  brains: Mutex<HashMap<i64, HashMap<i64, Arc<Fixed>>>>,
-  /// The unit vector of each phrasing of a brain's nodes read so far, by its words.
-  phrases: Mutex<HashMap<i64, Phrases>>,
+  brains: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Option<Brain>>>>>,
 }
 
-type Phrases = HashMap<String, Arc<Vec<f32>>>;
-
-impl Kept {
-  pub(crate) fn phrases(&self, brain_id: i64) -> PhraseGuard<'_> {
-    let mut held = self.phrases.lock().unwrap_or_else(PoisonError::into_inner);
-    held.entry(brain_id).or_default();
-    PhraseGuard { held, brain_id }
-  }
+/// One brain as the last recall of it left it.
+#[derive(Debug)]
+struct Brain {
+  /// The oldest transaction still running when the changes were last looked for: every change not seen then is
+  /// noted under this one or a later one.
+  since: String,
+  /// The changes noted from then on that are applied already, by transaction and row.
+  applied: BTreeSet<(String, i64)>,
+  reading: Arc<Reading>,
+  nodes: Arc<Nodes>,
 }
 
-/// One brain's kept phrasing vectors, held under their lock.
-pub(crate) struct PhraseGuard<'a> {
-  held: MutexGuard<'a, HashMap<i64, Phrases>>,
-  brain_id: i64,
-}
-
-impl Deref for PhraseGuard<'_> {
-  type Target = Phrases;
-
-  fn deref(&self) -> &Phrases {
-    &self.held[&self.brain_id]
-  }
-}
-
-impl DerefMut for PhraseGuard<'_> {
-  fn deref_mut(&mut self) -> &mut Phrases {
-    self.held.entry(self.brain_id).or_default()
-  }
-}
-
+#[derive(Debug)]
 struct Row {
   kind: String,
   held: bool,
@@ -69,12 +38,29 @@ struct Row {
   created_at: i64,
   /// Its subjects, lowest id first.
   subjects: Vec<i64>,
-  fixed: Arc<Fixed>,
+  stems: Arc<BTreeSet<String>>,
+  /// The recall condition, lowercased as a word is looked for in it.
+  condition: Option<String>,
 }
 
-/// A brain's live memories as one recall reads them.
+/// A row as the store gives it: its id, type, status, importance, time of writing, whether it is held, its stems,
+/// its text where it has no stems yet, and its recall condition.
+type Stored = (i64, String, String, i16, i64, bool, Option<Vec<String>>, String, Option<String>);
+
+/// One node's call of a row to mind.
+#[derive(Debug, Clone, Copy)]
+struct Link {
+  node: i64,
+  declared: bool,
+  moved: bool,
+}
+
+/// A brain's live memories as a recall reads them.
+#[derive(Debug, Default)]
 pub(crate) struct Reading {
-  rows: BTreeMap<i64, Row>,
+  rows: BTreeMap<i64, Arc<Row>>,
+  /// The calls of active nodes on each live memory, lowest node first.
+  links: BTreeMap<i64, Arc<[Link]>>,
   /// The rows about each subject, lowest id first.
   about: HashMap<i64, Vec<i64>>,
   /// The nodes that call each row to mind, and the rows each node calls, lowest id first.
@@ -84,6 +70,56 @@ pub(crate) struct Reading {
   declared: BTreeSet<i64>,
   /// The ties a move gave an instruction, as (row, node): no road to it.
   muted: BTreeSet<(i64, i64)>,
+}
+
+impl Store {
+  /// A brain's live memories and nodes as they stand now. The connection's transaction has written nothing of
+  /// them, since what is read here is held past it.
+  pub(super) async fn held_brain(
+    &self,
+    conn: &mut PgConnection,
+    brain_id: i64,
+  ) -> Held<(Arc<Reading>, Arc<Nodes>)> {
+    let entry = {
+      let mut brains = self.reading.brains.lock().unwrap_or_else(PoisonError::into_inner);
+      brains.entry(brain_id).or_default().clone()
+    };
+    let mut held = entry.lock().await;
+    // Asked before any row is read, so a change committed in between is looked at again and never missed.
+    let (since, transactions, rows): (String, Vec<String>, Vec<i64>) = sqlx::query_as(
+      "SELECT pg_snapshot_xmin(pg_current_snapshot())::text, COALESCE(array_agg(xid::text), '{}'), \
+       COALESCE(array_agg(row_id), '{}') FROM recall_changes WHERE brain_id = $1 AND xid >= $2::text::xid8",
+    )
+    .bind(brain_id)
+    .bind(held.as_ref().map(|brain| brain.since.as_str()))
+    .fetch_one(&mut *conn)
+    .await?;
+    let applied: BTreeSet<(String, i64)> = transactions.into_iter().zip(rows).collect();
+    let model = self.vectors.model().unwrap_or_default();
+    let (reading, nodes) = match held.as_ref() {
+      Some(brain) => {
+        let changed: BTreeSet<i64> = applied.difference(&brain.applied).map(|(_, row)| *row).collect();
+        if changed.is_empty() {
+          (brain.reading.clone(), brain.nodes.clone())
+        } else {
+          let changed: Vec<i64> = changed.into_iter().collect();
+          let reading = brain.reading.after(conn, brain_id, Some(&changed)).await?;
+          (Arc::new(reading), brain.nodes.after(conn, brain_id, model, Some(&changed)).await?)
+        }
+      }
+      None => {
+        let reading = Reading::default().after(conn, brain_id, None).await?;
+        (Arc::new(reading), Arc::<Nodes>::default().after(conn, brain_id, model, None).await?)
+      }
+    };
+    *held = Some(Brain {
+      since,
+      applied,
+      reading: reading.clone(),
+      nodes: nodes.clone(),
+    });
+    Ok((reading, nodes))
+  }
 }
 
 /// Which rows a search or a walk may stand on: the active ones of a searched type, none written after the
@@ -114,117 +150,131 @@ fn lowered(text: &str) -> String {
 }
 
 impl Reading {
-  /// The brain's active and pending rows, the fixed parts of the ones not met before read and kept.
-  pub(crate) async fn of(conn: &mut PgConnection, kept: &Kept, brain_id: i64) -> Held<Self> {
-    let found: Vec<(i64, String, String, i16, i64, bool)> = sqlx::query_as(
-      "SELECT id, type, status, importance, created_at, held_by IS NOT NULL FROM memories WHERE brain_id = $1 \
-       AND NOT node AND status IN ('active', 'pending')",
-    )
-    .bind(brain_id)
-    .fetch_all(&mut *conn)
-    .await?;
-    let links: Vec<(i64, i64)> = sqlx::query_as(
+  /// This reading with the changed rows and the calls on or by them read again, or the brain read whole where
+  /// none are named.
+  async fn after(&self, conn: &mut PgConnection, brain_id: i64, changed: Option<&[i64]>) -> Held<Self> {
+    let (mut rows, mut links) = (self.rows.clone(), self.links.clone());
+    if let Some(changed) = changed {
+      let gone: BTreeSet<i64> = changed.iter().copied().collect();
+      rows.retain(|id, _| !gone.contains(id));
+      links.retain(|id, _| !gone.contains(id));
+      for calls in links.values_mut() {
+        if calls.iter().any(|link| gone.contains(&link.node)) {
+          *calls = calls.iter().copied().filter(|link| !gone.contains(&link.node)).collect();
+        }
+      }
+    }
+
+    let only = changed.map_or("", |_| "AND id = ANY($2)");
+    let sql = format!(
+      "SELECT id, type, status, importance, created_at, held_by IS NOT NULL, words, \
+       CASE WHEN words IS NULL THEN text ELSE '' END, recall_condition FROM memories \
+       WHERE brain_id = $1 AND NOT node AND status IN ('active', 'pending') {only}"
+    );
+    let mut query = sqlx::query_as(&sql).bind(brain_id);
+    if let Some(changed) = changed {
+      query = query.bind(changed);
+    }
+    let found: Vec<Stored> = query.fetch_all(&mut *conn).await?;
+
+    let only = changed.map_or("", |_| "AND m.id = ANY($2)");
+    let sql = format!(
       "SELECT ms.memory_id, ms.subject_id FROM memory_subjects ms JOIN memories m ON m.id = ms.memory_id \
-       WHERE m.brain_id = $1 AND m.status IN ('active', 'pending')",
-    )
-    .bind(brain_id)
-    .fetch_all(&mut *conn)
-    .await?;
-
-    let mut known: HashMap<i64, Arc<Fixed>> = {
-      let brains = kept.brains.lock().unwrap_or_else(PoisonError::into_inner);
-      let held = brains.get(&brain_id);
-      found.iter().filter_map(|row| Some((row.0, held?.get(&row.0)?.clone()))).collect()
-    };
-    let missing: Vec<i64> = found.iter().map(|row| row.0).filter(|id| !known.contains_key(id)).collect();
-    let mut unkept = BTreeSet::new();
-    if !missing.is_empty() {
-      let read: Vec<Unkept> = sqlx::query_as(
-        "SELECT id, words, CASE WHEN words IS NULL THEN text ELSE '' END, recall_condition \
-         FROM memories WHERE id = ANY($1)",
-      )
-      .bind(&missing)
-      .fetch_all(&mut *conn)
-      .await?;
-      for (id, words, text, condition) in read {
-        // A row written since this recall indexed the brain's words holds none yet: they are not kept.
-        let stems = match words {
-          Some(words) => words.into_iter().collect(),
-          None => {
-            unkept.insert(id);
-            row_stems(&text, condition.as_deref())
-          }
-        };
-        let fixed = Fixed {
-          stems: Arc::new(stems),
-          condition: condition.as_deref().map(lowered),
-        };
-        known.insert(id, Arc::new(fixed));
-      }
+       WHERE m.brain_id = $1 AND m.status IN ('active', 'pending') {only}"
+    );
+    let mut query = sqlx::query_as(&sql).bind(brain_id);
+    if let Some(changed) = changed {
+      query = query.bind(changed);
     }
-    let held = known
-      .iter()
-      .filter(|(id, _)| !unkept.contains(*id))
-      .map(|(id, fixed)| (*id, fixed.clone()))
-      .collect();
-    kept.brains.lock().unwrap_or_else(PoisonError::into_inner).insert(brain_id, held);
+    let linked: Vec<(i64, i64)> = query.fetch_all(&mut *conn).await?;
+    let mut subjects: HashMap<i64, Vec<i64>> = HashMap::new();
+    for (memory, subject) in linked {
+      subjects.entry(memory).or_default().push(subject);
+    }
 
-    let mut rows: BTreeMap<i64, Row> = found
-      .into_iter()
-      .filter_map(|(id, kind, status, importance, created_at, held)| {
-        let row = Row {
-          kind,
-          held,
-          active: status == "active",
-          importance,
-          created_at,
-          subjects: Vec::new(),
-          fixed: known.remove(&id)?,
-        };
-        Some((id, row))
-      })
-      .collect();
+    for (id, kind, status, importance, created_at, held, words, text, condition) in found {
+      let stems = match words {
+        Some(words) => words.into_iter().collect(),
+        None => row_stems(&text, condition.as_deref()),
+      };
+      let mut about = subjects.remove(&id).unwrap_or_default();
+      about.sort_unstable();
+      let row = Row {
+        kind,
+        held,
+        active: status == "active",
+        importance,
+        created_at,
+        subjects: about,
+        stems: Arc::new(stems),
+        condition: condition.as_deref().map(lowered),
+      };
+      rows.insert(id, Arc::new(row));
+    }
+
+    let only = changed.map_or("", |_| "AND (l.memory_id = ANY($2) OR l.node_id = ANY($2))");
+    let sql = format!(
+      "SELECT l.memory_id, l.node_id, l.declared IS NOT NULL, l.moved FROM memory_links l \
+       JOIN memories m ON m.id = l.memory_id JOIN memories n ON n.id = l.node_id WHERE m.brain_id = $1 \
+       AND m.status IN ('active', 'pending') AND n.status = 'active' AND l.relation = 'calls' {only}"
+    );
+    let mut query = sqlx::query_as(&sql).bind(brain_id);
+    if let Some(changed) = changed {
+      query = query.bind(changed);
+    }
+    let called: Vec<(i64, i64, bool, bool)> = query.fetch_all(&mut *conn).await?;
+    let mut read: HashMap<i64, Vec<Link>> = HashMap::new();
+    for (memory, node, declared, moved) in called {
+      read.entry(memory).or_default().push(Link {
+        node,
+        declared,
+        moved,
+      });
+    }
+    for (memory, mut calls) in read {
+      // A row whose node alone changed keeps its calls by the others.
+      calls.extend(links.get(&memory).into_iter().flat_map(|kept| kept.iter().copied()));
+      calls.sort_unstable_by_key(|link| link.node);
+      links.insert(memory, calls.into());
+    }
+    Ok(Self::over(rows, links))
+  }
+
+  /// The reading of these rows and calls, with what is looked up across them.
+  fn over(rows: BTreeMap<i64, Arc<Row>>, links: BTreeMap<i64, Arc<[Link]>>) -> Self {
     let mut about: HashMap<i64, Vec<i64>> = HashMap::new();
-    for (memory, subject) in links {
-      if let Some(row) = rows.get_mut(&memory) {
-        row.subjects.push(subject);
-        about.entry(subject).or_default().push(memory);
+    for (id, row) in &rows {
+      for subject in &row.subjects {
+        about.entry(*subject).or_default().push(*id);
       }
     }
-    let called: Vec<(i64, i64, bool, bool)> = sqlx::query_as(
-      "SELECT l.memory_id, l.node_id, l.declared IS NOT NULL, l.moved FROM memory_links l JOIN memories m ON m.id = l.memory_id \
-       JOIN memories n ON n.id = l.node_id WHERE m.brain_id = $1 AND m.status IN ('active', 'pending') \
-       AND n.status = 'active' AND l.relation = 'calls' ORDER BY l.memory_id, l.node_id",
-    )
-    .bind(brain_id)
-    .fetch_all(&mut *conn)
-    .await?;
     let (mut ties, mut tied): (HashMap<i64, Vec<i64>>, HashMap<i64, Vec<i64>>) = Default::default();
     let (mut declared, mut muted) = (BTreeSet::new(), BTreeSet::new());
-    for (memory, node, by_holder, moved) in called {
-      if by_holder {
-        declared.insert(memory);
-      }
+    for (memory, calls) in &links {
       let instruction = rows
-        .get(&memory)
+        .get(memory)
         .is_some_and(|row| row.held || matches!(row.kind.as_str(), "rule" | "situation"));
-      if moved && instruction {
-        muted.insert((memory, node));
-        continue;
+      for link in calls.iter() {
+        if link.declared {
+          declared.insert(*memory);
+        }
+        if link.moved && instruction {
+          muted.insert((*memory, link.node));
+          continue;
+        }
+        ties.entry(*memory).or_default().push(link.node);
+        tied.entry(link.node).or_default().push(*memory);
       }
-      ties.entry(memory).or_default().push(node);
-      tied.entry(node).or_default().push(memory);
     }
-    rows.values_mut().for_each(|row| row.subjects.sort_unstable());
-    about.values_mut().for_each(|memories| memories.sort_unstable());
-    Ok(Self {
+    Self {
       rows,
+      links,
       about,
       ties,
       tied,
       declared,
       muted,
-    })
+    }
   }
 
   /// The nodes that call a row to mind.
@@ -259,12 +309,12 @@ impl Reading {
 
   /// The stems of a live row.
   pub(crate) fn stems(&self, id: i64) -> Option<Arc<BTreeSet<String>>> {
-    self.rows.get(&id).map(|row| row.fixed.stems.clone())
+    self.rows.get(&id).map(|row| row.stems.clone())
   }
 
   /// How many live rows stand, and their mean number of stems.
   pub(crate) fn size(&self) -> (i64, f64) {
-    let total: usize = self.rows.values().map(|row| row.fixed.stems.len()).sum();
+    let total: usize = self.rows.values().map(|row| row.stems.len()).sum();
     let mean = if self.rows.is_empty() { 0.0 } else { total as f64 / self.rows.len() as f64 };
     (self.rows.len() as i64, mean)
   }
@@ -278,7 +328,7 @@ impl Reading {
   pub(crate) fn stem_fans(&self, stems: &BTreeSet<String>) -> BTreeMap<String, i64> {
     let mut fans: HashMap<&str, i64> = stems.iter().map(|stem| (stem.as_str(), 0)).collect();
     for row in self.rows.values() {
-      for stem in row.fixed.stems.iter() {
+      for stem in row.stems.iter() {
         if let Some(fan) = fans.get_mut(stem.as_str()) {
           *fan += 1;
         }
@@ -320,10 +370,10 @@ impl Reading {
     let mut found: Vec<(bool, f64, i16, i64)> = Vec::new();
     for (id, row) in self.rows.iter().filter(|(id, row)| offering.holds(**id, row)) {
       held_stems.clear();
-      held_stems.extend(row.fixed.stems.iter().filter_map(|stem| stem_at.get(stem.as_str()).copied()));
+      held_stems.extend(row.stems.iter().filter_map(|stem| stem_at.get(stem.as_str()).copied()));
       held_subjects.clear();
       held_subjects.extend(row.subjects.iter().filter_map(|subject| subject_at.get(subject).copied()));
-      let said = row.fixed.condition.as_deref().is_some_and(says);
+      let said = row.condition.as_deref().is_some_and(says);
       if !said && held_stems.is_empty() && held_subjects.is_empty() {
         continue;
       }

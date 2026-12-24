@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 12] = [
+const MIGRATED: [(i64, &str); 13] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -24,6 +24,7 @@ const MIGRATED: [(i64, &str); 12] = [
   (10, "nodes"),
   (11, "asks"),
   (12, "unlisted brains"),
+  (13, "recall pace"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -118,10 +119,10 @@ fn with_additions(laid: &str) -> String {
        CREATE UNIQUE INDEX memory_links_pkey ON public.memory_links USING btree (memory_id, node_id, relation), \
        CREATE INDEX memory_subjects_by_subject",
     )
-    .replace("search_counts.brain_id bigint", &format!("{PAIR_VERDICTS}, search_counts.brain_id bigint"))
+    .replace("search_counts.brain_id bigint", &format!("{PAIR_VERDICTS}, {RECALL_PACE}, search_counts.brain_id bigint"))
     .replace(
       "CREATE UNIQUE INDEX search_counts_pkey",
-      &format!("{PAIR_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
+      &format!("{PAIR_INDEXES}, {RECALL_INDEXES}, CREATE UNIQUE INDEX search_counts_pkey"),
     ) + ", " + TENDING_INDEXES
 }
 
@@ -132,6 +133,8 @@ const PAIR_VERDICTS: &str =
 const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , tendings.started_at bigint NO , tendings.ended_at bigint YES , tendings.counts jsonb NO '{}'::jsonb, tendings.compared_through bigint YES , tendings.through_ask bigint NO 0";
 const ASKS_INDEXES: &str = "CREATE INDEX asks_by_session ON public.asks USING btree (brain_id, session_key), CREATE INDEX asks_by_time ON public.asks USING btree (brain_id, at), CREATE UNIQUE INDEX asks_pkey ON public.asks USING btree (id)";
 const PAIR_INDEXES: &str = "CREATE INDEX pair_verdicts_by_second ON public.pair_verdicts USING btree (second_id), CREATE UNIQUE INDEX pair_verdicts_pkey ON public.pair_verdicts USING btree (first_id, second_id)";
+const RECALL_PACE: &str = "recall_changes.xid xid8 NO pg_current_xact_id(), recall_changes.brain_id bigint NO , recall_changes.row_id bigint NO , recall_times.id bigint NO , recall_times.brain_id bigint NO , recall_times.at bigint NO , recall_times.purpose text NO , recall_times.total_ms bigint NO , recall_times.reading_ms bigint NO , recall_times.embedding_ms bigint NO , recall_times.ranking_ms bigint NO , recall_times.choosing_ms bigint NO , recall_times.to_rank integer NO , recall_times.ranked integer NO , recall_times.by_meaning boolean YES , recall_times.outcome text NO ";
+const RECALL_INDEXES: &str = "CREATE INDEX recall_changes_by_brain ON public.recall_changes USING btree (brain_id, xid), CREATE INDEX recall_times_by_time ON public.recall_times USING btree (at), CREATE UNIQUE INDEX recall_times_pkey ON public.recall_times USING btree (id)";
 const TENDING_INDEXES: &str = "CREATE INDEX tendings_by_brain ON public.tendings USING btree (brain_id, started_at), CREATE UNIQUE INDEX tendings_pkey ON public.tendings USING btree (id)";
 
 // The record's table as the migrator makes it.

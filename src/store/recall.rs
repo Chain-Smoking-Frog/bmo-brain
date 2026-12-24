@@ -1,6 +1,7 @@
 //! What a turn is handed (docs/design.md, 「Recall」) and a session's fold.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bmo_brain_client::{Explained, Fold, Memory, Moment, Only, Probed, Recall, RecallAsk, RecallHealth};
@@ -394,8 +395,7 @@ impl Store {
     if !explain {
       index_words(&mut tx, brain_id).await?;
     }
-    let reading = Reading::of(&mut tx, &self.reading, brain_id).await?;
-    let nodes = self.read_nodes(&mut tx, brain_id).await?;
+    let (reading, nodes) = self.held_brain(&mut tx, brain_id).await?;
 
     // What a shared reading may stand on, its room read off the ask: this brain may hold no subject for it.
     let allowed = match reader {
@@ -653,7 +653,7 @@ impl Store {
     mut tx: Transaction<'static, Postgres>,
     watch: &mut Watch<'_>,
     mut embedding: Embedding,
-    nodes: Nodes,
+    nodes: Arc<Nodes>,
     turn: &TurnRead<'_>,
   ) -> Held<(Transaction<'static, Postgres>, Search)> {
     let TurnRead {
