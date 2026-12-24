@@ -57,7 +57,7 @@
 
     <UModal :open="moving !== null" :title="t('brain.schedule.move')" @update:open="(value: boolean) => value || moveGuard.leave()">
       <template #body>
-        <UFormField :label="t('brain.schedule.move_to')">
+        <UFormField :label="t('brain.schedule.move_to')" :error="refused || undefined">
           <UInput v-model="moveTo" type="datetime-local" class="w-full" />
         </UFormField>
       </template>
@@ -91,6 +91,7 @@ const island = useIsland(t);
 const status = ref<ScheduleStatus | null>(null);
 const failed = ref(false);
 const busy = ref(false);
+const refused = ref("");
 const editing = ref(false);
 const moving = ref<number | null>(null);
 const moveFrom = ref("");
@@ -105,6 +106,9 @@ async function read(): Promise<void> {
     if (id === props.memory.id) status.value = found;
     failed.value = false;
   } catch (error) {
+    // A promise just removed or closed answers not-found before its row is read again, which takes this away.
+    if (id !== props.memory.id || api.refusalCode(error) === "not-found") return;
+
     failed.value = true;
     island.fail(error, t("brain.error.read"));
   }
@@ -114,6 +118,7 @@ watch(
   () => [props.brainId, props.memory.id],
   () => {
     status.value = null;
+    failed.value = false;
     editing.value = false;
     moving.value = null;
     void read();
@@ -132,20 +137,26 @@ function written(memoryId: number): void {
   if (memoryId === props.memory.id) void read();
 }
 
-async function write(act: () => Promise<number>): Promise<void> {
+async function write(act: () => Promise<number>): Promise<boolean> {
   busy.value = true;
+  refused.value = "";
 
   try {
     written(await act());
+
+    return true;
   } catch (error) {
+    refused.value = api.refusalWords(error) ?? "";
     island.fail(error, t("brain.error.save"));
     await read();
+
+    return false;
   } finally {
     busy.value = false;
   }
 }
 
-function change(asked: Omit<ScheduleChange, "actorName">): Promise<void> {
+function change(asked: Omit<ScheduleChange, "actorName">): Promise<boolean> {
   return write(async () => (await api.changeSchedule(props.brainId, props.memory.id, asked)).memoryId);
 }
 
@@ -158,6 +169,7 @@ async function remove(): Promise<void> {
 function askMove(turn: number, shown: string): void {
   moveFrom.value = wallOfShown(shown);
   moveTo.value = moveFrom.value;
+  refused.value = "";
   moving.value = turn;
 }
 
@@ -172,7 +184,7 @@ const moveGuard = useCloseGuard(moveOpen, () => moveTo.value !== moveFrom.value,
 async function move(): Promise<void> {
   const turn = moving.value!;
 
-  await change({ action: "move", turn, to: moveTo.value });
-  moving.value = null;
+  // A refused move keeps what was typed, its reason under the field.
+  if (await change({ action: "move", turn, to: moveTo.value })) moving.value = null;
 }
 </script>

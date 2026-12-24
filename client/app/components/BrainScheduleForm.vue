@@ -45,6 +45,12 @@
           </UFormField>
         </template>
 
+        <!-- A condition typed in another language is saved in the English confirmed here. -->
+        <UFormField v-if="conditionWords.english.value !== null" :label="t('brain.label.translated_english')" :help="t('brain.hint.translated_english')">
+          <UTextarea v-model="conditionWords.english.value" :rows="2" autoresize class="w-full" />
+        </UFormField>
+        <p v-if="conditionWords.fault.value !== null" class="text-sm text-warning">{{ t(faultKey(conditionWords.fault.value)) }}</p>
+
         <p v-if="refused" class="break-words text-sm text-error" data-refused>{{ refused }}</p>
         <BrainReading v-if="preview" :schedule="preview.schedule" :reading="preview.reading" data-preview />
       </div>
@@ -52,7 +58,7 @@
     <template #footer>
       <div class="flex w-full justify-end gap-2">
         <UButton color="neutral" variant="ghost" :label="t('common.action.cancel')" @click="guard.leave()" />
-        <UButton data-schedule-save :label="t('common.action.save')" :loading="saving" :disabled="!changed || preview === null" @click="save" />
+        <UButton data-schedule-save :label="t('common.action.save')" :loading="saving || conditionWords.busy.value" :disabled="!changed || preview === null" @click="save" />
       </div>
     </template>
   </UModal>
@@ -62,6 +68,7 @@
 import { useCloseGuard } from "bmo-ui/app/domain/form-save";
 import BrainReading from "./BrainReading.vue";
 import * as api from "../domain/brain-api";
+import { faultKey, useEnglishWords } from "../domain/brain-reading";
 import { fieldsOf, takesTimes, UNITS, WEEKDAYS, weekdayName, withFields } from "../domain/brain-schedule";
 
 import type { ScheduleReading } from "../domain/brain-api";
@@ -97,6 +104,7 @@ const parsed = computed<Schedule | null>(() => {
     return null;
   }
 });
+const conditionWords = useEnglishWords(() => parsed.value?.condition ?? "");
 const fault = computed(() => (fields.value === null && parsed.value === null ? t("brain.schedule.json_fault") : undefined));
 
 watch(open, (value) => {
@@ -147,10 +155,15 @@ onBeforeUnmount(() => clearTimeout(resting));
 const guard = useCloseGuard(open, () => changed.value, t);
 
 async function save(): Promise<void> {
+  const schedule = preview.value!.schedule;
+  const condition = schedule.condition ? await conditionWords.ready() : null;
+
+  if (schedule.condition && condition === null) return;
+
   saving.value = true;
 
   try {
-    const written = await api.writeVersion(props.brainId, props.memoryId, { schedule: preview.value!.schedule });
+    const written = await api.writeVersion(props.brainId, props.memoryId, { schedule: condition === null ? schedule : { ...schedule, condition } });
 
     open.value = false;
     emit("saved", written.id);
