@@ -13,6 +13,7 @@ use sqlx::PgConnection;
 
 use super::brains::brain_of;
 use super::duplicates::{CANDIDATES, CANDIDATES_MOST, Found, Listed, Verdict};
+use super::nodes::hold_brain;
 use super::vectors::{cut, dot, row_text, unit};
 use super::versions::EARLIER_THAN_LIVE;
 use super::words::{index_words, overlap, row_stems};
@@ -126,6 +127,7 @@ impl Store {
   /// and unseen, and so would the order that follows a closed one.
   pub async fn settle_conflicts(&self, brain_id: i64, body: &ConflictsSettled) -> Held<i64> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     brain_of(&mut tx, brain_id).await?;
     if body.verdict == OrderVerdict::Told {
       told_of(&mut tx, brain_id, &body.pairs).await?;

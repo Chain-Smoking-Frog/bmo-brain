@@ -992,6 +992,32 @@ async fn a_paused_order_and_the_other_of_a_pair_told_of_worded_anew_at_once_stay
   reopened_alone(client, brain, (good, paused)).await;
 }
 
+#[tokio::test]
+async fn a_verdict_waits_for_its_brain_before_it_locks_an_order() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let verse = held_order(client, brain, owners(VERSE, 1_000)).await.id;
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+  let mut holding = PgConnection::connect(&served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; SELECT id FROM brains FOR UPDATE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  let released = async {
+    locked_out(&mut watching, 1).await;
+    sqlx::raw_sql("SELECT id FROM memories FOR UPDATE NOWAIT; COMMIT")
+      .execute(&mut holding)
+      .await
+      .unwrap();
+  };
+  let (answer, ()) = tokio::join!(settled(&served, brain, [verse, never], "told"), released);
+
+  assert_eq!(answer, (200, Some(1)));
+}
+
 const WHY: &str = "contradicts a later rule";
 
 /// A live order held back by `writer-a` for `WHY`.
@@ -1656,6 +1682,20 @@ async fn a_promise_near_words_no_held_back_order_says_any_longer_stands_near_non
     assert_eq!(injected(client, brain, file).await, (1, 1, 1));
     assert_eq!(near(brain).await, None, "{agent}");
   }
+
+  // Worded back by the file itself, whichever of the two stands first.
+  let after = file("agent-f", [order(key, VERSE), order(None, VERSE)]).await;
+  let before = file("agent-g", [order(None, VERSE), order(key, VERSE)]).await;
+  for (agent, file) in [("agent-h", after), ("agent-i", before)] {
+    let brain = brain_for(client, agent).await;
+    let held = held_order(client, brain, order(key, VERSE)).await;
+    let anew = client.memory_version(brain, held.id, &worded(NEVER, 2_000)).await.unwrap();
+    assert_eq!(injected(client, brain, file).await, (1, 1, 1));
+    let back = keyed(client, brain).await;
+    assert_eq!((back.text.as_str(), hold_of(&back)), (VERSE, HELD));
+    let near = near(brain).await;
+    assert!([anew.id, back.id].map(|id| Some(id.into())).contains(&near), "{agent}: {near:?}");
+  }
 }
 
 #[tokio::test]
@@ -1682,20 +1722,6 @@ async fn a_promise_near_a_row_passed_over_never_stands_near_a_live_order_of_its_
       ..memory("fact", tune, 5, &[])
     };
     client.memory_add(source, &promise).await.unwrap();
-
-  // Worded back by the file itself, whichever of the two stands first.
-  let after = file("agent-f", [order(key, VERSE), order(None, VERSE)]).await;
-  let before = file("agent-g", [order(None, VERSE), order(key, VERSE)]).await;
-  for (agent, file) in [("agent-h", after), ("agent-i", before)] {
-    let brain = brain_for(client, agent).await;
-    let held = held_order(client, brain, order(key, VERSE)).await;
-    let anew = client.memory_version(brain, held.id, &worded(NEVER, 2_000)).await.unwrap();
-    assert_eq!(injected(client, brain, file).await, (1, 1, 1));
-    let back = keyed(client, brain).await;
-    assert_eq!((back.text.as_str(), hold_of(&back)), (VERSE, HELD));
-    let near = near(brain).await;
-    assert!([anew.id, back.id].map(|id| Some(id.into())).contains(&near), "{agent}: {near:?}");
-  }
     client.export(source, &ExportQuery::default()).await.unwrap()
   };
 
@@ -1715,32 +1741,6 @@ async fn a_promise_near_a_row_passed_over_never_stands_near_a_live_order_of_its_
   assert_eq!(saying(client, other, tune).await.remove(0).schedule, None);
 }
 
-#[tokio::test]
-async fn a_brain_file_older_than_the_schedules_leaves_the_schedule_of_the_row_it_writes_over() {
-  let served = Served::new().await;
-  let client = &served.client;
-  let order = |text: &str, rules: Option<Schedule>| NewMemory {
-    key: Some("rules:verse".to_owned()),
-    schedule: rules,
-    ..owners(text, 1_000)
-  };
-  let daily = schedule(serde_json::json!([{ "every": { "unit": "day" } }]));
-  let file = of_shape_seven(&file_of(client, "agent-b", &order(NEVER, None)).await);
-
-  let live = brain_of(client).await;
-  let standing = client.memory_add(live, &order(VERSE, Some(daily.clone()))).await.unwrap();
-  let held = brain_for(client, "agent-c").await;
-  let waiting = held_order(client, held, order(VERSE, Some(daily))).await;
-  for (brain, before) in [(live, standing), (held, waiting)] {
-    assert_eq!(injected(client, brain, file.clone()).await, (0, 1, 0));
-    let row = keyed(client, brain).await;
-    assert_eq!((row.text.as_str(), row.status), (NEVER, before.status));
-    assert!(row.schedule.is_some() && row.schedule == before.schedule, "{:?}", row.schedule);
-  }
-}
-
-#[tokio::test]
-async fn a_rule_near_a_row_a_brain_file_does_not_bring_is_left_out_and_the_rest_goes_in() {
 /// A promise under the key `promises:lute`.
 fn lute(rules: serde_json::Value) -> NewMemory {
   NewMemory {
@@ -1863,6 +1863,32 @@ async fn a_brain_file_whose_promise_would_lean_on_itself_here_is_read_in_and_the
   assert_eq!(refused(client.inject(source, file).await).0, 400);
 }
 
+#[tokio::test]
+async fn a_brain_file_older_than_the_schedules_leaves_the_schedule_of_the_row_it_writes_over() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let order = |text: &str, rules: Option<Schedule>| NewMemory {
+    key: Some("rules:verse".to_owned()),
+    schedule: rules,
+    ..owners(text, 1_000)
+  };
+  let daily = schedule(serde_json::json!([{ "every": { "unit": "day" } }]));
+  let file = of_shape_seven(&file_of(client, "agent-b", &order(NEVER, None)).await);
+
+  let live = brain_of(client).await;
+  let standing = client.memory_add(live, &order(VERSE, Some(daily.clone()))).await.unwrap();
+  let held = brain_for(client, "agent-c").await;
+  let waiting = held_order(client, held, order(VERSE, Some(daily))).await;
+  for (brain, before) in [(live, standing), (held, waiting)] {
+    assert_eq!(injected(client, brain, file.clone()).await, (0, 1, 0));
+    let row = keyed(client, brain).await;
+    assert_eq!((row.text.as_str(), row.status), (NEVER, before.status));
+    assert!(row.schedule.is_some() && row.schedule == before.schedule, "{:?}", row.schedule);
+  }
+}
+
+#[tokio::test]
+async fn a_rule_near_a_row_a_brain_file_does_not_bring_is_left_out_and_the_rest_goes_in() {
   let served = Served::new().await;
   let client = &served.client;
   let source = brain_of(client).await;
