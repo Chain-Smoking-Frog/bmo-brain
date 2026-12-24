@@ -248,7 +248,9 @@ reach the brain at the address and with the token the data root's `env/brain.env
 (「Its tool」), the data root `BMO_DATA_DIR` names or `~/.local/share/bmo/data`, and where neither `BMO_DATA_DIR`
 nor `HOME` is set they say so and exit 1; where that file does not stand,
 they say so and exit 0, so a deployment on a machine with no brain goes on; a file that stands but does not
-read, or names no `BRAIN_ADDRESS` or no `BRAIN_TOKEN`, is refused naming what is missing and exits 1. Where a
+read, or names no `BRAIN_ADDRESS` or no `BRAIN_TOKEN`, is refused naming what is missing and exits 1. A call
+nothing answers, as while the brain restarts, is made again for up to 60 seconds before it is said and exits 1;
+an answered one is not. Where a
 holder's own key is read from `env/identity`, that key goes first and a refusal of 401 or 403 sends the call once
 more under the file's token. A declaration no brain stands to hold
 yet, which the brain answers 409, as on a machine just installed before its first agent's brain is made, is said

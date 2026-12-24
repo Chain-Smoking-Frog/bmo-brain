@@ -3,11 +3,19 @@
 //! routes, at the address and with the token the data root's env file holds, the file the brain's tool reads.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use bmo_brain_client::{BrainClient, ClientFailure};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::time::{Instant, sleep};
 
 use crate::tool_env::{ADDRESS_VARIABLE, ENV_FILE, TOKEN_VARIABLE};
+
+// Outlasts the restart a brain's own deployment makes, several times over.
+const UNANSWERED_LIMIT: Duration = Duration::from_secs(60);
+// Short beside a restart, so a step goes on soon after the brain is back.
+const ASK_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 /// A holder's set as its file declares it.
 #[derive(Debug, Deserialize)]
@@ -147,10 +155,38 @@ fn client(
   bearer: String,
   fallback: Option<String>,
   verb: &str,
-) -> Result<bmo_brain_client::BrainClient, Outcome> {
-  bmo_brain_client::BrainClient::new(&reach.address, bearer)
+) -> Result<BrainClient, Outcome> {
+  BrainClient::new(&reach.address, bearer)
     .map(|client| client.with_fallback(fallback))
     .map_err(|why| said(format!("holder {verb}: the brain's address does not read: {why}"), 1))
+}
+
+// The call made as the holder, again while nothing answers it and the limit has not passed, each time through a
+// new client: the road to the brain is chosen as a client is built.
+async fn asked<T>(
+  root: &Path,
+  holder: &str,
+  reach: &Reach,
+  verb: &str,
+  call: impl AsyncFn(BrainClient) -> Result<T, ClientFailure>,
+) -> Result<Result<T, ClientFailure>, Outcome> {
+  let started = Instant::now();
+  let mut waiting_said = false;
+
+  loop {
+    let client = client(reach, bearer(root, holder, reach), fallback(root, holder, reach), verb)?;
+
+    match call(client).await {
+      Err(why @ ClientFailure::Unreachable(_)) if started.elapsed() < UNANSWERED_LIMIT => {
+        if !waiting_said {
+          waiting_said = true;
+          eprintln!("holder {verb}: {why}; asking again for up to {}s", UNANSWERED_LIMIT.as_secs());
+        }
+        sleep(ASK_AGAIN_AFTER).await;
+      }
+      answer => return Ok(answer),
+    }
+  }
 }
 
 /// The holder's set the file declares, stood on the brain.
@@ -187,17 +223,13 @@ pub async fn declare_at(root: &Path, file: &Path) -> Outcome {
       0,
     );
   };
-  let client = match client(
-    &reach,
-    bearer(root, &held.held_by, &reach),
-    fallback(root, &held.held_by, &reach),
-    "declare",
-  ) {
-    Ok(client) => client,
-    Err(outcome) => return outcome,
-  };
+  let answer =
+    match asked(root, &held.held_by, &reach, "declare", async |client| client.declare(&body).await).await {
+      Ok(answer) => answer,
+      Err(outcome) => return outcome,
+    };
 
-  match client.declare(&body).await {
+  match answer {
     Ok(_) => said(
       format!("holder declare: {} stands with {} memories", held.held_by, held.memories.len()),
       0,
@@ -233,12 +265,13 @@ pub async fn withdraw_at(root: &Path, key: &str) -> Outcome {
       0,
     );
   };
-  let client = match client(&reach, bearer(root, key, &reach), fallback(root, key, &reach), "withdraw") {
-    Ok(client) => client,
-    Err(outcome) => return outcome,
-  };
+  let answer =
+    match asked(root, key, &reach, "withdraw", async |client| client.holder_withdraw(key).await).await {
+      Ok(answer) => answer,
+      Err(outcome) => return outcome,
+    };
 
-  match client.holder_withdraw(key).await {
+  match answer {
     Ok(_) => said(format!("holder withdraw: {key} withdrawn"), 0),
     Err(why) => said(format!("holder withdraw: {why}"), 1),
   }

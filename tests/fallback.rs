@@ -2,6 +2,7 @@
 //! first, and once more under the old token on a 401 or 403, never a third time.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
@@ -11,6 +12,7 @@ use bmo_brain::holder::{declare_at, withdraw_at};
 use bmo_brain_client::{BrainClient, BrainsQuery, ClientFailure, Declared, Withdrawn};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::time::Instant;
 
 const KEY: &str = "secret-key-unit-a";
 const OLD: &str = "secret-old-token";
@@ -26,6 +28,15 @@ struct Brain {
 /// A stand-in brain admitting the bearers named, refusing every other with `refuses_with`, and keeping the bearer and
 /// the body length of each request it got.
 async fn stand_in(
+  admits: &[&'static str],
+  refuses_with: StatusCode,
+) -> (String, Brain, tokio::task::JoinHandle<()>) {
+  stand_in_at("127.0.0.1:0", admits, refuses_with).await
+}
+
+/// As `stand_in`, listening at `address`.
+async fn stand_in_at(
+  address: &str,
   admits: &[&'static str],
   refuses_with: StatusCode,
 ) -> (String, Brain, tokio::task::JoinHandle<()>) {
@@ -68,7 +79,7 @@ async fn stand_in(
     refuses_with,
     seen: Arc::default(),
   };
-  let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let listener = TcpListener::bind(address).await.unwrap();
   let base = format!("http://{}", listener.local_addr().unwrap());
   let app = Router::new()
     .route("/brains", get(answer))
@@ -200,4 +211,57 @@ async fn a_holder_without_a_key_calls_once_under_the_token() {
   assert_eq!(bearers(&brain), [OLD]);
   assert!(!withdrawn.line.contains(OLD), "{}", withdrawn.line);
   serving.abort();
+}
+
+/// An address nothing listens at, so a call to it is refused.
+async fn closed_address() -> String {
+  TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().to_string()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_holder_command_waits_for_a_brain_that_answers_late() {
+  const DOWN: Duration = Duration::from_secs(10);
+
+  for verb in ["declare", "withdraw"] {
+    let address = closed_address().await;
+    let root = data_root(&format!("late-{verb}"), &format!("http://{address}"));
+    let file = root.join("holder.toml");
+    std::fs::write(&file, "held_by = \"unit-a\"\n").unwrap();
+    let started = Instant::now();
+    let starting = tokio::spawn(async move {
+      tokio::time::sleep(DOWN).await;
+      stand_in_at(&address, &[KEY], StatusCode::FORBIDDEN).await
+    });
+
+    let outcome = match verb {
+      "declare" => declare_at(&root, &file).await,
+      _ => withdraw_at(&root, "unit-a").await,
+    };
+
+    assert_eq!(outcome.code, 0, "{}", outcome.line);
+    assert!(started.elapsed() >= DOWN);
+    let (_, brain, serving) = starting.await.unwrap();
+    assert_eq!(bearers(&brain), [KEY]);
+    serving.abort();
+  }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_holder_command_gives_up_on_a_brain_that_never_answers() {
+  let root = data_root("never", &format!("http://{}", closed_address().await));
+  let file = root.join("holder.toml");
+  std::fs::write(&file, "held_by = \"unit-a\"\n").unwrap();
+
+  for verb in ["declare", "withdraw"] {
+    let started = Instant::now();
+
+    let outcome = match verb {
+      "declare" => declare_at(&root, &file).await,
+      _ => withdraw_at(&root, "unit-a").await,
+    };
+
+    assert_eq!(outcome.code, 1, "{}", outcome.line);
+    assert!(outcome.line.contains("the brain did not answer"), "{}", outcome.line);
+    assert!(started.elapsed() >= Duration::from_secs(60));
+  }
 }
