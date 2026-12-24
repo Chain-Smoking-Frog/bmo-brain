@@ -854,8 +854,9 @@ judged on the brain's own record.
   layer or its release condition, since that revives nothing. A row that said something else and would take the
   held-back words is passed over and stands as it was.
 - **A promise near a row passed over stands near what says the same.** That is the live row of its key where it says
-  the same words, else the order held back that says them now. It never stands near a row that says something else,
-  whatever its key and whatever that row said in an earlier version, nor near an order the file itself words anew.
+  the same words, else the order held back that says them once the file is read in, so one the file words into them
+  counts and one it words out of them does not. It never stands near a row that says something else, whatever its key
+  and whatever that row said in an earlier version.
   Where no row says the same, that rule is left out, and the schedule with it where nothing else is left of it.
 - **A live promise a row of the file is written over keeps its own schedule** where the file's holds such a rule, or a
   rule that, by what the brain's rows lean on now, would lead back to the promise itself. Neither refuses the file. A
