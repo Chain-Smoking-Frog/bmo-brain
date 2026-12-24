@@ -1150,7 +1150,9 @@ a `pending` row does not ring, and an org brain takes none.
   memory rows, then the schedules. One that spans brains, for an anchor, a signal, a year of holidays or a room's new
   number, takes the brains in the order of their ids. For the first three it lists the promises anew once it holds the
   brains, so one written there meanwhile is reckoned too; one in a brain it does not hold is not. A signal counts as
-  heard once the brains are held, so a promise there that was read past its moment while it waited still hears it. The
+  heard once the brains are held, so a promise there that was read past its moment while it waited still hears it. A
+  ring or a change of a schedule that waited behind a signal counts as made once that signal was heard, and a change
+  that waited behind a ring reads no turn again that the ring told, so one signal rings a promise once. The
   list of a brain's schedules and the delivery of a telling take no brain lock. A telling is looked at once more right
   before it is sent, and one no longer owed, its order held back or closed meanwhile, is not sent.
 - **Signals** are what a unit says happened: an id, an event, its subjects, its moment and the agent that did

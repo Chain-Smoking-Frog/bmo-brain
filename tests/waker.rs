@@ -664,3 +664,93 @@ async fn a_signal_reaches_a_promise_written_as_it_is_taken() {
     assert_eq!(world.status(promise).await.standing, RunStanding::Due);
   }
 }
+
+#[tokio::test]
+async fn a_ring_that_waited_behind_a_signal_tells_of_it_once_and_loses_none_told_late() {
+  let world = World::new().await;
+  let deployed = json!({ "rules": [{ "on": { "event": "deployed", "each": true } }] });
+  world.promise("Look at the deployment", deployed).await;
+  let now = bmo_brain::store::now;
+  let early = now();
+  world.signal("first", "deployed", vec![], early + 1, None).await;
+  world.pass(now() + 1).await;
+  assert_eq!(world.said().len(), 1);
+
+  world.signal("second", "deployed", vec![], now() + 1, None).await;
+  let mut holding = PgConnection::connect(&world.served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+  sqlx::raw_sql(&format!("BEGIN; SELECT id FROM brains WHERE id = {} FOR UPDATE", world.brain))
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  // One told late, its moment read past already, one new, and the ring, each waiting behind the one before.
+  let asked = now() + 1;
+  let rung = async {
+    locked_out(&mut watching, 2).await;
+    tokio::join!(world.served.store.ring(asked), async {
+      locked_out(&mut watching, 3).await;
+      sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+    })
+  };
+  let new = async {
+    let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+    locked_out(&mut watching, 1).await;
+    world.signal("new", "deployed", vec![], asked, None).await
+  };
+  let (_, _, (rung, ())) = tokio::join!(world.signal("late", "deployed", vec![], early, None), new, rung);
+  rung.unwrap();
+
+  world.pass(now() + MINUTE).await;
+  world.pass(now() + MINUTE).await;
+  let said = world.said();
+  assert_eq!(said.len(), 2, "{said:?}");
+  assert!(said[1].contains("missed before it: 2"), "{said:?}");
+}
+
+#[tokio::test]
+async fn an_edit_that_waited_behind_a_signal_or_its_ring_leaves_it_told_once() {
+  for ringing in [false, true] {
+    let world = World::new().await;
+    let mut either = daily();
+    let deployed = json!({ "on": { "event": "deployed", "each": true } });
+    either["rules"].as_array_mut().unwrap().push(deployed);
+    let promise = world.promise("Look at the deployment", either).await;
+    let now = bmo_brain::store::now;
+    world.signal("first", "deployed", vec![], now() + 1, None).await;
+    let mut holding = PgConnection::connect(&world.served.address()).await.unwrap();
+    let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+    sqlx::raw_sql(&format!("BEGIN; SELECT id FROM brains WHERE id = {} FOR UPDATE", world.brain))
+      .execute(&mut holding)
+      .await
+      .unwrap();
+
+    let asked = now() + 1;
+    let ring = async {
+      if ringing {
+        world.served.store.ring(asked).await.unwrap();
+      }
+    };
+    let skipped = async {
+      let mut watching = PgConnection::connect(&world.served.address()).await.unwrap();
+      let before = if ringing { 2 } else { 1 };
+      locked_out(&mut watching, before).await;
+      tokio::join!(world.changed(promise, ScheduleAction::Skip), async {
+        locked_out(&mut watching, before + 1).await;
+        sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+      })
+    };
+    let waiting = async {
+      locked_out(&mut watching, 1).await;
+      tokio::join!(ring, skipped)
+    };
+    tokio::join!(world.signal("second", "deployed", vec![], asked, None), waiting);
+
+    world.pass(now() + MINUTE).await;
+    world.pass(now() + MINUTE).await;
+    let said = world.said();
+    assert_eq!(said.len(), 1, "{ringing}: {said:?}");
+    assert!(said[0].contains("missed before it: 1"), "{ringing}: {said:?}");
+    assert_eq!(world.next_at(promise).await, Some(moment(2, "09:00")));
+  }
+}

@@ -59,13 +59,14 @@ pub struct Owed {
 }
 
 /// The turns due under `state` written as one telling and the schedule moved past them; false where none is
-/// due or one is still owed.
+/// due or one is still owed. A signal among them may have been heard after `at`, while the brain was waited for:
+/// the ring then counts as of when it was heard, so the signal is not read as told late and rung again.
 pub(super) async fn ring_state(
   conn: &mut PgConnection,
   brain_id: i64,
   lineage: i64,
   state: &State,
-  at: i64,
+  mut at: i64,
 ) -> Held<bool> {
   let owed: bool = sqlx::query_scalar(
     "SELECT EXISTS (SELECT 1 FROM schedule_tellings WHERE lineage_id = $1 AND state = 'owed')",
@@ -97,6 +98,7 @@ pub(super) async fn ring_state(
     }
     rules.extend(due.rules.iter().copied());
     after = due.at;
+    at = read.heard_by(after).map_or(at, |heard| heard.max(at));
     passed += 1;
     last = Some(due);
     // Past the most counted, the walk leaps to the last hour for the latest turn.

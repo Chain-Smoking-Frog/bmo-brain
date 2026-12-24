@@ -228,6 +228,24 @@ impl Source {
   }
 }
 
+impl Facts {
+  /// The moment a signal counts from.
+  fn moment(&self, noted: &Noted) -> i64 {
+    self.marks.map_or(noted.at, |marks| {
+      // One from before the rules were set counts from when they were; one told late, its moment already
+      // read past, counts from when it was told.
+      let at = noted.at.max(marks.settled_at + 1);
+      if at <= marks.cursor && noted.heard_at > marks.read_at { noted.heard_at } else { at }
+    })
+  }
+
+  /// When the last of the signals that count from `until` or earlier was heard.
+  pub fn heard_by(&self, until: i64) -> Option<i64> {
+    let behind = self.signals.iter().filter(|noted| self.moment(noted) <= until);
+    behind.map(|noted| noted.heard_at).max()
+  }
+}
+
 impl Context for Facts {
   fn lineage(&self) -> i64 {
     self.seed
@@ -253,12 +271,7 @@ impl Context for Facts {
       .filter(|noted| signal.subjects.iter().all(|subject| noted.subjects.0.contains(subject)))
       .map(|noted| Heard {
         id: noted.id.clone(),
-        at: self.marks.map_or(noted.at, |marks| {
-          // One from before the rules were set counts from when they were; one told late, its moment already
-          // read past, counts from when it was told.
-          let at = noted.at.max(marks.settled_at + 1);
-          if at <= marks.cursor && noted.heard_at > marks.read_at { noted.heard_at } else { at }
-        }),
+        at: self.moment(noted),
       })
       .collect();
     heard.sort_by_key(|heard| heard.at);
@@ -658,8 +671,8 @@ async fn stop(conn: &mut PgConnection, lineage: i64) -> Held<()> {
 }
 
 /// One lineage's state made what its rows now say: running where its live row is an active one carrying a
-/// schedule, stopped otherwise. A schedule that changed, or one starting again, is read from `at`; one that
-/// stands as it was goes on from where it was, its counts kept while its rules are.
+/// schedule, stopped otherwise. A schedule that changed, or one starting again, is read from `at`, or from where it
+/// was already read to; one that stands as it was goes on from where it was, its counts kept while its rules are.
 async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -> Held<()> {
   let row = stands(conn, brain_id, lineage).await?.filter(Stands::live);
   let mut state = state_of(conn, lineage).await?;
@@ -680,12 +693,15 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   let resumed = state
     .as_ref()
     .filter(|state| state.standing != name_of(RunStanding::Stopped) && state.schedule.0 == schedule);
+  // `at` may be older than the last reading, which held the brain first: what that one read is not read again.
+  let cursor = state.as_ref().map_or(at, |state| state.cursor.max(at));
+  let read_at = state.as_ref().map_or(at, |state| state.read_at.max(at));
   let started = State {
     seed: state.as_ref().map_or(lineage, |state| state.seed),
     rules: Json(schedule.rules.clone()),
-    settled_at: kept.map_or(at, |state| state.settled_at),
-    cursor: resumed.map_or(at, |state| state.cursor),
-    read_at: resumed.map_or(at, |state| state.read_at),
+    settled_at: kept.map_or(cursor, |state| state.settled_at),
+    cursor: resumed.map_or(cursor, |state| state.cursor),
+    read_at: resumed.map_or(read_at, |state| state.read_at),
     told: kept.map_or_else(Json::default, |state| state.told.clone()),
     done: kept.map_or_else(Json::default, |state| state.done.clone()),
     open: kept.and_then(|state| state.open.clone()),
