@@ -105,10 +105,11 @@ async fn instruction(store: &Store, receiver: &Receiver, owed: &Owed, at: i64) -
   Ok(body)
 }
 
-/// Every telling owed at `at` tried once.
+/// Every telling owed at `at` tried once, less those no longer owed as their turn comes.
 pub async fn deliver(store: &Store, receiver: &Receiver, at: i64) -> Held<()> {
   for owed in store.owed_tellings(at).await? {
     let sent = match instruction(store, receiver, &owed, at).await {
+      Ok(_) if !store.still_owed(&owed).await? => continue,
       Ok(body) => receiver.instruct(&body).await,
       Err(why) => Err(why),
     };

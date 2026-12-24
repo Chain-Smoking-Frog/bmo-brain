@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use bmo_brain::receiver::{Receiver, WAIT};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 /// The status that answers nothing at all.
@@ -24,10 +25,12 @@ pub const PRIVATE_ROOM: i64 = 770;
 struct Gate {
   asked: Arc<Mutex<Vec<Value>>>,
   status: Arc<AtomicU16>,
+  held: Arc<watch::Sender<bool>>,
 }
 
 async fn instructions(State(gate): State<Gate>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
   gate.asked.lock().unwrap().push(body);
+  gate.held.subscribe().wait_for(|held| !held).await.unwrap();
   let status = gate.status.load(Ordering::SeqCst);
   if status == SILENT {
     std::future::pending::<()>().await;
@@ -56,6 +59,7 @@ impl StandIn {
     let gate = Gate {
       asked: Arc::default(),
       status: Arc::new(AtomicU16::new(200)),
+      held: Arc::new(watch::Sender::new(false)),
     };
     let router = axum::Router::new()
       .route("/instructions", post(instructions))
@@ -97,6 +101,15 @@ impl StandIn {
   /// Every instruction from now on is answered with `status`.
   pub fn answers(&self, status: u16) {
     self.gate.status.store(status, Ordering::SeqCst);
+  }
+
+  /// Every instruction from now on is answered only once released.
+  pub fn hold(&self) {
+    self.gate.held.send_replace(true);
+  }
+
+  pub fn release(&self) {
+    self.gate.held.send_replace(false);
   }
 
   /// The instructions posted, in order.

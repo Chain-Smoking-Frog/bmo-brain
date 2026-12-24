@@ -513,6 +513,33 @@ async fn an_order_held_back_owes_no_telling_then_nor_once_approved() {
 }
 
 #[tokio::test]
+async fn an_order_held_back_or_closed_while_another_is_told_is_not_told_itself() {
+  let world = World::new().await;
+  world.written("rule", "Water the plants", daily()).await;
+  let held = world.written("rule", "Open the shop", daily()).await;
+  let closed = world.written("rule", "Sweep the yard", daily()).await;
+  let store = &world.served.store;
+  let nine = moment(1, "09:00");
+  store.ring(nine).await.unwrap();
+  assert_eq!(store.owed_tellings(nine).await.unwrap().len(), 3);
+
+  world.receiver.hold();
+  let receiver = world.receiver.receiver();
+  let moved = async {
+    until(|| world.receiver.asked().len() == 1).await;
+    world.moved(held, MemoryStatus::Pending).await;
+    world.moved(closed, MemoryStatus::Invalidated).await;
+    world.receiver.release();
+  };
+  let (delivered, ()) = tokio::join!(waker::deliver(store, &receiver, nine), moved);
+
+  delivered.unwrap();
+  let said = world.said();
+  assert_eq!(said.len(), 1, "{said:?}");
+  assert!(said[0].contains("Water the plants"), "{said:?}");
+}
+
+#[tokio::test]
 async fn a_promise_near_an_order_held_back_waits_for_its_approval_and_is_not_closed() {
   let world = World::new().await;
   let order = world.written("rule", "Open the shop", daily()).await;

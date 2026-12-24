@@ -298,6 +298,20 @@ impl Store {
     )
   }
 
+  /// Whether a telling listed before is owed yet: its memory may have been held back or closed since.
+  pub async fn still_owed(&self, owed: &Owed) -> Held<bool> {
+    Ok(
+      sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 {OWED} AND t.lineage_id = $1 AND t.turn = $2 AND t.nth = $3)"
+      ))
+      .bind(owed.lineage_id)
+      .bind(&owed.turn)
+      .bind(owed.nth)
+      .fetch_one(&self.pool)
+      .await?,
+    )
+  }
+
   /// When the next telling put off is to be tried.
   pub async fn next_retry(&self) -> Held<Option<i64>> {
     Ok(
