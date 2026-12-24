@@ -95,6 +95,31 @@ fn added_turns_ring_beside_the_rules_and_after_them() {
   );
 }
 
+#[test]
+fn a_change_takes_out_or_moves_an_added_turn() {
+  let world = World::default();
+  let changed = |changes: Value| {
+    settled(json!({
+      "rules": [{ "at": ["2026-12-26T09:00"] }],
+      "also": ["2026-12-25T09:00", "2026-12-26T09:00"],
+      "changes": changes
+    }))
+  };
+  let (added, both) = (at("2026-12-25 09:00"), at("2026-12-26 09:00"));
+
+  let skipped = changed(json!([{ "turn": added }, { "turn": both }]));
+  assert_eq!(first(&skipped, written(), &world), Next::Ended);
+
+  let moved = changed(json!([{ "turn": added, "to": "2026-12-27T10:00" }, { "turn": both }]));
+  let found = turns(&moved, written(), 2, &world);
+  assert_eq!(found.len(), 1);
+  assert_eq!((found[0].at, &found[0].name), (at("2026-12-27 10:00"), &Name::At(added)));
+  let Next::Due(due) = first(&moved, added, &world) else {
+    panic!("the moved turn is lost")
+  };
+  assert_eq!(due.at, at("2026-12-27 10:00"));
+}
+
 /// The last listed date is over before the working day its turn moved to.
 #[test]
 fn a_turn_moved_past_the_last_listed_date_still_rings() {

@@ -188,7 +188,7 @@ impl Scan<'_> {
     let moved = self.schedule.changes.iter().filter_map(|change| {
       let at = times::instant(self.zone, change.to?.0);
       let rules = self.giving(change.turn);
-      (at > after && !rules.is_empty()).then_some(Due {
+      (at > after && (!rules.is_empty() || self.adds(change.turn))).then_some(Due {
         name: Name::At(change.turn),
         at,
         rules,
@@ -197,7 +197,7 @@ impl Scan<'_> {
     });
     let added = self.schedule.also.iter().filter_map(|also| {
       let at = times::instant(self.zone, also.0);
-      (at > after).then_some(Due {
+      (at > after && !self.is_changed(&Name::At(at))).then_some(Due {
         name: Name::At(at),
         at,
         rules: BTreeSet::new(),
@@ -208,6 +208,10 @@ impl Scan<'_> {
     moved
       .chain(added)
       .min_by(|one, other| (one.at, &one.name).cmp(&(other.at, &other.name)))
+  }
+
+  fn adds(&self, turn: i64) -> bool {
+    self.schedule.also.iter().any(|also| times::instant(self.zone, also.0) == turn)
   }
 
   /// The rules that give a turn of this name which `except` leaves.
