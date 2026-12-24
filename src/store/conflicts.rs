@@ -122,7 +122,8 @@ impl Store {
   }
 
   /// The pairs of orders judged alike, answered with how many of them are two rows of this brain. A pair is `told`
-  /// only where one of its orders is held back or fixed: two left as they are would stand settled and unseen.
+  /// only where both of its orders are live and one is held back or fixed: two left as they are would stand settled
+  /// and unseen, and so would the order that follows a closed one.
   pub async fn settle_conflicts(&self, brain_id: i64, body: &ConflictsSettled) -> Held<i64> {
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
@@ -278,21 +279,35 @@ async fn orders_judged(conn: &mut PgConnection, brain_id: i64) -> Held<Vec<Verdi
   )
 }
 
-/// Refuses the pairs where one is two rows of the brain, neither held back nor fixed. The rows stay locked, so no
-/// approval passes between this reading and the verdict; the lock lets a verdict that names them be written.
+/// Refuses the pairs where one is two rows of the brain, either of them no longer live or neither held back nor
+/// fixed. The rows stay locked, so no approval passes between this reading and the verdict; the lock lets a verdict
+/// that names them be written.
 async fn told_of(conn: &mut PgConnection, brain_id: i64, pairs: &[[i64; 2]]) -> Held<()> {
-  let kept: BTreeMap<i64, bool> = sqlx::query_as(
-    "SELECT id, fixed OR (status = 'pending' AND pending_by IS NOT NULL) FROM memories \
+  let rows: Vec<(i64, bool, String, Option<i64>)> = sqlx::query_as(
+    "SELECT id, fixed OR (status = 'pending' AND pending_by IS NOT NULL), status, superseded_by FROM memories \
      WHERE brain_id = $1 AND id = ANY($2) ORDER BY id FOR NO KEY UPDATE",
   )
   .bind(brain_id)
   .bind(pairs.as_flattened())
   .fetch_all(conn)
-  .await?
-  .into_iter()
-  .collect();
+  .await?;
+  let rows: BTreeMap<i64, _> = rows.into_iter().map(|row| (row.0, row)).collect();
   for [one, other] in pairs {
-    if one != other && kept.get(one) == Some(&false) && kept.get(other) == Some(&false) {
+    let (Some(first), Some(second)) = (rows.get(one), rows.get(other)) else {
+      continue;
+    };
+    if one == other {
+      continue;
+    }
+    for (id, _, status, follower) in [first, second] {
+      if !["active", "pending"].contains(&status.as_str()) {
+        let followed = follower.map_or(String::new(), |by| format!(", followed by memory {by}"));
+        return Err(Fault::Conflict(format!(
+          "Memory {id} is {status}{followed}; a pair is told only while both its orders are live."
+        )));
+      }
+    }
+    if !first.1 && !second.1 {
       return Err(Fault::Conflict(format!(
         "Neither memory {one} nor memory {other} is held back or fixed; hold one back before the pair is told."
       )));

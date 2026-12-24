@@ -15,7 +15,9 @@ use super::conflicts::{ORDER_TYPES, reopen, reopen_as};
 use super::filter::{Filter, order, push_page};
 use super::layers::layer_of;
 use super::misses::Asked;
-use super::nodes::{Link, inherit, link, links_by_row, node_text, not_always, succeed, unlinked};
+use super::nodes::{
+  Link, hold_brain, inherit, link, links_by_row, node_text, not_always, succeed, unlinked,
+};
 use super::orgs::{
   About, Given, Marks, PROPOSAL, about_row, heads_only, judged, people_among, person_rule, proposes,
 };
@@ -549,6 +551,7 @@ impl Store {
   /// A new version of a memory, superseding the version named.
   pub async fn memory_version(&self, brain_id: i64, id: i64, body: &MemoryVersion) -> Held<Memory> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let memory = self.version_in(&mut tx, brain_id, id, body, now(), false, &[], &[]).await?;
     self.commit(tx).await?;
     Ok(memory)
@@ -720,6 +723,7 @@ impl Store {
   /// One row written over several, each merged row superseded by it.
   pub async fn memory_merge(&self, brain_id: i64, body: &MemoryMerge) -> Held<Memory> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let memory = self.merge_in(&mut tx, brain_id, body, now()).await?;
     self.commit(tx).await?;
     Ok(memory)
@@ -920,6 +924,7 @@ impl Store {
     by_person: bool,
   ) -> Held<Memory> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let brain = brain_of(&mut tx, brain_id).await?;
     let row = self.row_of(&mut tx, brain_id, id, true).await?;
     let about = about_row(&mut tx, &row).await?;
@@ -1027,6 +1032,7 @@ impl Store {
     }
     let at = now();
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let brain = brain_of(&mut tx, brain_id).await?;
     let closed = self.row_of(&mut tx, brain_id, id, true).await?;
     let about = about_row(&mut tx, &closed).await?;
@@ -1112,6 +1118,7 @@ impl Store {
   pub async fn memory_fix(&self, brain_id: i64, id: i64, body: &MemoryFix) -> Held<Memory> {
     given("actorName", &body.actor_name)?;
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let brain = brain_of(&mut tx, brain_id).await?;
     let row = self.row_of(&mut tx, brain_id, id, true).await?;
     let about = about_row(&mut tx, &row).await?;
@@ -1124,6 +1131,7 @@ impl Store {
   /// A live memory's fix lifted. The route lets the console's caller alone reach this.
   pub async fn memory_unfix(&self, brain_id: i64, id: i64) -> Held<Memory> {
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let row = self.row_of(&mut tx, brain_id, id, true).await?;
     let memory = self.fix_in(&mut tx, &row, false).await?;
     self.commit(tx).await?;

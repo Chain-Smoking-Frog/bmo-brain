@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 use super::brains::{brain_of, event_scope};
 use super::conflicts::{Said, held_wordings, reopen_as};
 use super::nodes::{
-  ALWAYS_KEY, Embedded, Link, hold_nodes, inherit, link, links_by_row, node_kind, node_text, say,
+  ALWAYS_KEY, Embedded, Link, hold_brain, inherit, link, links_by_row, node_kind, node_text, say,
   standing_node,
 };
 use super::orgs::{About, Marks, PERSON, person_rule};
@@ -445,7 +445,7 @@ async fn inject_nodes(
   if nodes.is_empty() {
     return Ok(map);
   }
-  hold_nodes(conn, brain.id).await?;
+  hold_brain(conn, brain.id).await?;
   for node in nodes {
     node_kind(&node.kind)?;
     for text in &node.phrasings {
@@ -807,6 +807,7 @@ impl Store {
 
     let at = now();
     let mut tx = self.begin().await?;
+    hold_brain(&mut tx, brain_id).await?;
     let brain = brain_of(&mut tx, brain_id).await?;
     let mut injected = Injected {
       subjects_added: 0,

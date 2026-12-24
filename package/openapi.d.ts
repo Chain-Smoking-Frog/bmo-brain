@@ -1061,7 +1061,8 @@ export interface components {
             /** @description The order given first. */
             first: components["schemas"]["Order"];
             /**
-             * @description Whether the owner was told of the pair and one of the two has since been approved, unfixed or worded anew.
+             * @description Whether the owner was told of the pair and one of the two has since been approved, unfixed, worded anew or
+             *     replaced.
              * @default false
              */
             reopened: boolean;
@@ -1081,7 +1082,7 @@ export interface components {
         };
         /**
          * @description Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken
-         *     only of a pair with an order held back or fixed.
+         *     only of a pair both live, with an order held back or fixed.
          */
         ConflictsSettled: {
             /** @description Each pair as its two memory ids. */

@@ -161,8 +161,9 @@ pub(crate) async fn standing_node(
   )
 }
 
-/// A brain's nodes held against every other writer until the transaction ends, so two writers make one node.
-pub(crate) async fn hold_nodes(conn: &mut PgConnection, brain_id: i64) -> Held<()> {
+/// A brain held against every other writer that takes it until the transaction ends, so two writers make one node.
+/// A write that changes a standing row takes it too, before it locks a row or publishes an event.
+pub(crate) async fn hold_brain(conn: &mut PgConnection, brain_id: i64) -> Held<()> {
   sqlx::query("SELECT id FROM brains WHERE id = $1 FOR NO KEY UPDATE")
     .bind(brain_id)
     .execute(&mut *conn)
@@ -500,7 +501,7 @@ impl Store {
     let mut tx = self.begin().await?;
     let brain = brain_of(&mut tx, brain_id).await?;
     heads_only(&brain, body.standing, "node")?;
-    hold_nodes(&mut tx, brain_id).await?;
+    hold_brain(&mut tx, brain_id).await?;
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     if let Some(id) = standing_node(&mut tx, brain_id, &body.kind, &words).await? {
       return Err(Fault::Conflict(format!("Node {id} says that already.")));
@@ -605,6 +606,7 @@ impl Store {
     memory_id: i64,
     standing: Option<Standing>,
   ) -> Held<()> {
+    hold_brain(conn, brain_id).await?;
     let brain = brain_of(conn, brain_id).await?;
     let row = self.row_of(conn, brain_id, memory_id, true).await?;
     let about = about_row(conn, &row).await?;

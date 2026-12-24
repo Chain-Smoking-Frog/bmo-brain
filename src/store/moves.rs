@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection};
 
 use super::brains::{brain_of, event_scope};
-use super::nodes::{ALWAYS_KEY, Link, NODE_ACTOR, hold_nodes, link, standing_node, unlinked};
+use super::nodes::{ALWAYS_KEY, Link, NODE_ACTOR, hold_brain, link, standing_node, unlinked};
 use super::rows::{link_subjects, subject_ids_of};
 use super::subjects::{subject_found_or_made, subject_id};
 use super::vectors::{dot, unit};
@@ -499,7 +499,7 @@ impl Store {
     let embedded = self.embed_words(words.clone()).await;
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut tx = self.begin().await?;
-    hold_nodes(&mut tx, brain.id).await?;
+    hold_brain(&mut tx, brain.id).await?;
     if let Some(id) = standing_node(&mut tx, brain.id, &node.kind, &words).await? {
       return Ok(id);
     }
@@ -525,13 +525,13 @@ impl Store {
       came.done += 1;
       return Ok(());
     }
+    hold_brain(&mut tx, row.brain).await?;
     let stands = self.row_of(&mut tx, row.brain, row.memory, true).await?;
     if stands.node || !stands.status()?.is_live() || row_fingerprint(&stands) != row.was {
       came.changed += 1;
       return Ok(());
     }
     if row.always {
-      hold_nodes(&mut tx, row.brain).await?;
       let at = now();
       let stood: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM memories WHERE brain_id = $1 AND key = $2 AND status = 'active')",
@@ -626,6 +626,7 @@ impl Store {
       came.done += 1;
       return Ok(());
     }
+    hold_brain(&mut tx, same.brain).await?;
     let mut rows = Vec::new();
     for (id, was) in &same.memories {
       let row = self.row_of(&mut tx, same.brain, *id, true).await?;
@@ -799,7 +800,7 @@ impl Store {
       if !row.status()?.is_live() {
         continue;
       }
-      hold_nodes(&mut tx, row.brain_id).await?;
+      hold_brain(&mut tx, row.brain_id).await?;
       if unlinked(&mut tx, *node).await.is_err() {
         came.left += 1;
         continue;

@@ -241,7 +241,7 @@
           },
           "reopened": {
             "default": false,
-            "description": "Whether the owner was told of the pair and one of the two has since been approved, unfixed or worded anew.",
+            "description": "Whether the owner was told of the pair and one of the two has since been approved, unfixed, worded anew or\nreplaced.",
             "type": "boolean"
           },
           "second": {
@@ -280,7 +280,7 @@
         "type": "object"
       },
       "ConflictsSettled": {
-        "description": "Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken\nonly of a pair with an order held back or fixed.",
+        "description": "Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken\nonly of a pair both live, with an order held back or fixed.",
         "properties": {
           "pairs": {
             "description": "Each pair as its two memory ids.",

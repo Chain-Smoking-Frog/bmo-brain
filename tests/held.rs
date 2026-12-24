@@ -6,11 +6,12 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainClient, BrainKind, Declaration, DeclaredMemory, Holder, HolderReach, HoldersQuery, MemoriesQuery,
-  MemoryVersion, NewBrain, NewMemory, RecallAsk, Restoration, SubjectKey,
+  BrainClient, BrainKind, ConflictsQuery, ConflictsSettled, Declaration, DeclaredMemory, Holder,
+  HolderReach, HoldersQuery, MemoriesQuery, MemoryVersion, NewBrain, NewMemory, OrderVerdict, RecallAsk,
+  Restoration, SubjectKey,
 };
 use bmo_brain_client::{MemoryMerge, MemoryMove, MemoryStatus};
-use support::{CONSOLE_TOKEN, Served, labels, refused};
+use support::{CONSOLE_TOKEN, Served, console, labels, refused, subject};
 
 /// A row of one holder's set, as a declaration carries it.
 fn declared(key: &str, text: &str) -> DeclaredMemory {
@@ -255,6 +256,58 @@ async fn a_declaration_that_rewrites_one_row_closes_the_row_it_stands_for() {
   assert_eq!(past.items.len(), 1);
   assert_eq!(past.items[0].reason.as_deref(), Some("holder-replaced"));
   assert_eq!(past.items[0].held_by.as_deref(), Some("holder-a"));
+}
+
+#[tokio::test]
+async fn a_row_its_holder_words_anew_takes_on_the_pair_the_owner_was_told_of() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = agent_brain(client, "account-a", "agent-a").await;
+  let about_room = |text: &str| DeclaredMemory {
+    subjects: vec![subject("room", "room:a")],
+    ..declared("club-answers", text)
+  };
+  let standing = async || {
+    let query = MemoriesQuery {
+      held: Some(true),
+      status: Some("active".to_owned()),
+      ..Default::default()
+    };
+    client.memories(brain, &query).await.unwrap().items.remove(0).id
+  };
+  let verse = NewMemory {
+    kind: "rule".to_owned(),
+    text: "Answer the lantern club in verse.".to_owned(),
+    subjects: vec![subject("room", "room:a")],
+    actor_name: "writer-a".to_owned(),
+    valid_from: Some(1_000),
+    ..Default::default()
+  };
+  let verse = client.memory_add(brain, &verse).await.unwrap().id;
+  let held_back = MemoryMove {
+    reason: Some("contradicts a declared row".to_owned()),
+    ..moved_to(MemoryStatus::Pending)
+  };
+  client.memory_move(brain, verse, &held_back).await.unwrap();
+  declare(client, "holder-a", vec![about_room("Never answer the lantern club in verse.")]).await;
+  let told = ConflictsSettled {
+    pairs: vec![[verse, standing().await]],
+    verdict: OrderVerdict::Told,
+  };
+  assert_eq!(client.conflicts_settled(brain, &told).await.unwrap().recorded_count, 1);
+
+  declare(client, "holder-a", vec![about_room("Do not answer the lantern club in verse.")]).await;
+  console(&served)
+    .memory_move(brain, verse, &moved_to(MemoryStatus::Active))
+    .await
+    .unwrap();
+
+  let pairs = client.conflicts(brain, &ConflictsQuery::default()).await.unwrap();
+  let found: Vec<_> = pairs
+    .iter()
+    .map(|pair| (pair.first.memory.id, pair.second.memory.id, pair.reopened))
+    .collect();
+  assert_eq!(found, [(verse, standing().await, true)]);
 }
 
 #[tokio::test]

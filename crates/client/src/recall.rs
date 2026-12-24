@@ -797,7 +797,8 @@ pub struct ConflictCandidate {
   pub vector_similarity: Option<f64>,
   /// The Jaccard overlap of their stems.
   pub word_share: f64,
-  /// Whether the owner was told of the pair and one of the two has since been approved, unfixed or worded anew.
+  /// Whether the owner was told of the pair and one of the two has since been approved, unfixed, worded anew or
+  /// replaced.
   #[serde(default)]
   pub reopened: bool,
 }
@@ -826,7 +827,7 @@ impl OrderVerdict {
 }
 
 /// Pairs of orders judged alike, so that no later reading offers them while neither order changes. `told` is taken
-/// only of a pair with an order held back or fixed.
+/// only of a pair both live, with an order held back or fixed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConflictsSettled {

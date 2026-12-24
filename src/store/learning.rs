@@ -10,10 +10,11 @@ use std::collections::BTreeSet;
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, given};
+use super::conflicts::reopen_as;
 use super::cues::{Cues, cue_order};
 use super::filter::HELD_AT;
 use super::misses::Asked;
-use super::nodes::{Embedded, Link, MATTER, Resolved, SITUATION, categories, hold_nodes, standing_node};
+use super::nodes::{Embedded, Link, MATTER, Resolved, SITUATION, categories, hold_brain, standing_node};
 use super::orgs::{PROPOSAL, heads_only, judged_by_keys, proposes};
 use super::shared;
 use super::sheets::written_type;
@@ -258,9 +259,11 @@ impl Store {
     let embedded = self.embed_words(words.into_iter().collect()).await;
     let mut tx = self.begin().await?;
     let brain = brain_of(&mut tx, brain_id).await?;
-    // Held before anything is published, the order every writer of a node takes its locks in.
-    if wanted.iter().any(|(.., wants)| !wants.is_empty()) {
-      hold_nodes(&mut tx, brain_id).await?;
+    // Held before anything is locked or published, the order every writer of a node or a standing row takes its
+    // locks in.
+    let makes_nodes = wanted.iter().any(|(.., wants)| !wants.is_empty());
+    if makes_nodes || body.strengthens.is_some() || !body.replaces.is_empty() {
+      hold_brain(&mut tx, brain_id).await?;
     }
     let standing = judged_by_keys(&mut tx, brain_id, body.standing, &body.subjects, body.shared).await?;
     let proposal = proposes(&brain, standing);
@@ -476,6 +479,7 @@ impl Store {
         )
         .await?
     };
+    reopen_as(&mut tx, &learned.invalidated_ids, memory.id).await?;
     if let Some(session) = &body.session_key {
       mark(&mut tx, brain_id, session, &[memory.id], at).await?;
     }

@@ -6,10 +6,11 @@ use crate::support;
 
 use bmo_brain_client::{
   BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
-  DuplicatesQuery, ExportQuery, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus,
-  MemoryVersion, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall, RecallAsk, RecallPart,
-  Restoration, SubjectKey,
+  DuplicatesQuery, ExportQuery, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove,
+  MemoryStatus, MemoryVersion, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall, RecallAsk,
+  RecallPart, Restoration, SubjectKey,
 };
+use sqlx::{Connection, PgConnection};
 use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, refused, subject};
 
 fn memory(kind: &str, text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
@@ -802,6 +803,162 @@ async fn an_order_a_brain_file_words_anew_while_held_back_comes_back_once_approv
   assert_eq!(pairs.len(), 1, "{pairs:?}");
   assert_eq!((pairs[0].first.memory.id, pairs[0].second.memory.id), (taken, never));
   assert!(pairs[0].reopened);
+}
+
+/// An order about `room:a` learned in the place of these, and the row it was written as.
+async fn learned_over(client: &BrainClient, brain: i64, text: &str, source: &str, replaces: &[i64]) -> i64 {
+  let body: Learning = serde_json::from_value(serde_json::json!({
+    "type": "rule",
+    "text": text,
+    "subjects": [{ "type": "room", "key": "room:a" }],
+    "source": source,
+    "replaces": replaces,
+    "actorName": "writer-a",
+  }))
+  .unwrap();
+  let learned = client.learn(brain, &body).await.unwrap();
+  assert_eq!(learned.invalidated_ids, replaces);
+  learned.written.unwrap().id
+}
+
+/// Asserts that this pair alone waits to be judged, as one its owner was told of before.
+async fn reopened_alone(client: &BrainClient, brain: i64, pair: (i64, i64)) {
+  let pairs = conflicts(client, brain).await;
+  let found: Vec<_> = pairs
+    .iter()
+    .map(|found| (found.first.memory.id, found.second.memory.id, found.reopened))
+    .collect();
+  assert_eq!(found, [(pair.0, pair.1, true)]);
+}
+
+const NOT: &str = "Do not answer the lantern club in verse.";
+
+fn from_agent(order: NewMemory) -> NewMemory {
+  NewMemory {
+    labels: labels(&[("source", "own")]),
+    ..order
+  }
+}
+
+#[tokio::test]
+async fn an_order_learned_in_the_place_of_one_told_of_takes_its_pairs_on() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let approval = moved_to(MemoryStatus::Active, None);
+
+  // The order beside the one held back is replaced, whoever the new one comes from.
+  for (agent, source) in [("agent-a", "owner"), ("agent-b", "own")] {
+    let brain = brain_for(client, agent).await;
+    let verse = held_order(client, brain, from_agent(owners(VERSE, 1_000))).await.id;
+    let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+    assert_eq!(settled(&served, brain, [verse, never], "told").await, (200, Some(1)));
+    let not = learned_over(client, brain, NOT, source, &[never]).await;
+    assert!(conflicts(client, brain).await.is_empty(), "{source}");
+    console(&served).memory_move(brain, verse, &approval).await.unwrap();
+    reopened_alone(client, brain, (verse, not)).await;
+  }
+
+  // The order held back is itself learned anew.
+  let brain = brain_for(client, "agent-c").await;
+  let verse = held_order(client, brain, owners(VERSE, 1_000)).await.id;
+  let never = client.memory_add(brain, &from_agent(owners(NEVER, 2_000))).await.unwrap().id;
+  assert_eq!(settled(&served, brain, [verse, never], "told").await, (200, Some(1)));
+  let good = learned_over(client, brain, "Answer the lantern club in good verse.", "own", &[verse]).await;
+  reopened_alone(client, brain, (never, good)).await;
+
+  // Two orders told of with the same one are replaced by one.
+  let brain = brain_for(client, "agent-d").await;
+  let verse = held_order(client, brain, owners(VERSE, 1_000)).await.id;
+  let never = client.memory_add(brain, &from_agent(owners(NEVER, 2_000))).await.unwrap().id;
+  let prose = from_agent(owners("Answer the lantern club in prose.", 3_000));
+  let prose = client.memory_add(brain, &prose).await.unwrap().id;
+  for other in [never, prose] {
+    assert_eq!(settled(&served, brain, [verse, other], "told").await, (200, Some(1)));
+  }
+  let not = learned_over(client, brain, NOT, "own", &[never, prose]).await;
+  console(&served).memory_move(brain, verse, &approval).await.unwrap();
+  reopened_alone(client, brain, (verse, not)).await;
+
+  // The order beside a fixed one is replaced, and both are followed at once.
+  let brain = brain_for(client, "agent-e").await;
+  let fixed = NewMemory {
+    fixed: Some(true),
+    ..owners(VERSE, 1_000)
+  };
+  let fixed = client.memory_add(brain, &fixed).await.unwrap().id;
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+  assert_eq!(settled(&served, brain, [fixed, never], "told").await, (200, Some(1)));
+  let not = learned_over(client, brain, NOT, "own", &[never]).await;
+  reopened_alone(client, brain, (fixed, not)).await;
+}
+
+#[tokio::test]
+async fn a_pair_is_told_only_while_both_its_orders_are_live() {
+  let served = Served::new().await;
+  let client = &served.client;
+  for (agent, by_version) in [("agent-a", true), ("agent-b", false)] {
+    let brain = brain_for(client, agent).await;
+    let verse = held_order(client, brain, from_agent(owners(VERSE, 1_000))).await.id;
+    let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+    let not = if by_version {
+      client.memory_version(brain, never, &worded(NOT, 3_000)).await.unwrap().id
+    } else {
+      learned_over(client, brain, NOT, "own", &[never]).await
+    };
+
+    assert_eq!(settled(&served, brain, [verse, never], "told").await, (409, None), "{agent}");
+    assert_eq!(settled(&served, brain, [verse, not], "told").await, (200, Some(1)), "{agent}");
+
+    let approval = moved_to(MemoryStatus::Active, None);
+    console(&served).memory_move(brain, verse, &approval).await.unwrap();
+    reopened_alone(client, brain, (verse, not)).await;
+  }
+}
+
+#[tokio::test]
+async fn both_orders_of_a_pair_told_of_are_worded_anew_at_once_and_stay_a_pair() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let verse = held_order(client, brain, from_agent(owners(VERSE, 1_000))).await.id;
+  let never = client.memory_add(brain, &owners(NEVER, 2_000)).await.unwrap().id;
+  assert_eq!(settled(&served, brain, [verse, never], "told").await, (200, Some(1)));
+  let mut holding = PgConnection::connect(&served.address()).await.unwrap();
+  let mut watching = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::raw_sql("BEGIN; LOCK TABLE order_verdicts IN SHARE MODE")
+    .execute(&mut holding)
+    .await
+    .unwrap();
+
+  let (good, not) = (worded("Answer the lantern club in good verse.", 3_000), worded(NOT, 4_000));
+  // Neither goes on before both wait, so each holds what it locked first.
+  let released = async {
+    let from = std::time::Instant::now();
+    loop {
+      let waiting: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      )
+      .fetch_one(&mut watching)
+      .await
+      .unwrap();
+      if waiting == 2 {
+        break;
+      }
+      assert!(from.elapsed().as_secs() < 60, "{waiting} wait");
+      tokio::task::yield_now().await;
+    }
+    sqlx::raw_sql("COMMIT").execute(&mut holding).await.unwrap();
+  };
+  let (good, not, ()) = tokio::join!(
+    client.memory_version(brain, verse, &good),
+    client.memory_version(brain, never, &not),
+    released,
+  );
+
+  let (good, not) = (good.unwrap().id, not.unwrap().id);
+  let approval = moved_to(MemoryStatus::Active, None);
+  console(&served).memory_move(brain, good, &approval).await.unwrap();
+  reopened_alone(client, brain, (good, not)).await;
 }
 
 const WHY: &str = "contradicts a later rule";

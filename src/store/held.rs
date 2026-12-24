@@ -12,8 +12,9 @@ use bmo_brain_client::{
 use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
+use super::conflicts::reopen_as;
 use super::nodes::{
-  ALWAYS_KEY, Embedded, Link, MATTER, SITUATION, hold_nodes, links_by_row, node_text, standing_node,
+  ALWAYS_KEY, Embedded, Link, MATTER, SITUATION, hold_brain, links_by_row, node_text, standing_node,
 };
 use super::rows::keyed_row;
 use super::sheets::written_type;
@@ -184,9 +185,9 @@ impl Store {
       }));
     }
 
-    // Every brain's nodes held before anything is published, the order every writer of a node takes its locks in.
+    // Every brain held before anything is published, the order every writer of a node takes its locks in.
     for brain_id in &brains {
-      hold_nodes(&mut tx, *brain_id).await?;
+      hold_brain(&mut tx, *brain_id).await?;
     }
 
     // The set leaves every brain its reach no longer takes in, and the reach is kept for a brain made later.
@@ -269,6 +270,7 @@ impl Store {
         // declaration names none.
         if let Some(old) = held {
           inherit_held(&mut tx, old.id, id, declared_ties(memory).is_some()).await?;
+          reopen_as(&mut tx, &[old.id], id).await?;
           let row = self.member_of(&mut tx, brain_id, id).await?;
           publish(&mut tx, "memory.marked", Some(&event_scope(brain_id)), &row).await?;
         }
@@ -430,7 +432,7 @@ impl Store {
       return Ok(vec![]);
     }
     let brain = brain_of(&mut *tx, brain_id).await?;
-    hold_nodes(&mut *tx, brain_id).await?;
+    hold_brain(&mut *tx, brain_id).await?;
     let mut links = Vec::with_capacity(ties.len());
     for (kind, words) in ties {
       let node = match declared_node(&mut *tx, brain_id, kind, words).await? {
