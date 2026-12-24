@@ -62,8 +62,16 @@ for the next page. `labels` is your own metadata, strings to strings, which the 
   `pending` with a `reason` holds a live `rule` or `situation` back until a person approves it in the console;
   `active` approves a row first written `pending`.
 - **Settle orders that contradict:** `brain_conflicts` answers the pairs of the owner's orders that may, the one given
-  first as `first`. Hold back the older of two that do and always tell the owner; record the pair with
-  `brain_conflicts_settled`, `told` then, or `together` where both can be kept.
+  first as `first` (`givenAt` and `wordings` say when; a `writtenAt` much later than its `at` is a wording dated back or
+  brought by a brain file). Talking with the owner, hold back the older of two that do, tell them in that turn, then
+  record the pair with `brain_conflicts_settled` as `told`. In a sleep, or any turn the owner does not read, keep this
+  order: write the notice first (a `rule` about the owner, `source` `inferred`, saying which order is held back and for
+  which), then hold the older back, then record `told`. A fixed order is told of and not held back. Record `together`
+  where both can be kept.
+- **A pair marked `reopened` is the owner's to decide:** they were told of it, and since then the held-back order was
+  approved, a fix lifted or one of the two worded anew. Hold nothing back on your own again; ask them, in a sleep by
+  one notice where none about the two stands yet. Then hold back the one that gives way and record `told`, record
+  `together`, or close the one that ended. `brain_conflicts` with `verdict` lists the live pairs settled so.
 - **Consolidate when the recall says it is due:** `brain_unconsolidated` reads the episodes highest priority
   first, `brain_learn` writes what they come to with the episodes under `grounds`, and `brain_consolidated`
   marks them.
@@ -84,5 +92,7 @@ A failure comes back as a tool error whose text is JSON: `status`, `code` and `e
 | `bad-request` | fix the argument the `error` names and call again |
 | `unauthorized` | the server's token is wrong or missing: tell the harness's owner; no call succeeds until it is fixed |
 | `not-found` | nothing has that id or key: find it again with `brain_brains`, `brain_subjects` or `brain_memories_list` |
+| `conflict` on `brain_conflicts_settled` | neither order of a pair named `told` is held back or fixed: hold the older back first, or record `together`; nothing was recorded |
+| `conflict` naming a row held back | it takes no fix and no other type; what the owner said is learned anew with its id under `replaces`, not `strengthens` |
 | `conflict` | the row is not live, or a holder keeps it (the `error` names the holder): read the live version and act on it; never write over a holder's row |
 | `failed` | the service failed: call once more, then report the `error` |

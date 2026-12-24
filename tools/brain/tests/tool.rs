@@ -545,6 +545,25 @@ async fn a_pair_of_live_orders_is_settled_through_the_tool_by_a_verdict_it_knows
   let settled = asleep.call("brain_settled", json!({ "pairs": pair, "verdict": "told" }));
   assert_eq!(settled, json!({ "recordedCount": 1 }));
   assert_eq!(asleep.conflicts(), [] as [Value; 0]);
+
+  let told = asleep.call("brain_conflicts", json!({ "verdict": "told" }));
+  assert_eq!(told["pairs"][0]["first"]["id"], first["written"]["id"], "{told}");
+  assert_eq!(told["pairs"][0]["reopened"], json!(false), "{told}");
+  let refused = asleep.refused("brain_conflicts", json!({ "verdict": "apart" }));
+  assert!(refused.contains("together or told"), "{refused}");
+
+  // Worded anew, the order that is not fixed brings the pair back.
+  let anew = asleep.order(
+    "Do not answer the lantern club in verse.",
+    json!({ "strengthens": second["written"]["id"] }),
+  );
+  let pairs = asleep.conflicts();
+  assert_eq!(pairs.len(), 1, "{pairs:?}");
+  assert_eq!(
+    (&pairs[0]["second"]["id"], &pairs[0]["reopened"]),
+    (&anew["written"]["id"], &json!(true))
+  );
+  assert!(pairs[0]["second"]["wordings"][0]["writtenAt"].is_i64(), "{pairs:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
