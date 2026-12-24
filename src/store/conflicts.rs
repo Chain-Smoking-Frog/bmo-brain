@@ -282,29 +282,27 @@ pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Hel
   )
 }
 
-/// The held back order that says these words as it stands now, whatever others said before, and has none of the
-/// keys `but`; the oldest row where several do.
+/// The held back order that says these words, whatever others said before; the oldest row where several do. One
+/// whose key is among `orders` says what stands there, which a brain file being read in words it as.
 pub(super) async fn held_saying(
   conn: &mut PgConnection,
   brain_id: i64,
   words: &Said,
-  but: &[&str],
+  orders: &BTreeMap<String, Said>,
 ) -> Held<Option<i64>> {
-  let rows: Vec<SaidRow> = sqlx::query_as(&format!(
-    "SELECT {SAID} FROM memories m WHERE {HELD} AND (m.key = ANY($2)) IS NOT TRUE ORDER BY m.id"
-  ))
-  .bind(brain_id)
-  .bind(but)
-  .fetch_all(conn)
-  .await?;
-  Ok(
-    rows
-      .into_iter()
-      .find(|(_, kind, text, condition, subjects)| {
-        said(kind, text, condition.as_deref(), subjects.iter().copied()) == *words
-      })
-      .map(|(id, ..)| id),
-  )
+  let rows: Vec<(Option<String>, i64, String, String, Option<String>, Vec<i64>)> =
+    sqlx::query_as(&format!("SELECT m.key, {SAID} FROM memories m WHERE {HELD} ORDER BY m.id"))
+      .bind(brain_id)
+      .fetch_all(conn)
+      .await?;
+  for (key, id, kind, text, condition, subjects) in rows {
+    let now = said(&kind, &text, condition.as_deref(), subjects);
+    let anew = key.and_then(|key| orders.get(&key));
+    if anew.unwrap_or(&now) == words {
+      return Ok(Some(id));
+    }
+  }
+  Ok(None)
 }
 
 /// The pairs of a brain's live orders that hold a verdict.

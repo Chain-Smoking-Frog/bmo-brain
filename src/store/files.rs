@@ -16,7 +16,7 @@ use super::nodes::{
 };
 use super::orgs::{About, Marks, PERSON, person_rule};
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects, subject_ids_of};
-use super::schedules::{name_anew, refresh_schedule};
+use super::schedules::{leans_back, name_anew, refresh_schedule};
 use super::subjects::subject_found_or_made;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
@@ -509,13 +509,16 @@ async fn inject_nodes(
 /// back and is of no order's type, and a row that would stand, not held back itself, in words an order the brain
 /// holds back says or said, `held`, unless the row of its key says the same already. Answered is the row that
 /// stands for it; for one passed over, the live row of its key where that says the same, else the held back order
-/// that says the same, before the file and after it, else none.
+/// that says the same once the file is in, else none. A live row the file's memory is written over keeps its own
+/// schedule where the file's has a rule near a row the brain has none for, `unfollowed`, or one that would lean
+/// back on the memory itself: the file holds no circle, so a row of the brain closes it.
 #[allow(clippy::too_many_arguments)]
 async fn inject_memory(
   store: &Store,
   conn: &mut PgConnection,
   brain: &Brain,
   memory: FileMemory,
+  unfollowed: bool,
   maps: &FileIds,
   held: &BTreeSet<Said>,
   at: i64,
@@ -585,16 +588,19 @@ async fn inject_memory(
     injected.memories_passed_over += 1;
     return match holder.filter(|_| says_same) {
       Some(old) => Ok(Some(old.id)),
-      None => {
-        let anew = maps.orders.iter().filter(|(_, said)| **said != words);
-        let anew: Vec<&str> = anew.map(|(key, _)| key.as_str()).collect();
-        held_saying(conn, brain.id, &words, &anew).await
-      }
+      None => held_saying(conn, brain.id, &words, &maps.orders).await,
     };
   }
   let fixed = memory.fixed && hold.is_none();
   match &holder {
     Some(old) => {
+      // The row keeps its own schedule where the file's cannot be followed whole here.
+      let scheduled = maps.scheduled
+        && !unfollowed
+        && match &memory.schedule {
+          Some(schedule) => !leans_back(conn, brain.id, schedule, old.lineage_id).await?,
+          None => true,
+        };
       let mine = links_by_row(conn, &[old.id]).await?.remove(&old.id).unwrap_or_default();
       let same_ties = !maps.tied
         || mine.iter().map(|link| (link.id, link.relation.name())).collect::<BTreeSet<_>>()
@@ -608,12 +614,11 @@ async fn inject_memory(
         && Marks::of(old) == marks
         && old.fixed == fixed
         && old.pending_by.as_deref() == hold.map(|(by, _)| by)
-        && (!maps.scheduled
-          || old.schedule.as_ref().map(|schedule| &schedule.0) == memory.schedule.as_ref())
+        && (!scheduled || old.schedule.as_ref().map(|schedule| &schedule.0) == memory.schedule.as_ref())
       {
         return Ok(Some(old.id));
       }
-      let schedule = if maps.scheduled {
+      let schedule = if scheduled {
         match &memory.schedule {
           Some(schedule) => Some(store.carried(conn, brain, schedule, Some(old.lineage_id), at).await?),
           None => None,
@@ -726,7 +731,8 @@ fn leans(memory: &FileMemory) -> impl Iterator<Item = i64> {
 }
 
 /// The file's memories applied, each after those its promise stands near, whose numbers in the brain it then
-/// names. A rule near a memory no row of the brain stands for is left out, and a schedule left empty with it.
+/// names. A rule near a memory no row of the brain stands for is left out of a new row, and a schedule left empty
+/// with it.
 #[allow(clippy::too_many_arguments)]
 async fn inject_memories(
   store: &Store,
@@ -750,17 +756,20 @@ async fn inject_memories(
     }
 
     for mut memory in ready {
+      let mut unfollowed = false;
       if let Some(schedule) = &mut memory.schedule {
+        let rules = schedule.rules.len();
         schedule.rules.retain_mut(|rule| match rule.near.as_mut().map(|near| &mut near.of) {
           Some(NearSource::Memory(id)) => written[id].map(|row| *id = row).is_some(),
           _ => true,
         });
+        unfollowed = schedule.rules.len() < rules;
       }
       memory
         .schedule
         .take_if(|schedule| schedule.rules.is_empty() && schedule.also.is_empty());
       let file_id = memory.id;
-      let row = inject_memory(store, conn, brain, memory, maps, held, at, injected).await?;
+      let row = inject_memory(store, conn, brain, memory, unfollowed, maps, held, at, injected).await?;
       written.insert(file_id, row);
     }
     waiting = later;

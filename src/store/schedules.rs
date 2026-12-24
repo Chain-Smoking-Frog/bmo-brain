@@ -422,6 +422,31 @@ async fn anchored(conn: &mut PgConnection, schedule: &Schedule, own: Option<i64>
   Ok(())
 }
 
+/// Whether a memory `schedule` stands near leads back to the lineage `own`, by the schedules as they stand.
+pub(super) async fn leans_back(
+  conn: &mut PgConnection,
+  brain_id: i64,
+  schedule: &Schedule,
+  own: i64,
+) -> Held<bool> {
+  let mut leaned: Vec<i64> = named(schedule).collect();
+  let mut seen = BTreeSet::new();
+  while let Some(id) = leaned.pop() {
+    let Some(lineage) = lineage_of(conn, brain_id, id).await? else { continue };
+    if lineage == own {
+      return Ok(true);
+    }
+
+    if seen.insert(lineage)
+      && let Some(Json(other)) = stands(conn, brain_id, lineage).await?.and_then(|row| row.schedule)
+    {
+      leaned.extend(named(&other));
+    }
+  }
+
+  Ok(false)
+}
+
 /// The anchors a schedule's `near` rules name, by unit and key.
 pub(super) fn anchors(schedule: &Schedule) -> impl Iterator<Item = (&str, &str)> {
   schedule.rules.iter().filter_map(|rule| match &rule.near.as_ref()?.of {
@@ -910,29 +935,17 @@ impl Store {
     schedule: &Schedule,
     own: Option<i64>,
   ) -> Held<()> {
-    let mut leaned = Vec::new();
     for id in named(schedule) {
-      let lineage = lineage_of(conn, brain_id, id).await?.ok_or_else(|| {
-        Fault::BadRequest(format!("`near` names memory {id}, which brain {brain_id} does not hold."))
-      })?;
-      leaned.push(lineage);
-    }
-
-    let mut seen = BTreeSet::new();
-    while let Some(lineage) = leaned.pop() {
-      if Some(lineage) == own {
-        return Err(Fault::BadRequest("`near` leans back on the promise itself.".to_owned()));
+      if lineage_of(conn, brain_id, id).await?.is_none() {
+        return Err(Fault::BadRequest(format!(
+          "`near` names memory {id}, which brain {brain_id} does not hold."
+        )));
       }
 
-      if !seen.insert(lineage) {
-        continue;
-      }
-
-      if let Some(Json(other)) = stands(conn, brain_id, lineage).await?.and_then(|row| row.schedule) {
-        for id in named(&other) {
-          leaned.extend(lineage_of(conn, brain_id, id).await?);
-        }
-      }
+    if let Some(own) = own
+      && leans_back(conn, brain_id, schedule, own).await?
+    {
+      return Err(Fault::BadRequest("`near` leans back on the promise itself.".to_owned()));
     }
 
     Ok(())
@@ -959,6 +972,7 @@ impl Store {
   pub(crate) async fn read_back(&self, conn: &mut PgConnection, memory: &mut Memory) -> Held<()> {
     if let Some(schedule) = &memory.schedule
       && memory.status.is_live()
+    }
     {
       let reading = self.reading_of(conn, memory.brain_id, memory.lineage_id, schedule, now()).await?;
       memory.reading = Some(reading);
