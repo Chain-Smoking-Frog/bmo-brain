@@ -308,6 +308,8 @@ pub struct Rules {
   pub same_session_ms: i64,
   /// The most misses of its searches by words a brain keeps, the newest.
   pub misses_kept: i64,
+  /// How many days the times of a recall are kept.
+  pub recall_times_days: i64,
   /// For how long after a version was superseded a reading says what the previous value was.
   pub previous_value_days: i64,
   /// The share of a condition's words the turn must hold for the condition to match it.
@@ -404,6 +406,7 @@ impl Default for Rules {
       hit_times_kept: 64,
       same_session_ms: 60 * 60 * 1_000,
       misses_kept: 5_000,
+      recall_times_days: 30,
       previous_value_days: 30,
       condition_share: 0.5,
       node_similarity: 0.8,

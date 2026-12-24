@@ -6,6 +6,8 @@
 
 use crate::support;
 
+use bmo_brain::clock::pass;
+use bmo_brain::store::now;
 use bmo_brain::store::ranking::{Offered, diverse};
 use bmo_brain::store::words::{overlap, stems};
 use std::collections::BTreeSet;
@@ -410,6 +412,76 @@ async fn a_row_written_relinked_or_closed_stands_so_in_the_next_recall() {
   assert!(searched(&between).is_empty(), "{:?}", between.chosen);
   late.commit().await.unwrap();
   assert_eq!(searched(&client.recall(brain, &by_subject).await.unwrap()), [second.id]);
+}
+
+#[tokio::test]
+async fn the_clock_lets_go_of_old_changes_and_times_and_of_nothing_a_held_brain_still_needs() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let row = client.memory_add(brain, &memory("The ladder is in the loft.", 5, &[])).await.unwrap();
+  let said = ask(&[], "ladder", None);
+  let handed = async || searched(&client.recall(brain, &said).await.unwrap());
+  assert_eq!(handed().await, [row.id]);
+
+  let pool = &served.store.pool;
+  let mut late = pool.begin().await.unwrap();
+  sqlx::query("UPDATE memories SET status = 'invalidated' WHERE id = $1")
+    .bind(row.id)
+    .execute(&mut *late)
+    .await
+    .unwrap();
+  // Committed after the late change began, so the pass may not take it either.
+  let after = client
+    .memory_add(brain, &memory("A second ladder leans outside.", 5, &[]))
+    .await
+    .unwrap();
+  sqlx::query("INSERT INTO recall_changes (xid, brain_id, row_id) VALUES ('1', $1, 0)")
+    .bind(brain)
+    .execute(pool)
+    .await
+    .unwrap();
+  let at = now();
+  for days in [31, 29] {
+    sqlx::query(
+      "INSERT INTO recall_times (brain_id, at, purpose, total_ms, reading_ms, embedding_ms, ranking_ms, \
+       choosing_ms, to_rank, ranked, outcome) VALUES ($1, $2, 'turn', 1, 1, 0, 0, 0, 0, 0, 'whole')",
+    )
+    .bind(brain)
+    .bind(at - days * 24 * 60 * 60 * 1_000)
+    .execute(pool)
+    .await
+    .unwrap();
+  }
+
+  pass(&served.store, at).await.unwrap();
+  let noted = async |id: i64| -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM recall_changes WHERE row_id = $1")
+      .bind(id)
+      .fetch_one(pool)
+      .await
+      .unwrap()
+  };
+  assert_eq!(noted(0).await, 0);
+  assert!(noted(after.id).await > 0);
+  let times: Vec<i64> = sqlx::query_scalar("SELECT at FROM recall_times").fetch_all(pool).await.unwrap();
+  assert_eq!(times, [at - 29 * 24 * 60 * 60 * 1_000]);
+
+  late.commit().await.unwrap();
+  assert_eq!(handed().await, [after.id]);
+}
+
+#[tokio::test]
+async fn a_recall_tells_no_reader_of_a_change() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let mut moved = served.store.moved();
+  client.memory_add(brain, &memory("The ladder is in the loft.", 5, &[])).await.unwrap();
+  assert!(moved.has_changed().unwrap());
+  moved.mark_unchanged();
+  client.recall(brain, &ask(&[], "ladder", None)).await.unwrap();
+  assert!(!moved.has_changed().unwrap());
 }
 
 #[tokio::test]

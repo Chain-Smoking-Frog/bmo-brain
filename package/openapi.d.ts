@@ -2464,6 +2464,12 @@ export interface components {
             recall_rows: number;
             /**
              * Format: int64
+             * @description How many days the times of a recall are kept.
+             * @default 30
+             */
+            recall_times_days: number;
+            /**
+             * Format: int64
              * @description The most rows past the threshold, the first of their order, the reranker is given.
              * @default 40
              */

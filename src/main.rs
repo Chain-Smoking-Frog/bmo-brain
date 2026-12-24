@@ -182,6 +182,8 @@ async fn serve(config: &Config) -> Result<(), String> {
   if store.vectors.configured() {
     println!("bmo-brain: {vectorised} vectors read in");
   }
+  let held = store.hold_brains().await.map_err(|why| format!("the brains: {why}"))?;
+  println!("bmo-brain: {held} brains read in");
   let embedder = bmo_brain::store::vectors::stand(store.clone());
   let listener = tokio::net::TcpListener::bind(&config.listen)
     .await

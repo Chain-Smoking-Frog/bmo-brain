@@ -449,9 +449,11 @@ spoke, the words of the turn, what else the situation is about (`subjects`, such
 and `concepts`, phrases naming what is being done), the session's key and the moment it opened, and the budget.
 The brain answers a block and a list of what it chose.
 
-- **A brain is held in the process.** Its live rows and nodes are read whole once; after that a recall reads
-  again only the rows the store's triggers noted as changed since the last one looked, whichever connection
-  changed them.
+- **A brain is held in the process.** Its live rows and nodes are read whole as the service starts, before it
+  answers; after that a recall and the clock read again only the rows the store's triggers noted as changed
+  since the last look, whichever connection changed them.
+- **A recall's commit waits for no disk** and wakes no reader of events and no embedder: it publishes nothing
+  and writes nothing to embed.
 - **A step of a turn under way** (`step`) is handed the searched part alone, less what its session was handed
   already: of the core only the instructions its words match are printed, and a row handed before is left out
   rather than marked, after the searched part's cut.
@@ -1005,7 +1007,9 @@ administrator reviews each candidate and decides it.
 
 ## What the brain acts on by itself
 
-- **Its clock:** the pruning of its event window, and nothing else.
+- **Its clock,** every minute: it prunes its event window and the recall times older than `recall_times_days`,
+  brings every brain it holds up to the database, deletes the noted changes none of them can still need, and
+  wakes its embedder, which another process's write does not reach.
 - **No call to another unit.** The models its configuration names are asked over the gateway, to embed, to
   rerank, to read an answered ask's rows (「Recall」) and, in a tending a caller asked for, to tie, merge and
   check (「Tending」); what it holds is written by its callers and by that tending. Two of its
@@ -1019,12 +1023,12 @@ keeps the memory; the wait keeps itself.
 
 ## What the brain holds besides brains
 
-Nothing but its event window. Every member a caller reads or writes stands inside a brain: an episode is an
+Its event window, the changes noted for the brains it holds and the times of its recalls. Every member a caller reads or writes stands inside a brain: an episode is an
 `episode` row; a reference piece is a memory of a reference type in a layer; a room's rule is a `rule`
 memory; a wait or a reminder is the wait tool's, outside the brain (「What the brain acts on by itself」); a
 session's loaded documents and its handoff note are the agency's session records. No row is held under a
-caller's opaque scope, and no table stands beside the brains' own: a brain's count of its searches and the
-misses it keeps (「What the brain counts」) are its own, let go with it.
+caller's opaque scope: a brain's count of its searches and the misses it keeps (「What the brain counts」) are its
+own, let go with it, as are the times of its recalls.
 
 ## The schema
 

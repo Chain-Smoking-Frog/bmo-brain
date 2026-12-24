@@ -377,7 +377,7 @@ impl Store {
       embedding.whole.spawn(async move { store.query_vector(&words, Asking::Recall).await });
     }
     let at = now();
-    let mut tx = self.begin().await?;
+    let mut tx = self.begin_recall().await?;
     brain_of(&mut tx, brain_id).await?;
     let reader = purpose.reader();
     if let Some(reader) = reader {
@@ -432,7 +432,7 @@ impl Store {
       let to_rank = self.reranker.configured() && !ask.words.trim().is_empty();
       match self.reranker.admit(&ask.words, self.recall_time().saturating_sub(watch.elapsed())) {
         Some(admitted) => {
-          self.commit(tx).await?;
+          self.commit_recall(tx).await?;
           watch.enter(Stage::Ranking);
           if found.query.is_some() {
             self.rerank_each(admitted, &ask.words, &mut found.standing).await;
@@ -443,7 +443,7 @@ impl Store {
             watch.ranked = Some(found.standing.iter().any(|weighed| weighed.rerank.is_some()));
           }
           watch.enter(Stage::Choosing);
-          tx = self.begin().await?;
+          tx = self.begin_recall().await?;
         }
         None => {
           self.reranker.passed();
@@ -462,9 +462,9 @@ impl Store {
     // An explained ask waits for the reading and keeps nothing of it.
     let mut explained_picks = Vec::new();
     if explain && let Some(question) = &question {
-      self.commit(tx).await?;
+      self.commit_recall(tx).await?;
       explained_picks = self.read_now(question).await;
-      tx = self.begin().await?;
+      tx = self.begin_recall().await?;
     }
     let ending: BTreeSet<i64> = match reader {
       Some(_) => BTreeSet::new(),
@@ -526,7 +526,7 @@ impl Store {
         (importance, importance >= self.rules.consolidation_threshold)
       }
     };
-    self.commit(tx).await?;
+    self.commit_recall(tx).await?;
     if let Some((id, question, likeness)) = kept {
       self.read_later(id, question, likeness, found.pieces);
     }
@@ -676,7 +676,7 @@ impl Store {
     let mut pieces = embedding.pieces.try_join_next();
     if answered.is_none() && !embedding.whole.is_empty() || pieces.is_none() && !embedding.pieces.is_empty()
     {
-      self.commit(tx).await?;
+      self.commit_recall(tx).await?;
       watch.enter(Stage::Embedding);
       if answered.is_none() {
         answered = embedding.whole.join_next().await;
@@ -685,7 +685,7 @@ impl Store {
         pieces = embedding.pieces.join_next().await;
       }
       watch.enter(Stage::Reading);
-      tx = self.begin().await?;
+      tx = self.begin_recall().await?;
     }
     let failed = |why: tokio::task::JoinError| Fault::Failed(why.to_string());
     let query = answered.transpose().map_err(failed)?.flatten();

@@ -73,6 +73,48 @@ pub(crate) struct Reading {
 }
 
 impl Store {
+  /// Every brain of the store held as it stands now, one after another, and the ones deleted let go.
+  pub async fn hold_brains(&self) -> Held<usize> {
+    let mut conn = self.connection().await?;
+    let brains: Vec<i64> =
+      sqlx::query_scalar("SELECT id FROM brains ORDER BY id").fetch_all(&mut *conn).await?;
+    let standing: BTreeSet<i64> = brains.iter().copied().collect();
+    self
+      .reading
+      .brains
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .retain(|id, _| standing.contains(id));
+    for brain_id in &brains {
+      self.held_brain(&mut conn, *brain_id).await?;
+    }
+    Ok(brains.len())
+  }
+
+  /// Every brain held brought up to now, and the noted changes none of them can still need deleted.
+  pub(crate) async fn refresh_held(&self) -> Held<()> {
+    // Asked before any brain is brought up: every mark held from here on, one a recall is taking now among them,
+    // is at this one or later.
+    let floor: String = sqlx::query_scalar("SELECT pg_snapshot_xmin(pg_current_snapshot())::text")
+      .fetch_one(&self.pool)
+      .await?;
+    self.hold_brains().await?;
+    sqlx::query("DELETE FROM recall_changes WHERE xid < $1::text::xid8")
+      .bind(floor)
+      .execute(&self.pool)
+      .await?;
+    Ok(())
+  }
+
+  /// The times of recalls written before `before` deleted.
+  pub(crate) async fn prune_recall_times(&self, before: i64) -> Held<()> {
+    sqlx::query("DELETE FROM recall_times WHERE at < $1")
+      .bind(before)
+      .execute(&self.pool)
+      .await?;
+    Ok(())
+  }
+
   /// A brain's live memories and nodes as they stand now. The connection's transaction has written nothing of
   /// them, since what is read here is held past it.
   pub(super) async fn held_brain(
