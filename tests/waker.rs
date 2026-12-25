@@ -1878,6 +1878,34 @@ async fn signals_waited_for_together_ring_though_the_turn_of_one_told_late_is_on
   }
 }
 
+/// One held back beside another whose own turn, the last of the two, is on a day of `except` rings only where an edit
+/// comes once that day is over: it stays held back until then.
+#[tokio::test]
+async fn a_signal_held_back_beside_one_whose_turn_is_on_a_day_of_except_rings_by_an_edit_after_that_day() {
+  for edited in [false, true] {
+    let world = World::new().await;
+    let both = json!({ "all": [{ "event": "deployed" }, { "event": "merged" }], "offset": { "hours": 1 } });
+    let value = json!({ "rules": [{ "on": both, "start": "2020-01-01T00:00", "count": 1 },
+        { "on": { "event": "job-ended", "each": true }, "start": "2020-01-01T00:00" },
+        { "at": ["2090-01-06T20:09"] }, once("2090-01-30T09:00")["rules"][0]],
+      "except": [{ "dates": ["2090-01-07"] }], "shift": "after", "country": "KR" });
+    let promise = world.promise("Look at the deployment", value).await;
+    world.pass(moment(6, "20:09")).await;
+    world.told_of("job-ended", "overtakes", moment(6, "19:14"), moment(6, "22:56")).await;
+    assert_eq!(world.told_by(&[moment(6, "22:56")]).await, [2]);
+    world.told_of("merged", "in time", moment(7, "05:27"), moment(7, "05:27")).await;
+    world.told_at("late", moment(6, "20:05"), moment(7, "21:34")).await;
+    if edited {
+      world.read_back_to(moment(1, "00:00"), moment(8, "11:24")).await;
+      world.edited(promise).await;
+    }
+
+    let told = 2 + usize::from(edited);
+    let moments = [moment(8, "23:59"), moment(9, "21:34"), moment(20, "09:00")];
+    assert_eq!(world.told_by(&moments).await, [2, told, told], "edited: {edited}");
+  }
+}
+
 /// A promise near another is read past its signals' turns by that one's late ring as by its own, and not by a ring of
 /// one told in time.
 #[tokio::test]
