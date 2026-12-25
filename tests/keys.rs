@@ -31,7 +31,7 @@ async fn call(
 
 fn declaration(holder: &str) -> serde_json::Value {
   json!({ "heldBy": holder, "memories": [
-    { "key": "when", "type": "tip", "text": "Use it so.", "recallCondition": "a situation of the unit" }
+    { "key": "when", "type": "tip", "text": "Use it so.", "situations": ["a situation of the unit"], "always": true }
   ] })
 }
 

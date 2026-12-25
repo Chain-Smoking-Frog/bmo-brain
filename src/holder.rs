@@ -34,7 +34,6 @@ pub struct HeldMemory {
   #[serde(rename = "type")]
   pub kind: String,
   pub text: String,
-  pub recall_condition: Option<String>,
   pub importance: Option<i64>,
   pub situations: Option<Vec<String>>,
   pub matters: Option<Vec<String>>,
@@ -54,9 +53,6 @@ impl HolderFile {
           "text": memory.text,
         });
 
-        if let Some(condition) = &memory.recall_condition {
-          row["recallCondition"] = json!(condition);
-        }
         if let Some(situations) = &memory.situations {
           row["situations"] = json!(situations);
         }

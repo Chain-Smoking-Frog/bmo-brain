@@ -23,7 +23,8 @@ held_by = "service-a"
 [[memory]]
 key = "when"
 type = "tip"
-recall_condition = "a situation of service a"
+situations = ["a situation of service a"]
+always = true
 text = "Use service a so."
 importance = 7
 
@@ -41,7 +42,7 @@ always = true
   assert_eq!(
     held.declaration(),
     json!({ "heldBy": "service-a", "memories": [
-      { "key": "when", "type": "tip", "text": "Use service a so.", "recallCondition": "a situation of service a", "importance": 7 },
+      { "key": "when", "type": "tip", "text": "Use service a so.", "situations": ["a situation of service a"], "always": true, "importance": 7 },
       { "key": "tied", "type": "rule", "text": "Close what you open.",
         "situations": ["A task was finished."], "matters": ["service a"], "always": true }
     ] })

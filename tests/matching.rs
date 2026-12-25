@@ -233,14 +233,15 @@ async fn a_declared_instruction_attaches_by_its_node_and_every_other_one_as_befo
     within: None,
   };
   client.declare(&declaration).await.unwrap();
-  // A held row declared by its condition and tied since, as a move ties it.
+  // A held row declared as always on and tied since, as a move ties it.
   let conditioned = Declaration {
     held_by: "holder-b".to_owned(),
     memories: vec![DeclaredMemory {
       key: "b.old".to_owned(),
       kind: "rule".to_owned(),
       text: "Instruction b.old.".to_owned(),
-      recall_condition: Some("the shed is opened".to_owned()),
+      situations: Some(vec!["the shed is opened".to_owned()]),
+      always: Some(true),
       ..Default::default()
     }],
     within: None,

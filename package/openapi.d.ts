@@ -1328,7 +1328,6 @@ export interface components {
             };
             /** @description The matters that bring it to mind, each in a node's words. */
             matters?: string[] | null;
-            recallCondition?: string | null;
             /**
              * @description The situations that bring it to mind, each in a node's words. A row giving none of `situations`,
              *     `matters` and `always` keeps the ties it has.

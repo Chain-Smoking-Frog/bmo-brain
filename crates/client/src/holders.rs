@@ -103,7 +103,7 @@ pub struct OrgUnitQuery {
 /// One memory a holder declares, standing in every agent's brain until its holder withdraws it
 /// (`docs/design.md`, 「What a holder leaves」).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DeclaredMemory {
   /// The holder's own identifier for the row, unique among its set.
   pub key: String,
@@ -122,8 +122,6 @@ pub struct DeclaredMemory {
   /// When it began to hold; now where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub valid_from: Option<i64>,
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub recall_condition: Option<String>,
   #[serde(default)]
   pub labels: Labels,
   /// The situations that bring it to mind, each in a node's words. A row giving none of `situations`,

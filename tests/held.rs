@@ -10,7 +10,7 @@ use bmo_brain_client::{
   MemoryVersion, NewBrain, NewMemory, RecallAsk, Restoration, SubjectKey,
 };
 use bmo_brain_client::{MemoryMerge, MemoryMove, MemoryStatus};
-use support::{CONSOLE_TOKEN, Served, labels, refused};
+use support::{CONSOLE_TOKEN, Served, TOKEN, labels, refused};
 
 /// A row of one holder's set, as a declaration carries it.
 fn declared(key: &str, text: &str) -> DeclaredMemory {
@@ -25,10 +25,9 @@ fn declared(key: &str, text: &str) -> DeclaredMemory {
     }],
     importance: Some(8),
     valid_from: None,
-    recall_condition: Some("a turn asks about plans".to_owned()),
-    situations: None,
+    situations: Some(vec!["a turn asks about plans".to_owned()]),
+    always: Some(true),
     matters: None,
-    always: None,
     labels: labels(&[]),
   }
 }
@@ -846,7 +845,7 @@ fn tied_declaration(text: &str, situations: Option<Vec<&str>>, always: Option<bo
 }
 
 #[tokio::test]
-async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_the_ties() {
+async fn a_declaration_ties_its_rows_to_the_nodes_it_names_and_declared_again_keeps_the_ties() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = support::brain_of(client).await;
@@ -870,7 +869,7 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
       .find(|m| m.status == MemoryStatus::Active)
   };
 
-  // The older shape names no node and ties nothing.
+  // A row naming no node ties nothing.
   declare(tied_declaration("Close what you open.", None, None)).await;
   assert!(held(brain).await.unwrap().nodes.is_empty());
 
@@ -888,7 +887,7 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
   assert!(row.nodes.iter().all(|node| node.declared));
   assert_eq!(declare(tied).await.written, 0);
 
-  // Reworded in the older shape, the new row takes the ties over.
+  // Reworded with no node named, the new row takes the ties over.
   assert_eq!(declare(tied_declaration("Close all you open.", None, None)).await.written, 1);
   assert_eq!(tied_words(&held(brain).await.unwrap()), tied_words(&row));
 
@@ -896,7 +895,7 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
   let other = support::brain_for(client, "agent-b").await;
   assert_eq!(tied_words(&held(other).await.unwrap()), tied_words(&row));
 
-  // The newer shape replaces what the holder declared before.
+  // Naming nodes again replaces what the holder declared before.
   declare(tied_declaration("Close all you open.", Some(vec!["A task began."]), None)).await;
   assert_eq!(
     tied_words(&held(brain).await.unwrap()),
@@ -905,19 +904,24 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
 }
 
 #[tokio::test]
-async fn a_set_declared_by_its_condition_alone_is_tied_to_it_and_stands_before_every_turn() {
+async fn a_declaration_carrying_a_recall_condition_is_refused_and_the_standing_row_is_left() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = support::brain_of(client).await;
-
   declare(client, "holder-a", vec![declared("a.when", "Answer with the plan.")]).await;
+  let stood = client.memories(brain, &MemoriesQuery::default()).await.unwrap().items;
 
-  let row = client.memories(brain, &MemoriesQuery::default()).await.unwrap().items.remove(0);
-  assert_eq!(
-    tied_words(&row),
-    [
-      ("Every turn.".to_owned(), bmo_brain_client::Relation::Calls),
-      ("a turn asks about plans".to_owned(), bmo_brain_client::Relation::Calls)
-    ]
-  );
+  let body = serde_json::json!({ "heldBy": "holder-a", "memories": [
+    { "key": "a.when", "type": "situation", "text": "Answer otherwise.", "recallCondition": "a turn asks" }
+  ] });
+  let answer = reqwest::Client::new()
+    .post(format!("{}/declarations", served.base))
+    .bearer_auth(TOKEN)
+    .json(&body)
+    .send()
+    .await
+    .unwrap();
+
+  assert_eq!(answer.status().as_u16(), 400);
+  assert_eq!(client.memories(brain, &MemoriesQuery::default()).await.unwrap().items, stood);
 }
