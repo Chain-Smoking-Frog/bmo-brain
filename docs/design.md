@@ -1188,6 +1188,9 @@ a `pending` row does not ring, and an org brain takes none.
   from the moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from, and what rang has spent it wherever it stands among them, a
   deadline too, so a signal told of afterwards never rings past it.
+- **A signal told in time is owed no turn that was read past,** as where `shift: before` or a telling still owed leaves
+  it behind the ring of another told late. A promise near one with `unless` reads its turns anew from its own last
+  reading, so there a signal of `unless` may pass over another turn than it did for the promise itself.
 - **A pause with an end** rings no turn that falls in it, save that of a signal told late, in the pause or before it
   was set. That one rings once as the pause ends, or after it where its offset or `shift` puts its turn past the end,
   and those that meet at the end are one telling; a pause lifted early rings it at once, or at its own turn where that

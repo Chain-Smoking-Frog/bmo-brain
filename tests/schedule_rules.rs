@@ -593,6 +593,19 @@ fn a_signal_whose_turn_waits_for_a_working_day_is_held_back_until_it_rings() {
   }
 }
 
+#[test]
+fn a_change_of_a_clocks_turn_takes_the_deadline_at_that_moment_with_it() {
+  let noon = at("2026-12-25 12:00");
+  let on = json!({ "event": "deployed", "by": "2026-12-25T12:00" });
+  let mut value = json!({ "rules": [daily_at("12:00"), { "on": on }] });
+  assert_eq!(
+    shown(&settled(value.clone()), 2, &World::default()),
+    ["2026-12-24 12:00", "2026-12-25 12:00"]
+  );
+  value["changes"] = json!([{ "turn": noon }]);
+  assert_eq!(shown(&settled(value), 2, &World::default()), ["2026-12-24 12:00", "2026-12-26 12:00"]);
+}
+
 /// An edit would otherwise ring it a day late.
 #[test]
 fn a_signal_told_late_whose_turn_except_drops_is_not_held_back() {
