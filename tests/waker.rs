@@ -1682,29 +1682,34 @@ async fn a_signal_told_past_the_deadline_costs_no_other_signal_its_ring() {
   }
 }
 
-/// One told past the deadline rings where `except` drops the turn those told in time give, and there alone: a turn they
-/// give together stands though one's own falls on a day off.
+/// One told past the deadline rings where `except` drops the turn those told in time give, whether or not the deadline
+/// was read past, and there alone: a turn they give together stands though one's own falls on a day off.
 #[tokio::test]
 async fn a_signal_told_past_the_deadline_rings_where_except_drops_the_turn_told_in_time() {
   let told_in_time = |event, clock| (event, moment(5, clock));
   let one = json!({ "event": "deployed", "by": "2090-01-05T12:00", "offset": { "days": 2 } });
   let both = json!({ "all": [{ "event": "deployed" }, { "event": "merged" }], "by": "2090-01-05T12:00",
     "offset": { "days": 1 } });
-  let cases = [
+  let dropped_on_saturday = |read_again| {
+    let in_time = vec![told_in_time("deployed", "10:00")];
     (
-      one,
+      one.clone(),
       "saturday",
-      vec![told_in_time("deployed", "10:00")],
+      in_time,
       moment(4, "20:00"),
-      true,
+      Some(read_again),
       moment(6, "20:00"),
-    ),
+    )
+  };
+  let cases = [
+    dropped_on_saturday("15:00"),
+    dropped_on_saturday("11:00"),
     (
       both,
       "thursday",
       vec![("deployed", moment(4, "10:00")), told_in_time("merged", "10:00")],
       moment(3, "20:00"),
-      false,
+      None,
       moment(6, "10:00"),
     ),
   ];
@@ -1720,14 +1725,37 @@ async fn a_signal_told_past_the_deadline_rings_where_except_drops_the_turn_told_
     }
     world.read_back_to(settled, moment(5, "14:00")).await;
     world.signal("late", "deployed", vec![], late, None).await;
-    if read_again {
-      world.read_back_to(settled, moment(5, "15:00")).await;
+    if let Some(clock) = read_again {
+      world.read_back_to(settled, moment(5, clock)).await;
       world.edited(promise).await;
     }
 
     let clocks = [rings - MINUTE, rings, moment(9, "23:00")];
-    assert_eq!(world.told_by(&clocks).await, [0, 1, 1], "except {dropped}");
+    assert_eq!(world.told_by(&clocks).await, [0, 1, 1], "except {dropped}, read again: {read_again:?}");
   }
+}
+
+/// It is held back until then too, so a pause set after the promise was read again finds it.
+#[tokio::test]
+async fn a_pause_holds_a_signal_told_past_the_deadline_that_rings_for_one_except_drops() {
+  let world = World::new().await;
+  let on = json!({ "event": "deployed", "by": "2090-01-05T12:00", "offset": { "days": 2 } });
+  let rules = json!([{ "on": on, "start": "2020-01-01T00:00" }, once("2090-01-30T09:00")["rules"][0]]);
+  let schedule = json!({ "rules": rules, "except": [{ "weekdays": ["saturday"] }] });
+  let promise = world.promise("Look at the deployment", schedule).await;
+  let settled = moment(1, "09:00");
+  world.read_back_to(settled, moment(4, "21:00")).await;
+  world.signal("dropped", "deployed", vec![], moment(5, "10:00"), None).await;
+  world.read_back_to(settled, moment(5, "14:00")).await;
+  world.signal("late", "deployed", vec![], moment(4, "20:00"), None).await;
+  world.read_back_to(settled, moment(5, "15:00")).await;
+  world.edited(promise).await;
+  world.paused(promise, moment(8, "12:00")).await;
+
+  assert_eq!(
+    world.told_by(&[moment(8, "11:59"), moment(8, "12:00"), moment(9, "23:00")]).await,
+    [0, 1, 1]
+  );
 }
 
 #[tokio::test]

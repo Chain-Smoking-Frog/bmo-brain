@@ -1185,9 +1185,10 @@ a `pending` row does not ring, and an org brain takes none.
 - **A rule that rings once** rings for one signal: of those told in time the first that happened, or one told late
   whose moved turn comes before that one's. A turn `except` drops is taken only where no other stands. One heard of
   past the rule's `by` is taken only where none was heard of in time for it, or where `except` drops the turn those
-  give, for a rule that waits for several signals the one they give together. The promise's row keeps when each signal
-  told late rang, and the one turn of a rule that rings once, so a promise near it counts from the moment it rang; a
-  row that does not say, written by an earlier version, rang no later than it was read.
+  give, for a rule that waits for several signals the one they give together. The deadline rings only where one the rule
+  waits for was not heard of in time, never because `except` drops the turn of those that were. The promise's row keeps
+  when each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts from the
+  moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from. The promise's row keeps which rang, and those have spent it
   wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A row an
   earlier version wrote does not say which rang, and one whose signals were let go of after their seven days says it no

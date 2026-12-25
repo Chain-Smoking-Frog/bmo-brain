@@ -618,8 +618,8 @@ impl<'a, 'b> Listening<'a, 'b> {
       return true;
     }
 
-    let Some((counted, turn)) = self.complete() else { return false };
-    let missed = self.deadline().is_some_and(|by| by < told && counted > by);
+    let Some((came, turn)) = self.complete() else { return false };
+    let missed = self.deadline().is_some_and(|by| by < told && came > by);
     !missed && self.rests((turn.at, turn.moves)) >= told
   }
 
@@ -643,17 +643,23 @@ impl<'a, 'b> Listening<'a, 'b> {
     self.found.iter().map(|heard| heard.get(first(heard)?)).collect()
   }
 
-  /// The moment the turn a rule rings for counts from, that turn and its name; none while a signal was not heard.
+  /// The moment by which each signal the rule waits for had come, whichever of them it rings for, and the turn it rings;
+  /// none while a signal was not heard.
   fn complete(&self) -> Option<(i64, Given)> {
+    let came = self
+      .found
+      .iter()
+      .filter_map(|heard| heard.first())
+      .map(|awaited| awaited.heard.at)
+      .max()?;
     let firsts = self.firsts()?;
-    let counted = firsts.iter().map(|awaited| awaited.heard.at).max()?;
     let stand = joint(&firsts)?;
     let ids: Vec<_> = firsts.iter().map(|awaited| awaited.heard.id.as_str()).collect();
     let (at, moves) = self.given(stand);
     let order = stand.order;
     let name = Name::Signal(ids.join("+"));
     Some((
-      counted,
+      came,
       Given {
         order,
         at,
@@ -714,7 +720,7 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   let until = reading.until.take();
   let listening = Listening::new(scan, reading.index, zone, on, (reading.start, until));
   let rang = scan.context.rang(reading.index);
-  // The moment each counts from, and its turn.
+  // The moment each came, and its turn.
   let mut happened: Vec<(i64, Given)> = if on.each {
     let each = listening.found.iter().flatten();
     each
