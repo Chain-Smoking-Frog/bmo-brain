@@ -17,6 +17,8 @@ pub(super) enum Moves {
   AsSaid,
   /// `except`, and on a day off the next working day, whichever way `shift` says.
   Forward,
+  /// `shift` as `Forward` has it, and no `except`, which let the date of its own turn stand.
+  Kept,
   /// Nothing: it rang there.
   Rung,
 }
@@ -491,6 +493,8 @@ struct Listening<'a, 'b> {
   /// Whether one told late waits its whole offset from the telling: which turn `unless` or a `count` takes hangs on
   /// what comes before it.
   whole: bool,
+  /// Whether the ring of another signal took the reading past turns of those told after it.
+  overtaken: bool,
   /// What was heard of each signal, oldest first.
   found: Vec<Vec<Awaited>>,
 }
@@ -505,21 +509,17 @@ impl<'a, 'b> Listening<'a, 'b> {
     (start, until): (Option<i64>, Option<i64>),
   ) -> Self {
     let counted = scan.schedule.rules.get(index).is_some_and(|rule| rule.count.is_some());
-    let wanted: Vec<Signal> = match &on.event {
-      Some(event) => vec![Signal {
-        event: event.clone(),
-        subjects: on.subjects.clone(),
-      }],
-      None => on.all.clone(),
-    };
+    let excepts = !scan.schedule.except.is_empty();
     let mut listening = Self {
       scan,
       zone,
       on,
       whole: counted || !scan.schedule.unless.is_empty(),
+      overtaken: excepts
+        && (read_to_a_late_ring(scan) || (on.each && !counted && late_since_the_clock(scan))),
       found: Vec::new(),
     };
-    for signal in &wanted {
+    for signal in &wanted(on) {
       let mut heard = scan.context.awaited(index, signal, start.unwrap_or(i64::MIN));
       heard.retain(|heard| until.is_none_or(|until| heard.at <= until));
       let awaited = heard.into_iter().map(|heard| listening.awaited(heard)).collect();
@@ -557,11 +557,18 @@ impl<'a, 'b> Listening<'a, 'b> {
   }
 
   /// The turn of one told late: where the schedule puts it, or once that is over as it may ring, then; or a whole
-  /// offset after the telling, where that rings sooner, `except` drops the other or it is waited for.
+  /// offset after the telling, where that rings sooner, `except` drops the other or it is waited for. Where `except`
+  /// drops them all but not the date of its own turn, which another's ring took the reading past, it rings as it may.
   fn given(&self, stand: Stand) -> (i64, Moves) {
     let said = (stand.turn, Moves::AsSaid);
     let Some(floor) = stand.floor else { return said };
-    let own = if self.rests(said) >= floor { said } else { (floor, Moves::Forward) };
+    let own = if self.rests(said) >= floor {
+      said
+    } else if self.overtaken && self.rung(said).is_some() && self.rung((floor, Moves::Forward)).is_none() {
+      (floor, Moves::Kept)
+    } else {
+      (floor, Moves::Forward)
+    };
     let unread = self.scan.context.cursor().map_or(floor, |cursor| cursor + 1);
     let soonest = unread.max(self.scan.resumes().unwrap_or(i64::MIN));
     let counted = [stand.order, stand.waited].map(|at| (at, Moves::AsSaid));
@@ -570,7 +577,7 @@ impl<'a, 'b> Listening<'a, 'b> {
       return ahead.next().unwrap_or(own);
     }
 
-    let own_rings = self.rung(own).map(|_| own);
+    let own_rings = (own.1 != Moves::Kept && self.rung(own).is_some()).then_some(own);
     own_rings.into_iter().chain(ahead).min_by_key(|turn| self.rests(*turn)).unwrap_or(own)
   }
 
@@ -578,10 +585,11 @@ impl<'a, 'b> Listening<'a, 'b> {
     self.rests(self.given(awaited.stand))
   }
 
-  /// Where its turn stands among those a rule that rings once takes one of: one `except` drops comes last.
-  fn place(&self, awaited: &Awaited) -> (bool, i64) {
+  /// Where its turn stands among those a rule that rings once takes one of: one `except` drops comes last,
+  /// and before it one that rings on a day of `except`.
+  fn place(&self, awaited: &Awaited) -> (bool, bool, i64) {
     let turn = self.given(awaited.stand);
-    (self.rung(turn).is_none(), self.rests(turn))
+    (self.rung(turn).is_none(), turn.1 == Moves::Kept, self.rests(turn))
   }
 
   /// Whether it was heard of past the deadline.
@@ -607,7 +615,7 @@ impl<'a, 'b> Listening<'a, 'b> {
     let endless = self.scan.schedule.paused.is_some() && resumes.is_none();
     let (at, moves) = self.given(awaited.stand);
     let rung = self.rung((at, moves));
-    let day_off = moves == Moves::Forward && rung.is_some_and(|rung| rung > at);
+    let day_off = moves != Moves::AsSaid && rung.is_some_and(|rung| rung > at);
     !endless && rung.is_some() && (day_off || self.owes(told))
   }
 
@@ -688,6 +696,58 @@ impl<'a, 'b> Listening<'a, 'b> {
       moves,
     })
   }
+}
+
+/// The signals an `on` rule waits for.
+fn wanted(on: &On) -> Vec<Signal> {
+  match &on.event {
+    Some(event) => vec![Signal {
+      event: event.clone(),
+      subjects: on.subjects.clone(),
+    }],
+    None => on.all.clone(),
+  }
+}
+
+/// Whether what was read last is the ring of a signal told late. A rule with a `count`, or one that rings once, keeps
+/// the rings of those told in time as well, so there it is one no signal's own turn stands at.
+fn read_to_a_late_ring(scan: &Scan) -> bool {
+  let Some(cursor) = scan.context.cursor() else { return false };
+  scan.schedule.rules.iter().enumerate().any(|(index, rule)| {
+    let Some(on) = &rule.on else { return false };
+    let rang = scan.context.rang(index);
+    if !rang.iter().any(|(name, at)| *at == cursor && !Name::is_deadline(name)) {
+      return false;
+    }
+
+    if on.each && rule.count.is_none() {
+      return true;
+    }
+
+    let zone = scan.zone_of(rule);
+    let start = rule.start.map_or(i64::MIN, |start| times::instant(zone, start.0));
+    let own_turn = |heard: &Heard| {
+      let turn = times::moved(zone, heard.happened, on.offset);
+      scan.rests(zone, turn, Moves::AsSaid).is_some_and(|(at, _)| at == cursor)
+    };
+    !wanted(on)
+      .iter()
+      .flat_map(|signal| scan.context.awaited(index, signal, start))
+      .any(|heard| own_turn(&heard))
+  })
+}
+
+/// Whether a signal told late to an `each` rule without a `count` rang after the clock's last turn: those told in time
+/// that rang since stand on what it took the reading past.
+fn late_since_the_clock(scan: &Scan) -> bool {
+  let Some(cursor) = scan.context.cursor() else { return false };
+  let rules = || scan.schedule.rules.iter().enumerate();
+  let clocks = rules().filter(|(_, rule)| rule.on.is_none());
+  let clock = clocks.filter_map(|(index, _)| scan.context.told(index).last).max();
+  rules()
+    .filter(|(_, rule)| rule.count.is_none() && rule.on.as_ref().is_some_and(|on| on.each))
+    .flat_map(|(index, _)| scan.context.rang(index).into_values())
+    .any(|at| at <= cursor && clock.is_none_or(|clock| at > clock))
 }
 
 /// Where the one turn of signals waited for together may stand.

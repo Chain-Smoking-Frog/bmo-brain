@@ -58,6 +58,11 @@ impl Name {
       Self::Deadline(at) => format!("deadline:{at}"),
     }
   }
+
+  /// Whether a key is a deadline's.
+  pub fn is_deadline(key: &str) -> bool {
+    key.starts_with("deadline:")
+  }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,13 +235,13 @@ impl<'a> Scan<'a> {
     }
 
     let holidays = Holidays::new(self.context, self.country());
-    if days::any(&self.schedule.except, date, &holidays) {
+    if moves != Moves::Kept && days::any(&self.schedule.except, date, &holidays) {
       return None;
     }
 
     let at = match self.schedule.shift {
       Some(shift) if holidays.is_off(date) => {
-        let forward = shift == Shift::After || moves == Moves::Forward;
+        let forward = shift == Shift::After || matches!(moves, Moves::Forward | Moves::Kept);
         let apart = days::working_day(date, forward, &holidays) - date;
         times::instant(zone, times::local(zone, at) + apart)
       }

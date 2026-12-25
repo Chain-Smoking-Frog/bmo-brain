@@ -620,6 +620,30 @@ fn a_signal_told_late_whose_turn_except_drops_is_not_held_back() {
   }
 }
 
+/// Told on the excluded Friday after another's ring took the reading past its turn, it rings where that turn was on
+/// the Thursday, and never where it was on the Friday itself.
+#[test]
+fn except_drops_a_signal_told_late_by_the_day_of_its_own_turn_once_another_told_late_rang() {
+  let schedule = settled(json!({
+    "rules": [{ "on": { "event": "deployed", "each": true, "offset": { "hours": 1 } } }],
+    "except": [{ "weekdays": ["friday"] }]
+  }));
+  let rang = at("2026-12-24 23:50");
+  for (happened, rings) in [("2026-12-24 22:30", vec!["2026-12-25 00:20"]), ("2026-12-24 23:10", vec![])] {
+    let mut world = world_of(vec![
+      late("deployed", "before", "2026-12-24 20:00", "2026-12-24 23:50"),
+      late("deployed", "after", happened, "2026-12-25 00:20"),
+    ]);
+    world.cursor = Some(rang);
+    world.rang.insert(0, [("before".to_owned(), rang)].into());
+    let ahead: Vec<_> = turns(&schedule, rang, 3, &world)
+      .iter()
+      .map(|due| local(SEOUL, due.at).format("%Y-%m-%d %H:%M").to_string())
+      .collect();
+    assert_eq!(ahead, rings, "{happened}");
+  }
+}
+
 /// What a promise `near` it counts from.
 #[test]
 fn a_rule_that_rang_once_gives_the_turn_it_rang() {

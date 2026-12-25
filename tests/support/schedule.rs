@@ -26,6 +26,9 @@ pub struct World {
   /// What was told and done, by the rule's place.
   pub told: BTreeMap<usize, Told>,
   pub done: BTreeMap<usize, i64>,
+  /// What was read last, and when each signal told late rang, by the rule's place.
+  pub cursor: Option<i64>,
+  pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
 }
 
 impl Context for World {
@@ -63,6 +66,14 @@ impl Context for World {
 
   fn told(&self, rule: usize) -> Told {
     self.told.get(&rule).copied().unwrap_or_default()
+  }
+
+  fn cursor(&self) -> Option<i64> {
+    self.cursor
+  }
+
+  fn rang(&self, rule: usize) -> BTreeMap<String, i64> {
+    self.rang.get(&rule).cloned().unwrap_or_default()
   }
 
   fn done(&self, rule: usize) -> Option<i64> {

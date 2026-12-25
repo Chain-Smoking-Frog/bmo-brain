@@ -336,7 +336,7 @@ impl Facts {
   pub fn kept(&self, schedule: &Schedule, rule: usize) -> BTreeMap<String, i64> {
     let mut kept = self.rang(rule);
     if schedule.rules.get(rule).and_then(|rule| rule.on.as_ref()).is_some_and(|on| on.each) {
-      kept.retain(|id, _| id.starts_with("deadline:") || self.signals.iter().any(|noted| noted.id == *id));
+      kept.retain(|id, _| Name::is_deadline(id) || self.signals.iter().any(|noted| noted.id == *id));
     }
 
     kept

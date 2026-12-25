@@ -1172,6 +1172,18 @@ a `pending` row does not ring, and an org brain takes none.
   its pause, after that. Where the moved turn is over by then, it rings at that moment, or where that is a day off, at
   the same time of the next working day, whichever way `shift` goes; where its offset from the telling rings sooner, it
   rings then. It is held back until then as a pause holds one, unless `except` drops the turn.
+- **`except` judges a signal told late by the day it would ring on,** so one whose turn was read past and that is told
+  on such a day is dropped where no other of its turns stands. It is judged by the day of its own turn instead, and
+  rings as it is told, where only another's ring took the reading past that turn: what was read last is the ring of a
+  signal told late, or for an `each` rule without a `count`, one told late rang since the clock's last turn. So a
+  signal may ring on a day of `except` where its own turn stood before it. Such a turn spends a `count` as any other
+  does, and a rule that rings once takes it only where no other stands.
+- **The day of its own turn saves no signal whose own turn is on a day of `except`.** It is silent where none of its
+  other turns stands, and one that would have stood had an earlier ring come later is lost. With turns 26 hours after a
+  signal, Saturdays excluded and a clock's turn rung on Wednesday at 19:11, one of Wednesday 15:30 told on Thursday at
+  11:30 rings on Thursday at 17:30, and one of Friday 12:30 told on Saturday at 08:30, whose turn is on that Saturday,
+  is silent. Had the first rung on Friday at 13:30, 26 hours after its telling, the second would ring on Sunday at
+  10:30. Of 60,000 random histories of an `each` rule with `except`, 8 lose a signal so.
 - **A rule that rings once** rings for one signal: of those told in time the first that happened, or one told late
   whose moved turn comes before that one's. A turn `except` drops is taken only where no other stands. One heard of
   past the rule's `by` is taken only where none was heard of in time for it, or where the turn of those that were does

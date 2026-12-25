@@ -171,6 +171,16 @@ impl World {
     self.signal("late", "deployed", vec![], now - 4 * HOUR, None).await;
   }
 
+  /// A deployment of the moment `happened` told at `told`, every promise read again just before and no turn since.
+  async fn told_at(&self, id: &str, happened: i64, told: i64) {
+    sqlx::query("UPDATE schedules SET read_at = $1")
+      .bind(told - 1)
+      .execute(&self.served.store.pool)
+      .await
+      .unwrap();
+    self.signal(id, "deployed", vec![], happened, None).await;
+  }
+
   /// How many instructions were posted once the waker passed at each of these moments.
   async fn told_by(&self, moments: &[i64]) -> Vec<usize> {
     let mut told = Vec::new();
@@ -1648,6 +1658,55 @@ async fn a_turn_except_drops_costs_no_other_signal_its_ring() {
     let moments = [rung - MINUTE, rung, rung + 3 * DAY];
     assert_eq!(world.told_by(&moments).await, [0, 1, 1], "{days} days");
   }
+}
+
+/// Nor does one told late on a day of `except`, where only the ring of another told late took the reading past its turn
+/// of the day before. The fifth is a Thursday.
+#[tokio::test]
+async fn a_signal_told_late_on_a_day_of_except_rings_where_another_told_late_overtook_it() {
+  for count in [None, Some(3)] {
+    let world = World::new().await;
+    let mut on = json!({ "on": { "event": "deployed", "each": true, "offset": { "hours": 1 } },
+      "start": "2020-01-01T00:00" });
+    if let Some(count) = count {
+      on["count"] = json!(count);
+    }
+    let schedule = json!({ "rules": [on, { "at": ["2090-01-05T20:11"] }, once("2090-01-30T09:00")["rules"][0]],
+        "except": [{ "weekdays": ["friday"] }] });
+    world.promise("Look at the deployment", schedule).await;
+    world.pass(moment(5, "20:11")).await;
+    world.told_at("first", moment(5, "20:01"), moment(5, "23:11")).await;
+    assert_eq!(world.told_by(&[moment(5, "23:11")]).await, [2], "count: {count:?}");
+    world.told_at("second", moment(5, "22:31"), moment(6, "00:01")).await;
+
+    let moments = [moment(6, "00:01"), moment(8, "09:00")];
+    assert_eq!(world.told_by(&moments).await, [3, 3], "count: {count:?}");
+  }
+}
+
+/// Nor where one told in time rang between the two.
+#[tokio::test]
+async fn a_signal_told_late_on_a_day_of_except_rings_though_one_told_in_time_rang_since_the_other() {
+  let world = World::new().await;
+  let on = json!({ "on": { "event": "deployed", "each": true, "offset": { "hours": 5 } },
+    "start": "2020-01-01T00:00" });
+  let schedule = json!({ "rules": [on, { "at": ["2090-01-05T00:11"] }, once("2090-01-30T09:00")["rules"][0]],
+    "except": [{ "weekdays": ["friday"] }] });
+  world.promise("Look at the deployment", schedule).await;
+  world.pass(moment(5, "00:11")).await;
+
+  // When each happened, was told and rings: the first and the third in time, the others late.
+  let signals = [
+    (moment(5, "03:10"), moment(5, "06:10"), moment(5, "08:10")),
+    (moment(5, "07:30"), moment(5, "12:30"), moment(5, "12:30")),
+    (moment(5, "16:30"), moment(5, "19:30"), moment(5, "21:30")),
+    (moment(5, "18:20"), moment(6, "03:20"), moment(6, "03:20")),
+  ];
+  for (place, (happened, told, rings)) in signals.into_iter().enumerate() {
+    world.told_at(&format!("signal {place}"), happened, told).await;
+    assert_eq!(world.told_by(&[rings]).await, [place + 2], "signal {place}");
+  }
+  assert_eq!(world.told_by(&[moment(8, "09:00")]).await, [5]);
 }
 
 /// Nor does a signal held back whose turn `except` drops, once the turn of the one told in time went by in a pause.
