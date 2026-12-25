@@ -35,7 +35,6 @@ iana-time-zone = "0.1.65"
 icu_calendar = "~2.3"
 regex = "1.12"
 reqwest = { version = "0.13.5", features = ["json", "query", "stream"] }
-rmcp = { version = "3.5.0", default-features = false, features = ["server", "transport-io"] }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 rust-stemmers = "1.2.0"
 schemars = "1.0.4"
@@ -93,8 +92,6 @@ clap.workspace = true
 futures-util.workspace = true
 # The brain file: a SQLite database written and read on disk.
 rusqlite.workspace = true
-# The MCP server.
-rmcp.workspace = true
 # The one pattern of a turn's words a recall looks for in the recall conditions.
 regex.workspace = true
 # The model gateway's answers, asked under the brain's key.

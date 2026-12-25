@@ -307,7 +307,6 @@ dependencies = [
  "icu_calendar",
  "regex",
  "reqwest",
- "rmcp",
  "rusqlite",
  "rust-stemmers",
  "schemars",
