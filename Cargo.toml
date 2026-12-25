@@ -16,6 +16,12 @@ bmo-brain-client = { path = "crates/client" }
 brain-tool-session = { path = "crates/tool-session" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The plugin's MCP server, the parts of the API document and the tool's env file.
+bmo-app-mcp = { path = "../../base/app-sdk/crates/mcp" }
+bmo-app-openapi = { path = "../../base/app-sdk/crates/openapi" }
+bmo-app-settings = { path = "../../base/app-sdk/crates/settings" }
+# The scratch databases the tests run on.
+bmo-app-testing = { path = "../../base/app-sdk/crates/testing", features = ["postgres"] }
 # The account service's relations and caller checks, as the base's chain client asks them.
 bmo-chain = { path = "../../base/chat/chain" }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
@@ -65,6 +71,10 @@ path = "src/main.rs"
 [dependencies]
 # The routes the service answers on.
 axum.workspace = true
+# The plugin's MCP server, the parts of the API document and the tool's env file.
+bmo-app-mcp.workspace = true
+bmo-app-openapi.workspace = true
+bmo-app-settings.workspace = true
 # The wire types, and the client the MCP server and the health ask call through.
 bmo-brain-client.workspace = true
 # The road the calls take within one machine, and the socket this service answers beside its port.
@@ -102,6 +112,9 @@ sqlx.workspace = true
 tokio.workspace = true
 # The configuration file.
 toml.workspace = true
+
+[dev-dependencies]
+bmo-app-testing.workspace = true
 
 [[test]]
 name = "main"

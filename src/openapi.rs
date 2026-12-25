@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 
+use bmo_app_mcp::McpTool;
+use bmo_app_openapi::{generator, query};
 use bmo_brain_client::{AddressedPerson, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{
   Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery,
@@ -26,7 +28,7 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
-use schemars::generate::{SchemaGenerator, SchemaSettings};
+use schemars::generate::{Contract, SchemaGenerator};
 use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
 
@@ -167,33 +169,6 @@ fn id(generator: &mut SchemaGenerator, name: &str) -> Value {
 /// One path parameter: a key the caller names.
 fn named(generator: &mut SchemaGenerator, name: &str) -> Value {
   json!({ "name": name, "in": "path", "required": true, "schema": generator.subschema_for::<String>() })
-}
-
-/// The query parameters of a query type, each property one parameter, required as the type requires it.
-fn query<Query: JsonSchema>(generator: &mut SchemaGenerator) -> Vec<Value> {
-  let schema = Query::json_schema(generator).to_value();
-  let required: Vec<&str> = schema["required"]
-    .as_array()
-    .map(|names| names.iter().filter_map(Value::as_str).collect())
-    .unwrap_or_default();
-  let Some(properties) = schema["properties"].as_object() else {
-    return Vec::new();
-  };
-  properties
-    .iter()
-    .map(|(name, property)| {
-      let mut parameter = json!({
-        "name": name,
-        "in": "query",
-        "required": required.contains(&name.as_str()),
-        "schema": property,
-      });
-      if let Some(description) = property.get("description") {
-        parameter["description"] = description.clone();
-      }
-      parameter
-    })
-    .collect()
 }
 
 fn body<Body: JsonSchema>(generator: &mut SchemaGenerator) -> Option<Schema> {
@@ -1203,13 +1178,7 @@ fn service_routes(g: &mut SchemaGenerator) -> Vec<Route> {
 
 /// The brain's OpenAPI document.
 pub fn openapi() -> Value {
-  let mut generator = SchemaSettings::draft2020_12()
-    .for_serialize()
-    .with(|settings| {
-      settings.definitions_path = SCHEMAS.into();
-      settings.meta_schema = None;
-    })
-    .into_generator();
+  let mut generator = generator(SCHEMAS, Contract::Serialize);
   let error = generator.subschema_for::<WireError>();
   let mut tags: Vec<&str> = Vec::new();
   let mut paths = Map::new();

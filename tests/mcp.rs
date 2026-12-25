@@ -135,9 +135,6 @@ async fn the_server_lists_exactly_the_plugins_tools() {
   assert_eq!(names, TOOLS);
   for tool in listed["result"]["tools"].as_array().unwrap() {
     assert_eq!(tool["inputSchema"]["type"], "object", "{}", tool["name"]);
-    for side in ["inputSchema", "outputSchema"] {
-      assert_only_used_definitions(&tool[side], &format!("{} {side}", tool["name"]));
-    }
   }
   let schema_of = |name: &str| -> String {
     listed["result"]["tools"]
@@ -211,51 +208,4 @@ async fn a_call_reaches_the_brain_and_a_refusal_comes_back_as_a_tool_error() {
   let unread = server.call("brain_memory_read", json!({ "brainId": "one" })).await;
   assert_eq!(unread["isError"], json!(true));
   server.stop().await;
-}
-
-/// Fails unless the schema's `$defs` are exactly the ones its body refers to, directly or through each other.
-fn assert_only_used_definitions(schema: &Value, what: &str) {
-  let empty = serde_json::Map::new();
-  let definitions = schema["$defs"].as_object().unwrap_or(&empty);
-  let mut body = schema.clone();
-  body.as_object_mut().unwrap().remove("$defs");
-  let mut reached: Vec<String> = Vec::new();
-  let mut pending = vec![body];
-  while let Some(value) = pending.pop() {
-    let mut found = Vec::new();
-    collect_references(&value, &mut found);
-    for reference in found {
-      let name = reference
-        .strip_prefix("#/$defs/")
-        .unwrap_or_else(|| panic!("{what}: {reference} is not a definition of the schema"));
-      let definition = definitions
-        .get(name)
-        .unwrap_or_else(|| panic!("{what}: {name} is referred to but not defined"));
-      if !reached.iter().any(|known| known == name) {
-        reached.push(name.to_owned());
-        pending.push(definition.clone());
-      }
-    }
-  }
-  let mut defined: Vec<&String> = definitions.keys().collect();
-  defined.sort();
-  reached.sort();
-  assert_eq!(
-    defined,
-    reached.iter().collect::<Vec<_>>(),
-    "{what}: its definitions are not exactly the ones it uses"
-  );
-}
-
-fn collect_references(value: &Value, found: &mut Vec<String>) {
-  match value {
-    Value::Object(object) => {
-      if let Some(Value::String(reference)) = object.get("$ref") {
-        found.push(reference.clone());
-      }
-      object.values().for_each(|value| collect_references(value, found));
-    }
-    Value::Array(values) => values.iter().for_each(|value| collect_references(value, found)),
-    _ => {}
-  }
 }

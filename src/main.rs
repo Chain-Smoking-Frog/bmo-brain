@@ -13,15 +13,12 @@ use bmo_brain::api::console::{Console, bundle_beside_binary};
 use bmo_brain::api::{Brain, Stopping, router};
 use bmo_brain::clock;
 use bmo_brain::config::Config;
-use bmo_brain::mcp::BrainServer;
 use bmo_brain::openapi::openapi_json;
 use bmo_brain::receiver::{self, Receiver};
 use bmo_brain::store::Store;
 use bmo_brain::waker;
 use bmo_brain_client::BrainClient;
 use clap::{Parser, Subcommand};
-use rmcp::ServiceExt;
-use rmcp::transport::stdio;
 
 #[derive(Parser)]
 #[command(name = "bmo-brain", version = bmo_brain::VERSION, about = "The brain service and its command.")]
@@ -258,16 +255,9 @@ async fn embed(config: &Config) -> Result<(), String> {
 }
 
 async fn mcp(brain: &str, token: String) -> Result<(), String> {
-  let server = BrainServer::new(BrainClient::new(brain, token)?);
-  let served = server
-    .serve(stdio())
-    .await
-    .map_err(|why| format!("the MCP session did not start: {why}"))?;
-  served
-    .waiting()
-    .await
-    .map(drop)
-    .map_err(|why| format!("the MCP session ended in a failure: {why}"))
+  let server = bmo_brain::mcp::server(BrainClient::new(brain, token)?);
+
+  bmo_app_mcp::serve(server).await
 }
 
 fn configured(path: Option<&PathBuf>) -> Result<Config, String> {
