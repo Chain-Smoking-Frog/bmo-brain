@@ -2311,6 +2311,34 @@ async fn a_signal_told_once_the_reading_moved_on_from_a_ring_beside_another_prom
   }
 }
 
+/// Nor that it was told before that ring, which keeps it held back as it rings.
+#[tokio::test]
+async fn a_signal_told_before_a_ring_beside_another_promise_rings_after_it() {
+  let world = World::new().await;
+  let excluded = json!([{ "weekdays": ["saturday"] }]);
+  let far = &once("2090-01-30T09:00")["rules"][0];
+  let on = |hours: u32| {
+    json!({ "on": { "event": "deployed", "each": true, "offset": { "hours": hours } },
+      "start": "2020-01-01T00:00" })
+  };
+  let source =
+    json!({ "rules": [on(9), { "at": ["2090-01-16T16:01"] }, far], "except": excluded, "country": "KR" });
+  let other = world.promise("Look at the merge", source).await;
+  let near = json!({ "near": { "of": { "memory": other }, "offset": { "hours": 2 } } });
+  let value = json!({ "rules": [on(0), near, far], "except": excluded, "shift": "after", "country": "KR",
+    "paused": { "until": "2090-01-21T13:00" } });
+  let promise = world.promise("Look at the deployment", value).await;
+  assert_eq!(world.told_by(&[moment(16, "16:01")]).await, [1]);
+  world.told_at("first", moment(16, "05:22"), moment(20, "20:07")).await;
+  assert_eq!(world.told_by(&[moment(20, "20:07")]).await, [2]);
+  world.read_back_to(moment(1, "00:00"), moment(21, "11:50")).await;
+  world.edited(promise).await;
+  world.told_at("second", moment(17, "15:35"), moment(21, "15:07")).await;
+
+  let moments = [moment(22, "00:07"), moment(23, "02:07"), moment(23, "15:07")];
+  assert_eq!(world.told_by(&moments).await, [3, 4, 5]);
+}
+
 /// Whatever becomes of that other promise once this one rang beside it, and of any before it in a chain.
 #[tokio::test]
 async fn a_signal_overtaken_by_a_ring_beside_another_promise_rings_whatever_becomes_of_that_one() {

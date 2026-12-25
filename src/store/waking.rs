@@ -96,7 +96,7 @@ pub(super) async fn ring_state(
       counted.last = Some(told);
       read.told.insert(*rule, counted);
     }
-    read.keep(schedule, &due);
+    read.keep(schedule, &due)?;
     rules.extend(due.rules.iter().copied());
     after = due.at;
     at = read.heard_by(after).map_or(at, |heard| heard.max(at));

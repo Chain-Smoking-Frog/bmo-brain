@@ -344,8 +344,8 @@ impl Facts {
     if self.is_late(noted) { noted.heard_at } else { noted.at }
   }
 
-  /// The last turn of each `near` rule marked where the other promise's stood for a signal told late, which that one may
-  /// show only once it rang itself: each ring is followed by a reading of the promises near it.
+  /// The last turn of each `near` rule marked where the other promise's stood for a signal told late: as it rings, for
+  /// what is held back then, and as it is read again, since that one may show it only once it rang itself.
   fn mark_late(&mut self, schedule: &Schedule) -> Held<()> {
     let mut late = Vec::new();
     for (rule, beside) in &self.beside {
@@ -364,7 +364,7 @@ impl Facts {
 
   /// Keeps when `due` rang where a later reading would not find it: a signal's told late, every turn of a rule with a
   /// `count`, the one of a rule that rings once, and the last of a rule near another promise.
-  pub fn keep(&mut self, schedule: &Schedule, due: &Due) {
+  pub fn keep(&mut self, schedule: &Schedule, due: &Due) -> Held<()> {
     let rule = |place: usize| schedule.rules.get(place);
     let counted = |place: usize| rule(place).is_some_and(|rule| rule.count.is_some());
     let once = |place: usize| rule(place).and_then(|rule| rule.on.as_ref()).is_some_and(|on| !on.each);
@@ -389,6 +389,8 @@ impl Facts {
         },
       );
     }
+
+    self.mark_late(schedule)
   }
 
   /// What `keep` kept of the rule at `rule`, less the signals that are themselves no longer kept.
