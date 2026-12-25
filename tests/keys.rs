@@ -275,6 +275,7 @@ fn every_right_an_attached_service_may_ask_for_is_open() {
     ("editor", "brain/brain:*"),
     ("editor", "brain/declaration:*"),
     ("viewer", "brain/stream:events"),
+    ("editor", "brain/anchor:*"),
   ] {
     assert!(
       lines

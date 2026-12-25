@@ -74,12 +74,6 @@ object = "brain/anchor:*"
 why = "The receiver keeps its own times in the brain, which promises stand near."
 
 [[relation]]
-subject = "service:calendar"
-relation = "editor"
-object = "brain/anchor:*"
-why = "The calendar keeps its events' times in the brain, which promises stand near."
-
-[[relation]]
 subject = "service:brain"
 relation = "viewer"
 object = "brain/health:root"
@@ -185,3 +179,9 @@ subject = "service:?"
 relation = "viewer"
 object = "brain/stream:events"
 why = "A service that asks for it follows the brain's events."
+
+[[relation]]
+subject = "service:?"
+relation = "editor"
+object = "brain/anchor:*"
+why = "A service that asks for it keeps its own times in the brain, which promises stand near."
