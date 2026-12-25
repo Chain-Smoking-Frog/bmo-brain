@@ -1186,13 +1186,14 @@ a `pending` row does not ring, and an org brain takes none.
   was set. That one rings once as the pause ends, or after it where its offset or `shift` puts its turn past the end,
   and those that meet at the end are one telling; a pause lifted early rings it at once, or at its own turn where that
   is later, and a longer one at its new end. A signal told late is held back from its telling until its turn has rung,
-  so a pause set in between finds it. One told in time is not, nor one of several a rule waits for before the last has
-  come: a pause passes over a turn of theirs that falls in it. Nor is one told after a rule that rings once let its
-  turn go by in a pause. A change of the clock's turn at the same moment leaves it ringing. The promise's row keeps
-  the signal's id until its turn has rung or was passed over, through every edit, version, merge and undoing of a
-  merge, and the signal is kept as long. Rules written anew count its offset from when they were written. A `pending`
-  or closed row lets go of it, and a brain file carries none. A signal told late in a pause without an end rings after
-  the resume only where its offset ends after it; one held back already as that pause was set rings all the same.
+  so a pause set in between finds it. One told in time is not: a pause passes over a turn of its that falls in it. One
+  of several a rule waits for before the last has come, and one told after a rule that rings once let its turn go by,
+  are held back by a pause or a day off alone. A change of the clock's turn at the same moment leaves it ringing. The
+  promise's row keeps the signal's id until its turn has rung or was passed over, through every edit, version, merge
+  and undoing of a merge, and the signal is kept as long. Rules written anew count its offset from when they were
+  written. A `pending` or closed row lets go of it, and a brain file carries none. A signal told late in a pause
+  without an end rings after the resume only where its offset ends after it; one held back already as that pause was
+  set rings all the same.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in

@@ -529,14 +529,18 @@ impl<'a, 'b> Listening<'a, 'b> {
   }
 
   /// Whether a signal told late is kept for a later reading until its turn has rung, so a pause set before then holds
-  /// it back too. Save where a pause with an end holds it, one told in a pause without an end is not, nor one still
-  /// waiting for another signal, nor one told once its rule was spent.
+  /// it back too. One told in a pause without an end is not. One still waiting for another signal, or told once its
+  /// rule was spent, is only where a pause or a day off holds its turn back.
   fn holds(&self, awaited: &Awaited) -> bool {
-    let Some(told) = awaited.heard.earliest else { return awaited.heard.held };
+    let (Some(told), Some(floor)) = (awaited.heard.earliest, awaited.floor) else {
+      return awaited.heard.held;
+    };
     let resumes = self.scan.resumes();
     let paused = resumes.is_some_and(|resumes| told < resumes);
     let endless = self.scan.schedule.paused.is_some() && resumes.is_none();
-    awaited.heard.held || paused || (!endless && self.owes(told))
+    let (at, moves) = self.placed(awaited.turn, floor);
+    let day_off = moves == Moves::Forward && self.rests((at, moves)) > at;
+    awaited.heard.held || paused || (!endless && (day_off || self.owes(told)))
   }
 
   /// Whether every signal the rule waits for was heard, and for one that rings once, its turn had not gone by before
