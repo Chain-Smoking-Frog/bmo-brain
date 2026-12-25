@@ -1562,6 +1562,50 @@ async fn a_brain_file_with_conditions_in_words_does_not_revive_an_order_held_bac
   }
 }
 
+/// What a brain answers to its own file, read as one of shape 9 and then as it wrote it, where the order in it is
+/// held back after the export: one that stood under a condition in words, its tie to a situation changed by
+/// `change` before the export.
+async fn own_files_injected(served: &Served, change: &str) -> [(i64, i64, i64); 2] {
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = client.memory_add(brain, &owners(VERSE, 1_000)).await.unwrap().id;
+  tied(client, brain, order, "A visitor wonders.", &[], Relation::Calls).await;
+  let mut db = PgConnection::connect(&served.address()).await.unwrap();
+  for sql in [
+    "INSERT INTO retired_conditions (memory_id, recall_condition) VALUES ($1, 'a guest asks')",
+    change,
+  ] {
+    let changed = sqlx::query(sql).bind(order).execute(&mut db).await.unwrap();
+    assert_eq!(changed.rows_affected(), 1, "{sql}");
+  }
+  let file = client.export(brain, &ExportQuery::default()).await.unwrap();
+  client
+    .memory_move(brain, order, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+  let answers = [injected(client, brain, of_shape_nine(&file)).await, injected(client, brain, file).await];
+
+  // Another situation makes it another order.
+  let elsewhen =
+    file_called(client, "agent-b", &owners(VERSE, 1_000), "The harbour freezes over.", &[]).await;
+  assert_eq!(injected(client, brain, elsewhen).await, (1, 0, 0));
+  answers
+}
+
+#[tokio::test]
+async fn a_brains_own_file_does_not_revive_an_order_of_a_condition_that_a_move_tied() {
+  let served = Served::new().await;
+  let moved = "UPDATE memory_links SET moved = true WHERE memory_id = $1";
+  assert_eq!(own_files_injected(&served, moved).await, [(0, 0, 1); 2]);
+}
+
+#[tokio::test]
+async fn a_brains_own_file_does_not_revive_an_order_of_a_condition_whose_tie_was_taken_off() {
+  let served = Served::new().await;
+  let taken_off = "DELETE FROM memory_links WHERE memory_id = $1";
+  assert_eq!(own_files_injected(&served, taken_off).await, [(0, 0, 1); 2]);
+}
+
 #[tokio::test]
 async fn a_row_a_brain_file_passes_over_makes_no_situation_of_its_condition() {
   let served = Served::new().await;

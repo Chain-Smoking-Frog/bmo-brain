@@ -841,11 +841,13 @@ judged on the brain's own record.
   stays an order. The answer counts the rows passed over.
 - **A row in the words of an order held back is passed over** where it would stand unheld, as one in a file written
   before the hold: its text and subjects are those the order has, had in an earlier version, or had in a row merged
-  into it, and either neither is tied to a situation that calls it or a situation of one is said as one of the
-  other's is. A condition in words, an older file's or one a row held before its ties, counts as such a situation;
-  the one of every turn and a tie a move gave do not. Whitespace is evened out on both sides, and a `rule` and a
-  `situation` count as one type. Another word, punctuation mark or subject, or other situations alone, makes it
-  another order, and it is read in.
+  into it, and the two are called alike. They are where a situation that calls one, or a condition in words of one, is
+  said as such a situation or condition of the other is. They are too where neither is tied to such a situation and at
+  least one holds no condition: a row keeps the condition it held before its ties, while a file written since carries
+  none, so a brain's own file still says the row it was written from. The situation of every turn and a tie a move
+  gave count as none. Two different conditions, or a situation against none, make two orders. Whitespace is evened out
+  on both sides, and a `rule` and a `situation` count as one type. Another word, punctuation mark or subject, or other
+  situations alone, makes it another order, and it is read in.
 - **A live row that says the same as an order held back is still changed by its key's row in a file,** such as in its
   layer or in what ends it, since that revives nothing. A row that said something else and would take the
   held-back words is passed over and stands as it was.

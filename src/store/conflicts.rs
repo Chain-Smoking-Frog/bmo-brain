@@ -241,35 +241,51 @@ pub(super) struct Said {
   kind: String,
   text: String,
   calls: BTreeSet<String>,
+  conditions: BTreeSet<String>,
   subjects: BTreeSet<i64>,
 }
 
 impl Said {
-  /// Whether two rows say one thing: the same words of one type about the same subjects, both tied to no situation
-  /// or a situation of one said as one of the other's is.
+  /// Whether two rows say one thing: the same words of one type about the same subjects, called alike.
+  /// They are where a situation or condition of one is said as one of the other's is, or where neither is tied to a
+  /// situation and one holds no condition: a file written since the ties holds none of a row's condition of before.
   pub(super) fn same(&self, other: &Said) -> bool {
+    let untied = self.calls.is_empty() && other.calls.is_empty();
+    let one_unconditioned = self.conditions.is_empty() || other.conditions.is_empty();
     let called_alike =
-      self.calls.is_empty() && other.calls.is_empty() || !self.calls.is_disjoint(&other.calls);
+      untied && one_unconditioned || self.ways().any(|way| other.ways().any(|its| its == way));
     self.kind == other.kind && self.text == other.text && self.subjects == other.subjects && called_alike
+  }
+
+  /// Each way a situation or a condition of the row is said.
+  fn ways(&self) -> impl Iterator<Item = &String> {
+    self.calls.iter().chain(&self.conditions)
   }
 }
 
 /// What a row says and of what, to be compared with another's: its type, the order types being one; its text, each
-/// run of whitespace one space and none at the ends; the ways the situations that call it are said, folded; and its
-/// subjects' ids.
+/// run of whitespace one space and none at the ends; the ways the situations that call it are said and its
+/// conditions in words, folded; and its subjects' ids.
 pub(super) fn said<'a>(
   kind: &str,
   text: &str,
   calls: impl IntoIterator<Item = &'a str>,
+  conditions: impl IntoIterator<Item = &'a str>,
   subjects: impl IntoIterator<Item = i64>,
 ) -> Said {
   let kind = if ORDER_TYPES.contains(&kind) { ORDER_TYPES[0] } else { kind };
   Said {
     kind: kind.to_owned(),
     text: text.split_whitespace().collect::<Vec<_>>().join(" "),
-    calls: calls.into_iter().map(folded).filter(|words| !words.is_empty()).collect(),
+    calls: folded_ways(calls),
+    conditions: folded_ways(conditions),
     subjects: subjects.into_iter().collect(),
   }
+}
+
+/// These ways of saying when, folded, those of no words left out.
+fn folded_ways<'a>(ways: impl IntoIterator<Item = &'a str>) -> BTreeSet<String> {
+  ways.into_iter().map(folded).filter(|words| !words.is_empty()).collect()
 }
 
 /// A row's words as `SAID` reads them.
@@ -281,24 +297,27 @@ struct SaidRow {
   kind: String,
   text: String,
   calls: Vec<String>,
+  conditions: Vec<String>,
   subjects: Vec<i64>,
 }
 
 impl SaidRow {
   fn said(self) -> Said {
-    said(&self.kind, &self.text, self.calls.iter().map(String::as_str), self.subjects)
+    let calls = self.calls.iter().map(String::as_str);
+    let conditions = self.conditions.iter().map(String::as_str);
+    said(&self.kind, &self.text, calls, conditions, self.subjects)
   }
 }
 
 /// What a query reads of a row's words. What calls it are the ways its situations are said, the one of every turn and
-/// those a move tied aside, and the condition it held before its ties.
+/// those a move tied aside; its condition is the one it held before its ties.
 const SAID: &str = "m.id, m.key, m.type, m.text, \
   ARRAY(SELECT p.text FROM memory_links l JOIN memories n ON n.id = l.node_id \
       JOIN node_phrasings p ON p.node_id = n.id \
       WHERE l.memory_id = m.id AND l.relation = 'calls' AND NOT l.moved AND n.type = 'situation' \
-        AND n.key IS DISTINCT FROM 'node:always' \
-    UNION ALL SELECT c.recall_condition FROM retired_conditions c \
-      WHERE c.memory_id = m.id AND c.recall_condition IS NOT NULL) AS calls, \
+        AND n.key IS DISTINCT FROM 'node:always') AS calls, \
+  ARRAY(SELECT c.recall_condition FROM retired_conditions c \
+      WHERE c.memory_id = m.id AND c.recall_condition IS NOT NULL) AS conditions, \
   ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id) AS subjects";
 
 /// The orders a brain holds back.

@@ -474,13 +474,14 @@ fn says(
     .iter()
     .filter(|(_, relation, moved)| relation == Relation::Calls.name() && !moved)
     .filter_map(|(node, ..)| situations.get(node))
-    .flatten();
+    .flatten()
+    .map(String::as_str);
   let conditions = memory
     .conditions
     .iter()
     .filter(|(relation, _)| *relation == Relation::Calls)
-    .filter_map(|(_, words)| words.as_ref());
-  said(&memory.kind, &memory.text, tied.chain(conditions).map(String::as_str), about)
+    .filter_map(|(_, words)| words.as_deref());
+  said(&memory.kind, &memory.text, tied, conditions, about)
 }
 
 /// The file's nodes found by their words or made in the brain, and their phrasings added: the brain's id for
