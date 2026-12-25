@@ -1174,15 +1174,20 @@ a `pending` row does not ring, and an org brain takes none.
   it, never the words said. One is taken once by its id, and kept while a running promise may still read it,
   else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.
 - **A signal's turn** rings the rule's `offset` after the signal happened. One told late, its moment already read past,
-  rings no sooner than it was told: at once where the offset has passed by then, never a whole offset after the
-  telling, so a ring that comes in between tells of it too. Its `until` and `by` count it from the telling, and one of
-  `unless` told late stops no turn.
+  rings no sooner than it was told: at once where the offset has passed by then, so a ring that comes in between tells
+  of it too. A rule with a `count`, and any rule of a schedule with `unless`, waits the whole offset from the telling
+  instead, since what comes before a turn decides which one is counted or stopped. Its `until` and `by` count it from
+  the telling, and one of `unless` told late stops no turn.
 - **`shift` moves a signal's turn first,** and one told late is held to its soonest moment, the telling or the end of
   its pause, after that. Where the moved turn is over by then, it rings at that moment, or where that is a day off, at
-  the same time of the next working day, whichever way `shift` goes; it is held back until then as a pause holds one.
-  So a rule rings once for a signal told late, and one that rings once does so for the signal whose turn comes first
-  once moved. The promise's row keeps when each such signal rang, and the one turn of a rule that rings once, so a
-  promise near it counts from the moment it rang.
+  the same time of the next working day, whichever way `shift` goes; where its offset from the telling rings sooner, it
+  rings then. It is held back until then as a pause holds one, unless `except` drops the turn.
+- **A rule that rings once** rings for one signal: of those told in time the first that happened, or one told late
+  whose moved turn comes before that one's. A turn `except` drops is taken only where no other stands. The promise's
+  row keeps when each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts
+  from the moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
+- **A `count`** takes turns in the order they count from, and what rang has spent it wherever it stands among them, a
+  deadline too, so a signal told of afterwards never rings past it.
 - **A pause with an end** rings no turn that falls in it, save that of a signal told late, in the pause or before it
   was set. That one rings once as the pause ends, or after it where its offset or `shift` puts its turn past the end,
   and those that meet at the end are one telling; a pause lifted early rings it at once, or at its own turn where that
@@ -1191,8 +1196,9 @@ a `pending` row does not ring, and an org brain takes none.
   turn of its that falls in it. One of several a rule waits for before the last has come, and one told after a rule
   that rings once let its turn go by, are held back by a pause or a day off alone. A change of the clock's turn at the
   same moment leaves it ringing. The promise's row keeps the signal's id with its rule's place until its turn has rung
-  or was passed over, through every edit, version, merge and undoing of a merge, and the signal is kept as long. Rules
-  written anew count its offset from when they were written. A `pending` or closed row lets go of it, and a brain file
+  or was passed over, through every edit, version, merge and undoing of a merge, and the signal is kept as long. An edit
+  hands it to the same rule wherever that now stands, and where that is gone to the rules that are new. Rules written
+  anew count its offset from when they were written. A `pending` or closed row lets go of it, and a brain file
   carries none. A signal told late in a pause without an end rings after the resume only where its offset ends after
   it; one held back already as that pause was set rings all the same.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise

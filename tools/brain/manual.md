@@ -191,7 +191,7 @@ people is not a promise of yours.
     after another promise, or `{"anchor": {"unit": "...", "key": "..."}}` for a time a unit keeps;
   - `on`: something happening, `{"event": "...", "subjects": [...], "each": false, "offset": {}, "by": "..."}`,
     or `{"all": [...]}` once all have happened. One you are told of late rings as it is told, where its `offset` has
-    passed by then; with a `shift`, `before` too, one told on a day off then waits for the next working day;
+    passed by then, or a whole `offset` after that with a `count` or `unless`; with a `shift`, `before` too, one told on a day off then waits for the next working day;
 
   and may have `start`, `until`, `count` and its own `zone`.
 - `days`: sets of `weekdays` (`monday` …), `kinds` (`weekday`, `weekend`, `workday`, `off`), `holiday` (`[]`
