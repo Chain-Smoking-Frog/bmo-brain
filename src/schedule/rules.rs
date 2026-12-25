@@ -771,8 +771,8 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
       for (place, turn) in turns.iter_mut().enumerate().filter(gone).take(told.saturating_sub(rang.len())) {
         turn.at = listening.rests((turn.at, turn.moves));
         turn.moves = Moves::Rung;
-        // One the count had left out spends it for a turn not named, but never rang: a promise near this one is not to
-        // take it for one that did.
+        // One past the count spends it for a turn not named, and is taken for one the count had left out: a promise near
+        // this one does not ring for it.
         if u32::try_from(place).is_ok_and(|place| place >= count) {
           left_out.push(turn.name.clone());
         }

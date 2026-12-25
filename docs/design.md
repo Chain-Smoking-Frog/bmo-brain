@@ -1186,17 +1186,18 @@ a `pending` row does not ring, and an org brain takes none.
   whose moved turn comes before that one's. A turn `except` drops is taken only where no other stands. One heard of
   past the rule's `by` is taken only where none was heard of in time for it, or where the turn of those that were does
   not ring: `except` drops it, for a rule that waits for several signals the one they give together, or it went by
-  untold, as in a pause, and the late one is held back. The deadline rings only where one the rule waits for had not
-  been heard of when it rings, never because the turn of those that were does not. The promise's row keeps when each
-  signal told late rang, and the one turn of a rule that rings once, so a promise near it counts from the moment it
-  rang; a row that does not say, written by an earlier version, rang no later than it was read.
+  untold, as in a pause, and the late one is held back. The deadline rings only where, as it rings, one the rule waits
+  for has not been heard of in time, never because the turn of those that were does not. The promise's row keeps when
+  each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts from the moment
+  it rang; a row that does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from. The promise's row keeps which rang, and those have spent it
   wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A row an
-  earlier version wrote does not say which rang, and one whose signals were let go of after their seven days says it no
-  more. Then only the number of tellings is known: as many of the turns that are over have spent it, none that `except`
-  drops and none still to come. A promise near the rule does not ring for one of those that the `count` had left out.
-  There the rule may ring more often than its `count`, since one telling may have told of several signals, a signal let
-  go of is no turn any more, and neither is a deadline once a signal in time for it is told of.
+  earlier version wrote does not say which rang, and one whose signals were let go of after their seven days says it
+  no more. Then only the number of tellings is known: as many of the turns that are over have spent it, none that
+  `except` drops and none still to come. A promise near the rule does not ring for one of those that the `count` had
+  left out, as long as the signals whose turns rang are still kept; once they are let go of, it may. There the rule
+  may ring more often than its `count`, since one telling may have told of several signals, a signal let go of is no
+  turn any more, and neither is a deadline once a signal in time for it is told of.
 - **A signal told in time is owed no turn that was read past,** as where `shift: before` or a telling still owed leaves
   it behind the ring of another told late. One told after such a ring, of a moment from before it, is itself told late,
   so `except` may drop the turn it then has. A promise near one with `unless` reads its turns anew from its own last
