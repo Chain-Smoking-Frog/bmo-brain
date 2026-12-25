@@ -210,6 +210,20 @@ async fn node_given_back(conn: &mut PgConnection, node: i64, held: &Value) -> He
   Ok(())
 }
 
+/// The people of an agent's brain who are the agent itself: whoever among these names, each with its subject,
+/// is called as the brain or its agent key; nobody in another brain.
+pub(super) fn named_as_agent<'a>(
+  brain: &Brain,
+  names: impl Iterator<Item = (i64, &'a str)>,
+) -> HashSet<i64> {
+  if brain.kind != BrainKind::Agent {
+    return HashSet::new();
+  }
+  let folded = |words: &str| words.trim().to_lowercase();
+  let called = [folded(&brain.name), folded(&brain.agent_key)];
+  names.filter(|(_, name)| called.contains(&folded(name))).map(|(id, _)| id).collect()
+}
+
 impl Store {
   /// The brains with a live memory, lowest id first.
   pub async fn movable_brains(&self) -> Held<Vec<i64>> {
@@ -291,14 +305,9 @@ impl Store {
     .bind(brain_id)
     .fetch_all(&mut *conn)
     .await?;
-    let agent = brain.kind == BrainKind::Agent;
-    if agent {
-      let folded = |words: &str| words.trim().to_lowercase();
-      let called = [folded(&brain.name), folded(&brain.agent_key)];
-      selves.extend(rows.iter().filter(|(_, _, name)| called.contains(&folded(name))).map(|row| row.0));
-    }
+    selves.extend(named_as_agent(&brain, rows.iter().map(|(id, _, name)| (*id, name.as_str()))));
     Ok(PersonNames {
-      self_unfound: agent && selves.is_empty(),
+      self_unfound: brain.kind == BrainKind::Agent && selves.is_empty(),
       names: rows
         .into_iter()
         .filter(|(id, _, _)| !selves.contains(id))

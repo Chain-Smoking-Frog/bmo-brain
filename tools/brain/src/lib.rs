@@ -7,11 +7,11 @@ mod agency;
 mod promises;
 
 use bmo_brain_client::{
-  BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictCandidate, ConflictsQuery,
-  ConflictsSettled, Consolidated, DuplicateCandidate, DuplicatesQuery, Fold, Learning, MemoriesQuery,
-  Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant, Only, Order,
-  OrderVerdict, PairsApart, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
-  SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
+  AddressedPerson, BrainClient, BrainKind, BrainsQuery, ClientFailure, Confirmations, ConflictCandidate,
+  ConflictsQuery, ConflictsSettled, Consolidated, DuplicateCandidate, DuplicatesQuery, Fold, Learning,
+  MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove, MemoryStatus, Moment, NewMemory, NodeWant,
+  Only, Order, OrderVerdict, PairsApart, PeopleQuery, Recall, RecallAsk, SharedRecallAsk, SharedRoomQuery,
+  SharedSimilarAsk, SimilarAsk, Source, SubjectKey, UnconsolidatedQuery,
 };
 use brain_tool_session::{
   AGENT_VARIABLE, Answer, Handed, Session, brain_at, brain_id, room_of, subject, variable,
@@ -104,6 +104,47 @@ fn session_key_of(session: &Session) -> Option<String> {
 /// Whether the session's steps are asked of the brain: unless the record says `off`.
 fn recalls_steps(session: &Session) -> bool {
   session.variables.get(LOOP_RECALL_VARIABLE).is_none_or(|said| said.trim() != "off")
+}
+
+/// Whether a recall asks for the people beside its block.
+fn asks_people(arguments: &Value) -> bool {
+  arguments.get("people").and_then(Value::as_bool) == Some(true)
+}
+
+/// The room the people are read in: the one room among the subjects named, else the run's; none where several
+/// are named.
+fn people_room(arguments: &Value, session: &Session) -> Option<String> {
+  let mut rooms = subjects(arguments, "subjects").into_iter().filter(|subject| subject.kind == "room");
+  match (rooms.next(), rooms.next()) {
+    (Some(room), None) => Some(room.key),
+    (Some(_), Some(_)) => None,
+    (None, _) => room_of(session),
+  }
+}
+
+/// The people a recall asks for; none where they cannot be read, which leaves the recall as it is.
+async fn people_of(
+  client: &BrainClient,
+  brain: i64,
+  arguments: &Value,
+  session: &Session,
+) -> Option<Vec<AddressedPerson>> {
+  let query = PeopleQuery {
+    room: people_room(arguments, session),
+  };
+  client
+    .people(brain, &query)
+    .await
+    .map_err(|why| eprintln!("the people could not be read: {why}"))
+    .ok()
+}
+
+/// The same for a call that asks no recall of the brain, which has yet to find it.
+async fn people_unrecalled(handed: &Handed) -> Option<Vec<AddressedPerson>> {
+  let session = &handed.session;
+  let client = brain_at(session).ok()?;
+  let brain = brain_id(&client, &agent_of(session).ok()?).await.ok()?;
+  people_of(&client, brain, &handed.arguments, session).await
 }
 
 fn failed(why: ClientFailure) -> String {
@@ -439,7 +480,13 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
   let name = handed.entry_among(&ENTRIES)?.to_owned();
   let step = handed.arguments.get("step").and_then(Value::as_bool);
   if name == "brain_recall" && step == Some(true) && !recalls_steps(&handed.session) {
-    return Ok(Answer::structured(json!({ "block": "", "chosen": [] })));
+    let mut answered = json!({ "block": "", "chosen": [] });
+    if asks_people(&handed.arguments)
+      && let Some(people) = people_unrecalled(&handed).await
+    {
+      answered["people"] = json!(people);
+    }
+    return Ok(Answer::structured(answered));
   }
   let client = match brain_at(&handed.session) {
     Ok(client) => client,
@@ -775,9 +822,17 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
       };
       // A partner's brain hands no instructions and explains nothing.
       let alone = explain || only == Some(Only::Instructions);
-      let (own, partners) = tokio::join!(client.recall(brain, &ask), async {
-        if alone { vec![] } else { shared_brains(&client, session, &agent).await }
-      });
+      let (own, partners, people) = tokio::join!(
+        client.recall(brain, &ask),
+        async { if alone { vec![] } else { shared_brains(&client, session, &agent).await } },
+        async {
+          if asks_people(arguments) {
+            people_of(&client, brain, arguments, session).await
+          } else {
+            None
+          }
+        },
+      );
       match own {
         Ok(own) => {
           let block = with_shared(&client, brain, &partners, &ask, &own).await;
@@ -787,6 +842,9 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
           }
           if let Some(explained) = own.explain {
             answered["explain"] = json!(explained);
+          }
+          if let Some(people) = people {
+            answered["people"] = json!(people);
           }
           Ok(answered)
         }

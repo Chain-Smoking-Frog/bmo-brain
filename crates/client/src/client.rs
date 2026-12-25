@@ -10,16 +10,17 @@ use serde::de::DeserializeOwned;
 use crate::tending::Tending;
 use crate::wire::{Event, EventsQuery, Health, Page, RecallReport, RecallReportQuery, WireError};
 use crate::{
-  Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ConflictCandidate, ConflictsQuery,
-  ConflictsSettled, Consolidated, ConsolidationQuery, ConsolidationState, Declaration, Declared,
-  DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery, Injected,
-  Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge,
-  MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking,
-  Occurrence, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PersonJoin, PersonJoined, PersonaQuery,
-  Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed, Restoration, RoomMove,
-  RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk, SheetQuery, SignalTaken,
-  Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally, TypeCount, TypesQuery,
-  UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts, Withdrawn,
+  AddressedPerson, Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ConflictCandidate,
+  ConflictsQuery, ConflictsSettled, Consolidated, ConsolidationQuery, ConsolidationState, Declaration,
+  Declared, DuplicateCandidate, DuplicatesQuery, ExportQuery, Fold, Folded, Hits, Holder, HoldersQuery,
+  Injected, Layer, LayerChange, LayersQuery, Learned, Learning, MemoriesQuery, Memory, MemoryFix,
+  MemoryMerge, MemoryMove, MemoryVersion, MissesQuery, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
+  NodeLinking, Occurrence, OrgTopic, OrgTopicsQuery, OrgUnitQuery, PairsApart, PeopleQuery, PersonJoin,
+  PersonJoined, PersonaQuery, Phrasing, PhrasingQuery, Recall, RecallAsk, Recorded, RemovalCounts, Removed,
+  Restoration, RoomMove, RoomMoved, SearchMiss, SharedRecallAsk, SharedRoomQuery, SharedSimilarAsk,
+  SheetQuery, SignalTaken, Similar, SimilarAsk, Subject, SubjectChange, SubjectsQuery, TalliesQuery, Tally,
+  TypeCount, TypesQuery, UnconsolidatedEpisode, UnconsolidatedQuery, UnlinkQuery, WithdrawalCounts,
+  Withdrawn,
 };
 use crate::{
   Cursor, HolidayYear, ScheduleChange, SchedulePreview, ScheduleReading, ScheduleStatus, ScheduledMemory,
@@ -313,6 +314,11 @@ impl BrainClient {
   pub async fn sheet(&self, brain_id: i64, subject_id: i64, query: &SheetQuery) -> Answer<String> {
     let path = ["brains", &brain_id.to_string(), "subjects", &subject_id.to_string(), "sheet"];
     self.words(self.get(&path, query)).await
+  }
+
+  /// `GET /brains/{brainId}/people`
+  pub async fn people(&self, brain_id: i64, query: &PeopleQuery) -> Answer<Vec<AddressedPerson>> {
+    self.answered(self.get(&["brains", &brain_id.to_string(), "people"], query)).await
   }
 
   /// `GET /brains/{brainId}/layers`

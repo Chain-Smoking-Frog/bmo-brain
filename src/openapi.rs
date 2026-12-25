@@ -5,13 +5,14 @@
 
 use std::collections::BTreeMap;
 
+use bmo_brain_client::{AddressedPerson, OrgUnitQuery, RemovalCounts, Removed};
 use bmo_brain_client::{
   Anchor, AnchorBody, AnchorRemoved, Brain, BrainsQuery, Confirmations, ErrorCode, Event, EventsQuery,
   ExportQuery, Fold, Folded, Health, Hits, Injected, Layer, LayerChange, LayersQuery, MemoriesQuery,
   Memory, MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject,
-  NodeLinking, Occurrence, OrgTopic, OrgTopicsQuery, Page, PersonaQuery, Phrasing, PhrasingQuery, Recall,
-  RecallAsk, RecallReport, RecallReportQuery, Recorded, SheetQuery, SignalTaken, Similar, Subject,
-  SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
+  NodeLinking, Occurrence, OrgTopic, OrgTopicsQuery, Page, PeopleQuery, PersonaQuery, Phrasing,
+  PhrasingQuery, Recall, RecallAsk, RecallReport, RecallReportQuery, Recorded, SheetQuery, SignalTaken,
+  Similar, Subject, SubjectChange, SubjectsQuery, TypeCount, TypesQuery, UnlinkQuery, WireError,
 };
 use bmo_brain_client::{
   ConflictCandidate, ConflictsQuery, ConflictsSettled, ConsoleManifest, ConsoleWords, Consolidated,
@@ -25,7 +26,6 @@ use bmo_brain_client::{
 };
 use bmo_brain_client::{Declaration, Declared, Holder, HoldersQuery, WithdrawalCounts, Withdrawn};
 use bmo_brain_client::{MemoryFix, PersonJoin, PersonJoined, RoomMove, RoomMoved};
-use bmo_brain_client::{OrgUnitQuery, RemovalCounts, Removed};
 use schemars::generate::{SchemaGenerator, SchemaSettings};
 use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
@@ -447,6 +447,21 @@ fn brain_routes(g: &mut SchemaGenerator) -> Vec<Route> {
         parameters
       },
       answers: vec![(200, Some(json!({ "text/plain": { "schema": { "type": "string" } } })))],
+      codes: vec![BadRequest, NotFound],
+      ..Default::default()
+    },
+    Route {
+      method: "get",
+      path: "/brains/{brainId}/people",
+      id: "listAddressedPeople",
+      tag: "subjects",
+      summary: "The people of the brain as words may name them in the room of the key given, or outside any room: each with the names they are called by and the `name` rows saying how they are addressed, about no room and about that room alone, the agent itself left out.",
+      parameters: {
+        let mut parameters = brain(g);
+        parameters.extend(query::<PeopleQuery>(g));
+        parameters
+      },
+      answers: vec![(200, json_answer::<Vec<AddressedPerson>>(g))],
       codes: vec![BadRequest, NotFound],
       ..Default::default()
     },

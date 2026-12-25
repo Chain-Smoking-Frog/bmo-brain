@@ -691,6 +691,55 @@ async fn a_rule_written_or_fixed_through_the_tool_is_marked_and_refuses_to_be_ov
   }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_recall_asked_for_people_answers_them_with_the_step_recall_off_too() {
+  let served = Served::new().await;
+  served
+    .client
+    .brain_add(&NewBrain {
+      account_key: "account-a".to_owned(),
+      agent_key: "agent-a".to_owned(),
+      name: None,
+      kind: None,
+      listed: None,
+    })
+    .await
+    .unwrap();
+  let session = |switched: &str| {
+    json!({
+      "holderName": "agent-a",
+      "namespaces": ["bmo"],
+      "capabilities": ["room.chat"],
+      "variables": { "BMO_RUN_CHAT": "7", "BMO_RUN_NAME": "run-1", "BMO_BRAIN_LOOP_RECALL": switched },
+    })
+  };
+  let written = called_under(
+    &served,
+    "brain_learn",
+    json!({ "type": "name", "text": "Call them \"Boss\".", "source": "own", "subjects": [{ "type": "person", "key": "1" }] }),
+    session("on"),
+  );
+  assert_eq!(written["isError"], json!(false), "{written}");
+  let id = written["structuredContent"]["written"]["id"].clone();
+
+  let recall = |arguments: Value, switched: &str| {
+    let answer = called_under(&served, "brain_recall", arguments, session(switched));
+    assert_eq!(answer["isError"], json!(false), "{answer}");
+    answer["structuredContent"].clone()
+  };
+  // The name was learned in the run's room, so another room reads none of it.
+  let here =
+    json!([{ "key": "1", "names": ["Boss"], "lines": [{ "id": id, "text": "Call them \"Boss\"." }] }]);
+  let asked = json!({ "words": "greet them", "step": true, "people": true });
+
+  assert_eq!(recall(asked.clone(), "on")["people"], here);
+  assert_eq!(recall(asked, "off"), json!({ "block": "", "chosen": [], "people": here }));
+  let elsewhere = json!({ "people": true, "subjects": [{ "type": "room", "key": "8" }] });
+  assert_eq!(recall(elsewhere, "on")["people"], json!([]));
+  assert!(recall(json!({ "words": "greet them" }), "on").get("people").is_none());
+  assert_eq!(recall(json!({ "step": true }), "off"), json!({ "block": "", "chosen": [] }));
+}
+
 /// A migrated database of this test's own, served on a port of its own; the database is dropped with the guard.
 struct Served {
   base: String,

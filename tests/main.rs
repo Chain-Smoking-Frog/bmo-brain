@@ -23,7 +23,6 @@ mod matching;
 mod mcp;
 mod misses;
 mod moves;
-mod naming;
 mod nodes;
 mod openapi;
 mod orgs;

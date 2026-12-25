@@ -64,7 +64,10 @@ its situation alone.
   recall, which records uses. It closes nothing. It answers `block` and `chosen`, both empty for a step of a
   session whose loop recall is off, and `ending` where the words may have ended a chosen memory (their ids); with `explain`
   true it records nothing and also answers `explain`: per memory the nodes passed and the steps, and `leftOut`,
-  what the budget kept out.
+  what the budget kept out. With `people` true it also answers `people`, everyone by the names they are called
+  (`key`, `names`, `lines`: the `name` memories saying what you call them and how you speak to them), as the one
+  room among `subjects`, else this turn's room, may hear it; several rooms take in no room's own rows. It is
+  answered where the session's loop recall is off too, and left out where it cannot be read.
 - `bmo/brain_similar` takes `text` (required), `subjects`, `limit` (1 to 50; default: 10). It answers `memories`
   (each `id`, `type`, `text`, `importance`, `subjects`, `validFrom`, `status`, `fixed`), `nodes` (the nodes of
   your brain near it), `base` and `shared`.
@@ -112,8 +115,9 @@ its situation alone.
   link the room only when it holds there alone. No sheet is written: a sheet is rendered from the facts.
 - `validFrom` (`YYYY-MM-DD` or RFC 3339; default: now) is when it began to hold, such as the message you read it
   in. A date that is the fact's content (a birthday, a deadline) goes in the text.
-- What someone wants to be called is one `name` memory about that person alone, no room, source `own` when they
-  say it, the title quoted in its original letters.
+- What someone wants to be called, or what you call them and how you speak to them, is one `name` memory about
+  that person alone, no room, holding both, source `own` when they say it, what you call them quoted in its
+  original letters.
 - Never edit in place or delete: a correction is a version, a fact that stopped holding is invalidated, what you
   are unsure of is a rumor. Write nothing a live memory states (confirm it), nothing naming a host, path, token or
   private address, and not the whole conversation.

@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use bmo_brain_client::naming;
 use futures_util::StreamExt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,6 @@ use serde_json::{Value, json};
 
 use crate::base::ClassifierConfig;
 use crate::classifier::Model;
-use crate::naming;
 use crate::store::Store;
 use crate::store::moves::{Movable, Proposal, ProposedNode, ProposedRow, ProposedSame};
 

@@ -75,6 +75,13 @@
         "null"
       ],
       "description": "True to see which nodes brought each memory, over how many steps, and what the budget left out; records nothing."
+    },
+    "people": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "True to answer `people` too: everyone by the names they are called, and what they are called and how they are spoken to, as this room may hear it."
     }
   }
 }
