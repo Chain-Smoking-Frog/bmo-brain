@@ -191,7 +191,7 @@ people is not a promise of yours.
     after another promise, or `{"anchor": {"unit": "...", "key": "..."}}` for a time a unit keeps;
   - `on`: something happening, `{"event": "...", "subjects": [...], "each": false, "offset": {}, "by": "..."}`,
     or `{"all": [...]}` once all have happened. One you are told of late rings as it is told, where its `offset` has
-    passed by then;
+    passed by then; with a `shift`, `before` too, one told on a day off then waits for the next working day;
 
   and may have `start`, `until`, `count` and its own `zone`.
 - `days`: sets of `weekdays` (`monday` …), `kinds` (`weekday`, `weekend`, `workday`, `off`), `holiday` (`[]`
@@ -237,7 +237,7 @@ answers the memory's new `memoryId`: go on with that one.
 | `set` | `schedule` | replaces the whole schedule: start from the one `brain_list` shows |
 | `skip` | `turn` (default: the next) | that turn does not ring |
 | `move` | `to`, `turn` | that turn rings at `to` instead |
-| `pause` | `until` (default: until resumed) | holds every turn back; those that fall in it do not ring after it, save that something told late in a pause with an `until` rings once as it ends, or after its `offset` where that is later; with a `shift`, an end on a day off waits for the next working day. Without an `until` it rings only where its `offset` ends after the resume, save that one a pause with an `until` held already still rings once that pause loses its end and is resumed |
+| `pause` | `until` (default: until resumed) | holds every turn back; those that fall in it do not ring after it, save that something told late, in a pause with an `until` or before it was set, rings once as it ends, or after its `offset` where that is later; with a `shift`, an end on a day off waits for the next working day. Told late in a pause without an `until`, it rings only where its `offset` ends after the resume; told late before that, it still rings once resumed |
 | `resume` | | rings again |
 | `done` | | finishes the turn told; the promise goes on to its next |
 | `remove` | | takes the time off; the memory and its words stay |
