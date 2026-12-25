@@ -130,6 +130,8 @@ pub struct Heard {
   /// The moment it counts from: later than `happened` for one told late.
   pub at: i64,
   pub happened: i64,
+  /// The moment `until` and `by` hold it against: `at`, but for one `held`, whose moment no edit moves on.
+  pub came: i64,
   /// When it was told, for one told late or `held`, before which its turn does not ring; none for one told in time.
   pub earliest: Option<i64>,
   /// Whether an earlier reading found it held back for the rule that listens, its turn not rung since.
@@ -139,7 +141,8 @@ pub struct Heard {
 }
 
 /// A signal held back: the place of its rule, its id, and the ids of those by the day of whose own turn, now over,
-/// `except` judges it: its own, or the last of those it was waited for beside. None is taken out until it has rung.
+/// `except` judges it: its own, or the last of those it was waited for beside. None is taken out until it has rung or is
+/// let go of.
 /// Stored as an array, which `Store::prune_signals` looks the id up in.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct HeldSignal(pub usize, pub String, #[serde(default)] pub BTreeSet<String>);
@@ -159,6 +162,14 @@ pub enum SourceTurn {
 pub struct Told {
   pub last: Option<i64>,
   pub count: u32,
+}
+
+/// The last turn a `near` rule rang.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Beside {
+  pub at: i64,
+  /// Whether the other promise's turn it rang beside stood for a signal told late.
+  pub late: bool,
 }
 
 /// What reading a schedule asks of the world around it.
@@ -183,6 +194,10 @@ pub trait Context {
   /// When each signal told late rang by the rule at `rule`, by its id; for one that rings once, its one turn.
   fn rang(&self, _rule: usize) -> BTreeMap<String, i64> {
     BTreeMap::new()
+  }
+  /// The last turn the `near` rule at `rule` rang; none where the row does not say.
+  fn beside(&self, _rule: usize) -> Option<Beside> {
+    None
   }
   /// The last turn that was rung or read past; none for a schedule not read before.
   fn cursor(&self) -> Option<i64> {
@@ -433,6 +448,22 @@ pub fn held(
   }
 
   Ok(waiting)
+}
+
+/// Whether the turn the rule at `rule` rang at `at` stood near the ring of a signal told late to another promise.
+pub fn rang_beside_late(
+  schedule: &Schedule,
+  rule: usize,
+  at: i64,
+  context: &dyn Context,
+) -> Result<bool, Invalid> {
+  let scan = Scan::new(schedule, context)?;
+  Ok(
+    schedule
+      .rules
+      .get(rule)
+      .is_some_and(|given| rules::near_late(&scan, rule, given).contains(&at)),
+  )
 }
 
 /// When the signals told late to a schedule rang, and its turns near such a ring of another.

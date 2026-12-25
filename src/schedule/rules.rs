@@ -526,7 +526,7 @@ impl<'a, 'b> Listening<'a, 'b> {
     };
     for signal in &wanted(on) {
       let mut heard = scan.context.awaited(index, signal, start.unwrap_or(i64::MIN));
-      heard.retain(|heard| until.is_none_or(|until| heard.at <= until));
+      heard.retain(|heard| until.is_none_or(|until| heard.came <= until));
       let awaited = heard.into_iter().map(|heard| listening.awaited(heard)).collect();
       listening.found.push(awaited);
     }
@@ -737,7 +737,7 @@ impl<'a, 'b> Listening<'a, 'b> {
       .found
       .iter()
       .filter_map(|heard| heard.first())
-      .map(|awaited| awaited.heard.at)
+      .map(|awaited| awaited.heard.came)
       .max()?;
     let firsts = self.firsts()?;
     let stand = self.joint(&firsts)?;
@@ -829,8 +829,9 @@ fn rang_late(scan: &Scan, index: usize, rule: &Rule, on: &On, at: i64) -> bool {
     .any(|heard| own_turn(&heard))
 }
 
-/// Where a `near` rule rang beside a late ring of the other promise.
-fn near_late(scan: &Scan, index: usize, rule: &Rule) -> Vec<i64> {
+/// Where a `near` rule rang beside a late ring of the other promise: as that one shows it now, and the last as this one
+/// keeps it, whatever has become of the other since.
+pub(super) fn near_late(scan: &Scan, index: usize, rule: &Rule) -> Vec<i64> {
   let Some((near, last)) = rule.near.as_ref().zip(scan.context.told(index).last) else {
     return Vec::new();
   };
@@ -838,7 +839,8 @@ fn near_late(scan: &Scan, index: usize, rule: &Rule) -> Vec<i64> {
   let late = scan.context.late_rings(&near.of, near.edge).into_iter();
   let turns = late.map(|at| times::moved(zone, at, near.offset));
   let rung = turns.filter_map(|at| scan.rests(zone, at, Moves::AsSaid));
-  rung.map(|(at, _)| at).filter(|at| *at <= last).collect()
+  let kept = scan.context.beside(index).filter(|beside| beside.late).map(|beside| beside.at);
+  rung.map(|(at, _)| at).filter(|at| *at <= last).chain(kept).collect()
 }
 
 /// When the signals told late rang, and the turns near such a ring of another promise.
@@ -871,7 +873,11 @@ fn late_since_the_clock(scan: &Scan) -> bool {
 
     let beside = near_late(scan, index, rule);
     let last = scan.context.told(index).last;
-    if !beside.iter().max().is_some_and(|at| is_last(scan, index, rule, *at, last)) {
+    let late_last = match scan.context.beside(index) {
+      Some(kept) => kept.late,
+      None => beside.iter().max().is_some_and(|at| is_last(scan, index, rule, *at, last)),
+    };
+    if !late_last {
       clock = clock.max(last);
     }
     late.extend(beside);
@@ -939,7 +945,7 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
           name: Name::Signal(id.clone()),
           moves,
         };
-        (awaited.heard.at, given)
+        (awaited.heard.came, given)
       })
       .collect()
   } else {

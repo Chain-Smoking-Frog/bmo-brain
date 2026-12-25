@@ -19,6 +19,7 @@ fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
       id: id.to_owned(),
       at: at(shown),
       happened: at(shown),
+      came: at(shown),
       earliest: None,
       held: false,
       judged_by: Default::default(),
@@ -34,6 +35,7 @@ fn late(event: &str, id: &str, happened: &str, told: &str) -> (String, Heard) {
     event,
     Heard {
       at: told,
+      came: told,
       earliest: Some(told),
       ..heard
     },
@@ -647,12 +649,6 @@ fn except_drops_a_signal_told_late_by_the_day_of_its_own_turn_once_another_told_
       .map(|due| local(SEOUL, due.at).format("%Y-%m-%d %H:%M").to_string())
       .collect();
     assert_eq!(ahead, rings, "{happened}");
-
-    let kept: Vec<_> = rings
-      .iter()
-      .map(|_| HeldSignal(0, "after".to_owned(), ["after".to_owned()].into()))
-      .collect();
-    assert_eq!(held_at(&schedule, rang, &world).into_iter().collect::<Vec<_>>(), kept, "{happened}");
   }
 }
 

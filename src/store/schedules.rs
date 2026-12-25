@@ -22,8 +22,8 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, Name, Next, SourceTurn, Told,
-  Year, held, holiday, late_rings, machine_zone, next,
+  self, Beside, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, Name, Next, SourceTurn,
+  Told, Year, held, holiday, late_rings, machine_zone, next, rang_beside_late,
 };
 
 /// The reason a promise with no turn left closes under.
@@ -82,6 +82,9 @@ pub(super) struct Counted {
   /// one turn by its name.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
   pub rang: BTreeMap<String, i64>,
+  /// The last turn of a `near` rule, which the other promise no longer shows once it is closed, held back or changed.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub beside: Option<Beside>,
 }
 
 #[derive(FromRow)]
@@ -187,6 +190,8 @@ pub(super) struct Facts {
   pub told: BTreeMap<usize, Told>,
   /// The turns kept as they rang, by the rule's place (`Counted::rang`).
   pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
+  /// The last turn each `near` rule rang (`Counted::beside`).
+  pub beside: BTreeMap<usize, Beside>,
   done: BTreeMap<usize, i64>,
   sources: Vec<(NearSource, Source)>,
 }
@@ -334,9 +339,36 @@ impl Facts {
     if self.is_late(noted) { noted.heard_at } else { self.happened(noted) }
   }
 
+  /// `moment`, but for one held back that a later reading has passed, when it really happened.
+  fn came(&self, rule: Option<usize>, noted: &Noted) -> i64 {
+    if self.is_held(rule, noted) && !self.is_late(noted) {
+      noted.at
+    } else {
+      self.moment(noted)
+    }
+  }
+
+  /// The last turn of each `near` rule marked where the other promise's stood for a signal told late, which it may show
+  /// only once it rang itself.
+  fn mark_late(&mut self, schedule: &Schedule) -> Held<()> {
+    let mut late = Vec::new();
+    for (rule, beside) in &self.beside {
+      if !beside.late
+        && rang_beside_late(schedule, *rule, beside.at, self).map_err(|why| Fault::Failed(why.0))?
+      {
+        late.push(*rule);
+      }
+    }
+    for rule in late {
+      self.beside.entry(rule).and_modify(|beside| beside.late = true);
+    }
+
+    Ok(())
+  }
+
   /// Keeps when `due` rang where a later reading would not find it: a signal's told late, every turn of a rule with a
-  /// `count`, and the one of a rule that rings once.
-  pub fn keep(&mut self, schedule: &Schedule, due: &Due) {
+  /// `count`, the one of a rule that rings once, and the last of a rule near another promise.
+  pub fn keep(&mut self, schedule: &Schedule, due: &Due) -> Held<()> {
     let rule = |place: usize| schedule.rules.get(place);
     let counted = |place: usize| rule(place).is_some_and(|rule| rule.count.is_some());
     let once = |place: usize| rule(place).and_then(|rule| rule.on.as_ref()).is_some_and(|on| !on.each);
@@ -352,6 +384,17 @@ impl Facts {
     for (rule, name) in kept {
       self.rang.entry(rule).or_default().insert(name, due.at);
     }
+    for near in due.rules.iter().filter(|near| rule(**near).is_some_and(|rule| rule.near.is_some())) {
+      self.beside.insert(
+        *near,
+        Beside {
+          at: due.at,
+          late: false,
+        },
+      );
+    }
+
+    self.mark_late(schedule)
   }
 
   /// What `keep` kept of the rule at `rule`, less the signals that are themselves no longer kept.
@@ -387,6 +430,7 @@ impl Facts {
         id: noted.id.clone(),
         at: self.moment(noted),
         happened: self.happened(noted),
+        came: self.came(rule, noted),
         earliest: self.earliest(rule, noted),
         held: self.is_held(rule, noted),
         judged_by: self.judged_by(rule, noted),
@@ -436,6 +480,10 @@ impl Context for Facts {
 
   fn rang(&self, rule: usize) -> BTreeMap<String, i64> {
     self.rang.get(&rule).cloned().unwrap_or_default()
+  }
+
+  fn beside(&self, rule: usize) -> Option<Beside> {
+    self.beside.get(&rule).copied()
   }
 
   fn cursor(&self) -> Option<i64> {
@@ -734,6 +782,12 @@ pub(super) async fn facts(
     };
     facts.told = state.told.0.iter().map(|(rule, counted)| (*rule, told(counted))).collect();
     facts.rang = state.told.0.iter().map(|(rule, counted)| (*rule, counted.rang.clone())).collect();
+    facts.beside = state
+      .told
+      .0
+      .iter()
+      .filter_map(|(rule, counted)| Some((*rule, counted.beside?)))
+      .collect();
     facts.done = state.done.0.clone();
     facts.late = holders(&state.late.0);
   }
@@ -766,6 +820,7 @@ pub(super) async fn facts(
     }
   }
 
+  facts.mark_late(schedule)?;
   Ok(facts)
 }
 
@@ -945,6 +1000,9 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
     let refused = |why: schedule::Invalid| Fault::BadRequest(why.0);
     started.late = Json(held(&schedule, started.cursor, started.cursor, &read).map_err(refused)?);
     read.late = holders(&started.late.0);
+    for (rule, counted) in &mut started.told.0 {
+      counted.beside = read.beside.get(rule).copied();
+    }
     let found = next(&schedule, started.cursor, &read).map_err(refused)?;
     standing_of(&found)
   } else {

@@ -42,6 +42,7 @@ impl Facts {
           id: format!("s{index}"),
           at: at(when),
           happened: at(when),
+          came: at(when),
           earliest: None,
           held: false,
           judged_by: Default::default(),
