@@ -1182,29 +1182,31 @@ a `pending` row does not ring, and an org brain takes none.
   owed let it go by unrung; or the ring of another told late took the reading past it. What was read last is such a
   ring, or for an `each` rule without a `count`, one came since the clock's last turn; a turn near another promise's
   late ring counts as one. A turn of `also` or an edit may have moved the reading on as well. Once its own turn is over,
-  a signal held back and judged so stays so until it rings, through every edit, skip and pause, whatever day its turn
-  then falls on; before that, an edit whose `except` takes out the day of its own turn drops it. So a signal may ring on
-  a day of `except`. Such a turn spends a `count` as any other does, and a rule that rings once takes it only where no
-  other stands.
+  a signal held back and judged so stays so until it rings or is let go of, through every edit, skip and pause, whatever
+  day its turn then falls on; before that, an edit whose `except` takes out the day of its own turn drops it. So a
+  signal may ring on a day of `except`. Such a turn spends a `count` as any other does, and a rule that rings once takes
+  it only where no other stands.
 - **Signals a rule waits for together are judged by the day of the last of their own turns,** whatever day the turn of
   another of them is on, and as one: that turn was still ahead as the last of them was told, or a late ring took the
-  reading past it. The row keeps that judgement with those told late. Where that day is one of `except` they are
-  silent; one of them judged by the day of its own turn is still held back, and an edit made once that day is over
-  rings them.
+  reading past it. Once that turn is over, the row keeps with each told late whose day they were judged by, beside its
+  own, so an edit of `except` that takes out that day silences none of them. Where that day was one of `except`
+  already they are silent; one of them judged by the day of its own turn stays so while it is held back, to ring beside
+  another, and an edit made then, once the excluded day is over, rings them.
 - **The day of its own turn saves no signal whose own turn is on a day of `except`.** It is silent where none of its
   other turns stands, and one that would have stood had an earlier ring come later is lost. With turns 26 hours after a
   signal, Saturdays excluded and a clock's turn rung on Wednesday at 19:11, one of Wednesday 15:30 told on Thursday at
   11:30 rings on Thursday at 17:30, and one of Friday 12:30 told on Saturday at 08:30, whose turn is on that Saturday,
   is silent. Had the first rung on Friday at 13:30, 26 hours after its telling, the second would ring on Sunday at
   10:30. Of 60,000 random histories of an `each` rule with `except`, 8 lose a signal so.
-- **A rule that rings once** rings for one signal: of those told in time the first that happened, or one told late
-  whose moved turn comes before that one's. A turn `except` drops is taken only where no other stands. One heard of
-  past the rule's `by` is taken only where none was heard of in time for it, or where the turn of those that were does
-  not ring: `except` drops it, for a rule that waits for several signals the one they give together, or it went by
-  untold, as in a pause, and the late one is held back. The deadline rings only where, as it rings, one the rule waits
-  for has not been heard of in time, never because the turn of those that were does not. The promise's row keeps when
-  each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts from the moment
-  it rang; a row that does not say, written by an earlier version, rang no later than it was read.
+- **A rule that rings once** rings for one signal: of those told in time the first that happened, or one told late whose
+  moved turn comes before that one's; of a rule that waits for several, one held back and judged by its own day is taken
+  where they ring sooner with it. A turn `except` drops is taken only where no other stands. One heard of past the
+  rule's `by` is taken only where none was heard of in time for it, or where the turn of those that were does not ring:
+  `except` drops it, for a rule that waits for several signals the one they give together, or it went by untold, as in a
+  pause, and the late one is held back. The deadline rings only where, as it rings, one the rule waits for has not been
+  heard of in time, never because the turn of those that were does not. The promise's row keeps when each signal told
+  late rang, and the one turn of a rule that rings once, so a promise near it counts from the moment it rang; a row that
+  does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from. The promise's row keeps which rang, and those have spent it
   wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A row an
   earlier version wrote does not say which rang, and one whose signals were let go of after their seven days says it
@@ -1224,8 +1226,8 @@ a `pending` row does not ring, and an org brain takes none.
   telling until its turn has rung, so a pause set in between finds it. One told in time is not: a pause passes over a
   turn of its that falls in it. One of several a rule waits for before the last has come, and one told after a rule
   that rings once let its turn go by, are held back by a pause or a day off alone. A change of the clock's turn at the
-  same moment leaves it ringing. The promise's row keeps the signal's id with its rule's place, and whether `except`
-  judges it by the day of its own turn, now over, until its turn has rung or was passed over, through every edit,
+  same moment leaves it ringing. The promise's row keeps the signal's id with its rule's place, and those by the day
+  of whose own turn, now over, `except` judges it, until its turn has rung or was passed over, through every edit,
   version, merge and undoing of a merge, and the signal is kept as long. An edit hands it to the same rule wherever
   that now stands, and where that is gone to the rules that are new. Rules written anew count its offset from when
   they were written. A `pending` or closed row lets go of it, and a brain file carries none. A signal told late in a

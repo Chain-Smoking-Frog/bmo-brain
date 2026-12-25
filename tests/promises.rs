@@ -44,7 +44,7 @@ impl Facts {
           happened: at(when),
           earliest: None,
           held: false,
-          own_day: false,
+          judged_by: Default::default(),
         },
       )
     });

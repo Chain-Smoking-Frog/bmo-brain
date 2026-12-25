@@ -21,7 +21,7 @@ fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
       happened: at(shown),
       earliest: None,
       held: false,
-      own_day: false,
+      judged_by: Default::default(),
     },
   )
 }
@@ -648,7 +648,10 @@ fn except_drops_a_signal_told_late_by_the_day_of_its_own_turn_once_another_told_
       .collect();
     assert_eq!(ahead, rings, "{happened}");
 
-    let kept: Vec<_> = rings.iter().map(|_| HeldSignal(0, "after".to_owned(), true)).collect();
+    let kept: Vec<_> = rings
+      .iter()
+      .map(|_| HeldSignal(0, "after".to_owned(), ["after".to_owned()].into()))
+      .collect();
     assert_eq!(held_at(&schedule, rang, &world).into_iter().collect::<Vec<_>>(), kept, "{happened}");
   }
 }
@@ -676,7 +679,8 @@ fn read_past(on: Value, heard: Vec<(String, Heard)>) -> Vec<String> {
 /// A signal held back just past midnight of the Saturday, and how it was judged.
 fn overnight(happened: &str, own_day: bool) -> (String, Heard) {
   let (event, held) = held_back("deployed", "overnight", happened, "2026-12-26 00:01");
-  (event, Heard { own_day, ..held })
+  let judged_by = own_day.then(|| held.id.clone()).into_iter().collect();
+  (event, Heard { judged_by, ..held })
 }
 
 #[test]
@@ -708,7 +712,10 @@ fn a_signal_told_before_its_own_turn_is_judged_by_the_day_of_that_turn_until_it_
     let world = world_of(vec![late("deployed", "ahead", "2026-12-25 22:31", "2026-12-25 23:15")]);
     let kept = |read: &str| {
       let held = held(&settled(rules.clone()), at("2026-12-25 23:15"), at(read), &world).unwrap();
-      held.into_iter().map(|HeldSignal(.., own_day)| own_day).collect::<Vec<_>>()
+      held
+        .into_iter()
+        .map(|HeldSignal(.., judged_by)| !judged_by.is_empty())
+        .collect::<Vec<_>>()
     };
     assert_eq!(
       (kept("2026-12-25 23:30"), kept("2026-12-26 12:00")),
@@ -731,14 +738,66 @@ fn signals_waited_for_together_are_judged_by_the_day_of_the_last_of_their_own_tu
   }
 }
 
+/// Those that ring for the rule without the one held back let their turn go by on a day of `except`, and moved on from
+/// there it would be on that day still: the one held back rings at its own.
+#[test]
+fn a_signal_held_back_rings_where_the_turn_of_the_others_went_by_on_a_day_of_except() {
+  let both =
+    json!({ "all": [{ "event": "deployed" }, { "event": "merged" }], "offset": { "minutes": 10 } });
+  let schedule = settled(json!({
+    "rules": [{ "on": both }], "except": [{ "weekdays": ["sunday"] }], "shift": "after"
+  }));
+  let written_anew = "2026-12-27 08:43";
+  let mut world = world_of(vec![
+    heard("deployed", "in time", written_anew),
+    held_back("deployed", "held back", written_anew, "2026-12-26 16:29"),
+    heard("merged", "last", written_anew),
+  ]);
+  let read = at("2026-12-27 15:04");
+  world.cursor = Some(read);
+
+  let found = turns(&schedule, read, 3, &world);
+  assert_eq!(found.iter().map(|due| due.at).collect::<Vec<_>>(), [at("2026-12-28 16:39")]);
+}
+
+/// Of those a judged signal may ring beside, the soonest is taken, though it is the one that rings by its judged day.
+#[test]
+fn signals_waited_for_together_ring_as_soon_as_any_of_them_may() {
+  let schedule = settled(json!({
+    "rules": [{ "on": { "all": [{ "event": "deployed" }, { "event": "merged" }] } }],
+    "except": [{ "weekdays": ["saturday"] }],
+    "shift": "after"
+  }));
+  let judged = |event: &str, id: &str, happened: &str, told: &str| {
+    let (event, held) = held_back(event, id, happened, told);
+    let judged_by = [id.to_owned()].into();
+    (event, Heard { judged_by, ..held })
+  };
+  let mut world = world_of(vec![
+    judged("deployed", "overnight", "2026-12-25 15:55", "2026-12-26 00:11"),
+    heard("merged", "in time", "2026-12-24 18:46"),
+    judged("merged", "read past", "2026-12-24 04:21", "2026-12-25 23:57"),
+  ]);
+  let read = at("2026-12-27 11:42");
+  world.cursor = Some(read);
+
+  let found = turns(&schedule, read, 1, &world);
+  assert_eq!(found[0].at, at("2026-12-28 00:11"));
+}
+
 /// `Store::prune_signals` finds a signal by the array it stands in.
 #[test]
 fn a_signal_held_back_is_stored_as_an_array_and_read_without_how_it_was_judged() {
   let read: HeldBack =
-    serde_json::from_value(json!([[0, "s1"], [1, "s2", true]])).expect("signals held back");
-  let expected = [HeldSignal(0, "s1".to_owned(), false), HeldSignal(1, "s2".to_owned(), true)];
-  assert_eq!(read, HeldBack::from(expected));
-  assert_eq!(serde_json::to_value(&read).unwrap(), json!([[0, "s1", false], [1, "s2", true]]));
+    serde_json::from_value(json!([[0, "s1"], [1, "s2", ["s3"]]])).expect("signals held back");
+  let expected = [(0, "s1", vec![]), (1, "s2", vec!["s3".to_owned()])];
+  assert_eq!(
+    read,
+    expected
+      .map(|(rule, id, by)| HeldSignal(rule, id.to_owned(), by.into_iter().collect()))
+      .into()
+  );
+  assert_eq!(serde_json::to_value(&read).unwrap(), json!([[0, "s1", []], [1, "s2", ["s3"]]]));
 }
 
 /// What a promise `near` it counts from.

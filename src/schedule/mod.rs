@@ -134,14 +134,15 @@ pub struct Heard {
   pub earliest: Option<i64>,
   /// Whether an earlier reading found it held back for the rule that listens, its turn not rung since.
   pub held: bool,
-  /// Whether that reading judged it by the day of its own turn (`HeldSignal`).
-  pub own_day: bool,
+  /// The signals by the day of whose own turn an earlier reading judged it (`HeldSignal`).
+  pub judged_by: BTreeSet<String>,
 }
 
-/// A signal held back: the place of its rule, its id, and whether `except` judges it by the day of its own turn, now
-/// over, until it has rung. Stored as an array, which `Store::prune_signals` looks the id up in.
+/// A signal held back: the place of its rule, its id, and the ids of those by the day of whose own turn, now over,
+/// `except` judges it: its own, or the last of those it was waited for beside. None is taken out until it has rung.
+/// Stored as an array, which `Store::prune_signals` looks the id up in.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct HeldSignal(pub usize, pub String, #[serde(default)] pub bool);
+pub struct HeldSignal(pub usize, pub String, #[serde(default)] pub BTreeSet<String>);
 
 pub type HeldBack = BTreeSet<HeldSignal>;
 

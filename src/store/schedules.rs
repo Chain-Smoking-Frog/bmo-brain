@@ -183,7 +183,7 @@ pub(super) struct Facts {
   years: BTreeMap<i32, Year>,
   signals: Vec<Noted>,
   /// The signals an earlier reading found held back, as `holders` gives them.
-  late: BTreeMap<String, BTreeMap<usize, bool>>,
+  late: Holders,
   pub told: BTreeMap<usize, Told>,
   /// The turns kept as they rang, by the rule's place (`Counted::rang`).
   pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
@@ -202,12 +202,15 @@ pub(super) fn back(span: Span) -> Span {
   }
 }
 
-/// The places of the rules each signal is held back for, by its id, with whether it is judged there by the day of its
-/// own turn, as one handed on from two rules is where either did.
-fn holders(late: &HeldBack) -> BTreeMap<String, BTreeMap<usize, bool>> {
-  let mut holders: BTreeMap<String, BTreeMap<usize, bool>> = BTreeMap::new();
-  for HeldSignal(rule, id, own_day) in late {
-    *holders.entry(id.clone()).or_default().entry(*rule).or_default() |= own_day;
+type Holders = BTreeMap<String, BTreeMap<usize, BTreeSet<String>>>;
+
+/// The places of the rules each signal is held back for, by its id, with those by the day of whose own turn it is judged
+/// there: for one handed on from two rules, what either found.
+fn holders(late: &HeldBack) -> Holders {
+  let mut holders = Holders::new();
+  for HeldSignal(rule, id, judged_by) in late {
+    let judged = holders.entry(id.clone()).or_default().entry(*rule).or_default();
+    judged.extend(judged_by.iter().cloned());
   }
 
   holders
@@ -240,10 +243,12 @@ fn handed_on(late: &HeldBack, stood: &[Rule], stand: &[Rule]) -> HeldBack {
     .collect();
   let handed = late
     .iter()
-    .filter_map(|HeldSignal(rule, id, own_day)| Some((heirs.get(*rule)?, id, *own_day)));
+    .filter_map(|HeldSignal(rule, id, judged_by)| Some((heirs.get(*rule)?, id, judged_by)));
 
   handed
-    .flat_map(|(heirs, id, own_day)| heirs.iter().map(move |rule| HeldSignal(*rule, id.clone(), own_day)))
+    .flat_map(|(heirs, id, judged_by)| {
+      heirs.iter().map(move |rule| HeldSignal(*rule, id.clone(), judged_by.clone()))
+    })
     .collect()
 }
 
@@ -304,10 +309,10 @@ impl Facts {
     holders.is_some_and(|holders| rule.is_none_or(|rule| holders.contains_key(&rule)))
   }
 
-  /// Whether that reading judged it for `rule` by the day of its own turn.
-  fn is_own_day(&self, rule: Option<usize>, noted: &Noted) -> bool {
+  /// The signals by the day of whose own turn that reading judged it for `rule`.
+  fn judged_by(&self, rule: Option<usize>, noted: &Noted) -> BTreeSet<String> {
     let judged = rule.and_then(|rule| self.late.get(&noted.id)?.get(&rule));
-    judged.is_some_and(|own_day| *own_day)
+    judged.cloned().unwrap_or_default()
   }
 
   /// Whether the moment a signal happened was read past before it was told.
@@ -384,7 +389,7 @@ impl Facts {
         happened: self.happened(noted),
         earliest: self.earliest(rule, noted),
         held: self.is_held(rule, noted),
-        own_day: self.is_own_day(rule, noted),
+        judged_by: self.judged_by(rule, noted),
       })
       .collect();
     heard.sort_by_key(|heard| heard.at);
@@ -871,14 +876,14 @@ async fn stop(conn: &mut PgConnection, lineage: i64) -> Held<()> {
   Ok(())
 }
 
-/// The signals the schedule that stood still holds back at `at`. A turn it had by then is spent, whatever passed it
-/// over, unless a ring of its own is owed yet.
+/// The signals the schedule that stood still holds back at `at`. A turn it had before then is spent, whatever passed it
+/// over, unless a ring of its own is owed yet; one at that very moment may be of a signal told just now.
 async fn still_held(conn: &mut PgConnection, brain_id: i64, state: &State, at: i64) -> Held<HeldBack> {
   let schedule = &state.schedule.0;
   let read = facts(conn, brain_id, schedule, state.seed, Some(state), &mut Vec::new()).await?;
   let unrung = state.next_at.is_some_and(|due| due <= at);
-  held(schedule, if unrung { state.cursor } else { at }, state.cursor.max(at), &read)
-    .map_err(|why| Fault::Failed(why.0))
+  let after = if unrung { state.cursor } else { at - 1 };
+  held(schedule, after, state.cursor.max(at), &read).map_err(|why| Fault::Failed(why.0))
 }
 
 /// One lineage's state made what its rows now say: running where its live row is an active one carrying a
