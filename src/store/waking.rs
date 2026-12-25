@@ -9,7 +9,7 @@ use sqlx::{FromRow, PgConnection};
 
 use super::nodes::hold_brain;
 use super::schedules::{
-  Counted, Open, SCHEDULE_ENDED, State, facts, leaning_on, lineage_of, refresh_schedule, state_of,
+  Open, SCHEDULE_ENDED, State, facts, leaning_on, lineage_of, refresh_schedule, state_of,
 };
 use super::{Held, Store};
 use crate::schedule::{self, Context, Next, held, next};
@@ -96,6 +96,7 @@ pub(super) async fn ring_state(
       counted.last = Some(told);
       read.told.insert(*rule, counted);
     }
+    read.keep(schedule, &due);
     rules.extend(due.rules.iter().copied());
     after = due.at;
     at = read.heard_by(after).map_or(at, |heard| heard.max(at));
@@ -124,12 +125,10 @@ pub(super) async fn ring_state(
   let late = held(schedule, last.at, &read).map_err(|why| super::Fault::Failed(why.0))?;
   let mut told = state.told.0.clone();
   for rule in &rules {
-    let counted = told.entry(*rule).or_insert(Counted {
-      last: None,
-      count: 0,
-    });
+    let counted = told.entry(*rule).or_default();
     counted.last = read.told(*rule).last;
     counted.count += 1;
+    counted.rang = read.kept(schedule, *rule);
   }
   let open = Open {
     turn,

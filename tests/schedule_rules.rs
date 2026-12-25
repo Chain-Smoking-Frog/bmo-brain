@@ -4,7 +4,9 @@ use bmo_brain::schedule::{Defaults, Heard, Name, Next, Told, held, local, settle
 use bmo_brain_client::Schedule;
 use serde_json::{Value, json};
 
-use crate::support::schedule::{SEOUL, World, at, date, first, ruled, settled, shown, turns, written};
+use crate::support::schedule::{
+  SEOUL, World, at, date, first, ruled, settled, settled_at, shown, turns, written,
+};
 
 fn daily_at(time: &str) -> Value {
   json!({ "every": { "unit": "day", "times": [{ "at": time }] } })
@@ -484,6 +486,115 @@ fn a_change_of_the_turn_as_a_pause_ends_leaves_the_signal_held_back() {
       }
     }
   }
+}
+
+/// A signal's turn stands `offset` after it happened, where `shift` puts that, or where that is over as it is told or
+/// as its pause ends, on the first working day from then. The 25th is a Friday.
+#[test]
+fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
+  let (friday, saturday, sunday) = ("2026-12-25", "2026-12-26", "2026-12-27");
+  let monday = |time: &str| format!("2026-12-28 {time}");
+  // The shift, the days after it, when it happened, when it was told, the end of a pause and when it rings.
+  let cases = [
+    (
+      "after",
+      0,
+      (saturday, "08:00"),
+      (saturday, "08:30"),
+      Some((saturday, "12:00")),
+      monday("08:00"),
+    ),
+    (
+      "after",
+      0,
+      (friday, "08:00"),
+      (friday, "10:00"),
+      Some((saturday, "12:00")),
+      monday("12:00"),
+    ),
+    (
+      "after",
+      0,
+      (saturday, "14:00"),
+      (saturday, "15:00"),
+      Some((sunday, "10:00")),
+      monday("14:00"),
+    ),
+    ("after", 2, ("2026-12-24", "14:00"), (sunday, "10:00"), None, monday("14:00")),
+    ("after", 0, (saturday, "14:00"), (sunday, "10:00"), None, monday("14:00")),
+    (
+      "before",
+      0,
+      (friday, "08:00"),
+      (friday, "10:00"),
+      Some((saturday, "12:00")),
+      monday("12:00"),
+    ),
+    (
+      "before",
+      3,
+      ("2026-12-24", "20:00"),
+      (friday, "10:00"),
+      Some((saturday, "12:00")),
+      monday("12:00"),
+    ),
+    ("before", 3, ("2026-12-24", "08:00"), (friday, "10:00"), None, format!("{friday} 10:00")),
+    ("before", 0, (friday, "08:00"), (saturday, "10:00"), None, monday("10:00")),
+  ];
+  let written = at("2026-12-24 06:00");
+  for (shift, days, happened, told, ends, rung) in cases {
+    for each in [true, false] {
+      let case =
+        format!("{shift}, {days} days after {happened:?}, told {told:?}, pause {ends:?}, each: {each}");
+      let on = json!({ "event": "deployed", "each": each, "offset": { "days": days } });
+      let mut value = json!({ "rules": [{ "on": on }], "shift": shift });
+      if let Some((day, time)) = ends {
+        value["paused"] = json!({ "until": format!("{day}T{time}") });
+      }
+      let schedule = settled_at(value, written);
+      let clock = |(day, time): (&str, &str)| format!("{day} {time}");
+      let signal = late("deployed", "s1", &clock(happened), &clock(told));
+      let read = |signal: (String, Heard), after: i64| -> Vec<i64> {
+        turns(&schedule, after, 3, &world_of(vec![signal])).iter().map(|due| due.at).collect()
+      };
+      let ringing = at(&rung);
+      assert_eq!(read(signal, written), [ringing], "{case}");
+
+      // Once a reading has passed it, it is a signal of its own moment again.
+      let passed = heard("deployed", "s1", &clock(happened));
+      assert!(read(passed, ringing).is_empty(), "{case}, read again");
+    }
+  }
+}
+
+#[test]
+fn a_signal_whose_turn_waits_for_a_working_day_is_held_back_until_it_rings() {
+  for paused in [true, false] {
+    let mut value = json!({ "rules": [{ "on": { "event": "deployed" } }], "shift": "after" });
+    if paused {
+      value["paused"] = json!({ "until": "2026-12-26T12:00" });
+    }
+    let schedule = settled(value);
+    let world = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-26 10:00")]);
+    let ids = |after: &str| held(&schedule, at(after), &world).unwrap().len();
+
+    let rung = if paused { "2026-12-28 12:00" } else { "2026-12-28 10:00" };
+    assert_eq!(shown(&schedule, 3, &world), [rung], "paused: {paused}");
+    assert_eq!((ids("2026-12-28 09:00"), ids(rung)), (1, 0), "paused: {paused}");
+  }
+}
+
+/// What a promise `near` it counts from.
+#[test]
+fn a_rule_that_rang_once_gives_the_turn_it_rang() {
+  let once = settled(json!({ "rules": [{ "on": { "event": "deployed" } }], "shift": "after" }));
+  let monday = at("2026-12-28 10:00");
+  let mut world = world_of(vec![heard("deployed", "s1", "2026-12-26 14:00")]);
+  let last = Some(monday);
+  world.told.insert(0, Told { last, count: 1 });
+
+  let found = turns(&once, written(), 3, &world);
+  assert_eq!(found.iter().map(|due| due.at).collect::<Vec<_>>(), [monday]);
 }
 
 #[test]

@@ -1129,6 +1129,136 @@ async fn a_promise_near_one_rung_early_for_a_day_off_still_rings() {
   }
 }
 
+/// A promise told late of a signal, each of its moments a day and a time of January 2090. The 6th is a Friday.
+struct Late {
+  shift: &'static str,
+  /// How many days after the signal it rings.
+  days: i64,
+  happened: (u32, &'static str),
+  told: (u32, &'static str),
+  paused: Option<(u32, &'static str)>,
+  rung: (u32, &'static str),
+}
+
+const fn late(
+  (shift, days): (&'static str, i64),
+  happened: (u32, &'static str),
+  told: (u32, &'static str),
+  paused: Option<(u32, &'static str)>,
+  rung: (u32, &'static str),
+) -> Late {
+  Late {
+    shift,
+    days,
+    happened,
+    told,
+    paused,
+    rung,
+  }
+}
+
+const LATE: [Late; 10] = [
+  late(("after", 0), (7, "08:00"), (7, "08:30"), Some((7, "12:00")), (9, "08:00")),
+  late(("after", 0), (6, "08:00"), (6, "10:00"), Some((7, "12:00")), (9, "12:00")),
+  late(("after", 0), (7, "14:00"), (7, "15:00"), Some((8, "10:00")), (9, "14:00")),
+  late(("after", 2), (5, "14:00"), (8, "10:00"), None, (9, "14:00")),
+  late(("after", 0), (7, "14:00"), (8, "10:00"), None, (9, "14:00")),
+  late(("after", 0), (6, "08:00"), (7, "10:00"), None, (9, "10:00")),
+  late(("before", 0), (6, "08:00"), (6, "10:00"), Some((7, "12:00")), (9, "12:00")),
+  late(("before", 3), (5, "20:00"), (6, "10:00"), Some((7, "12:00")), (9, "12:00")),
+  late(("before", 3), (5, "08:00"), (6, "10:00"), None, (6, "10:00")),
+  late(("before", 0), (6, "08:00"), (7, "10:00"), None, (9, "10:00")),
+];
+
+impl Late {
+  fn schedule(&self, each: bool, own: &Value) -> Value {
+    let on = json!({ "event": "deployed", "each": each, "offset": { "days": self.days } });
+    let on = json!({ "on": on, "start": "2020-01-01T00:00" });
+    let mut value = json!({ "rules": [on, own], "shift": self.shift, "country": "KR" });
+    if let Some((day, clock)) = self.paused {
+      value["paused"] = json!({ "until": wall(moment(day, clock)) });
+    }
+    value
+  }
+
+  /// The signal told once every promise of `world` was read up to that moment.
+  async fn tell(&self, world: &World) {
+    let ((day, clock), (told_day, told)) = (self.happened, self.told);
+    world.read_back_to(moment(1, "09:00"), moment(told_day, told) - 1).await;
+    world.signal("late", "deployed", vec![], moment(day, clock), None).await;
+  }
+
+  fn rung(&self) -> i64 {
+    moment(self.rung.0, self.rung.1)
+  }
+}
+
+#[tokio::test]
+async fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
+  for case in LATE {
+    for (each, between) in [(true, false), (true, true), (false, false), (false, true)] {
+      let world = World::new().await;
+      let rung = case.rung();
+      // A turn of the promise's own right before the signal's, or one far off.
+      let clocks = if between {
+        [rung - 5 * MINUTE, moment(30, "09:00")]
+      } else {
+        [moment(30, "09:00"); 2]
+      };
+      let own = json!({ "at": clocks.map(wall) });
+      world.promise("Look at the deployment", case.schedule(each, &own)).await;
+      case.tell(&world).await;
+
+      // A turn right as the signal is told goes by before it, and one in the pause is not told.
+      let before = usize::from(between && rung > moment(case.told.0, case.told.1));
+      let (tuesday, wednesday) = (moment(10, "23:00"), moment(11, "23:00"));
+      let told = world.told_by(&[rung - 4 * MINUTE, rung, tuesday, wednesday]).await;
+      let words =
+        format!("{}, {} days after {:?}, told {:?}", case.shift, case.days, case.happened, case.told);
+      let expected = [before, before + 1, before + 1, before + 1];
+      assert_eq!(told, expected, "{words}, pause {:?}, each: {each}, between: {between}", case.paused);
+    }
+  }
+}
+
+#[tokio::test]
+async fn two_rules_of_one_signal_told_late_each_ring_once() {
+  let world = World::new().await;
+  let on = |days: i64| {
+    let on = json!({ "event": "deployed", "each": true, "offset": { "days": days } });
+    json!({ "on": on, "start": "2020-01-01T00:00" })
+  };
+  let both = json!({ "rules": [on(0), on(1)], "shift": "after", "country": "KR" });
+  world.promise("Look at the deployment", both).await;
+  world.read_back_to(moment(1, "09:00"), moment(7, "10:00") - 1).await;
+  world.signal("late", "deployed", vec![], moment(6, "08:00"), None).await;
+
+  // Its Saturday turn moves to Monday; the Friday one, over as it is told on Saturday, waits for Monday too.
+  let clocks = ["07:59", "08:00", "09:59", "10:00", "23:00"].map(|clock| moment(9, clock));
+  assert_eq!(world.told_by(&clocks).await, [0, 1, 1, 2, 2]);
+}
+
+#[tokio::test]
+async fn a_promise_near_one_told_late_of_its_signal_rings_after_it_did() {
+  for case in LATE {
+    for each in [true, false] {
+      let world = World::new().await;
+      let far = json!({ "at": ["2090-01-30T09:00"] });
+      let source = world.promise("Look at the deployment", case.schedule(each, &far)).await;
+      let near = json!({ "rules": [{ "near": { "of": { "memory": source }, "offset": { "hours": 1 } } }] });
+      let near = world.promise("Tell the team", near).await;
+      case.tell(&world).await;
+
+      let words = format!("{}, {:?}, told {:?}, each: {each}", case.shift, case.happened, case.told);
+      let due = case.rung() + HOUR;
+      assert_eq!(world.next_at(near).await, Some(due), "{words}");
+      assert_eq!(world.told_by(&[case.rung() + 5 * MINUTE]).await, [1], "{words}");
+      assert_eq!(world.next_at(near).await, Some(due), "{words}, once the first rang");
+      assert_eq!(world.told_by(&[due - MINUTE, due, moment(11, "23:00")]).await, [1, 2, 2], "{words}");
+    }
+  }
+}
+
 #[tokio::test]
 async fn a_pause_without_an_end_loses_no_signal_whose_offset_ends_after_the_resume() {
   let world = World::new().await;

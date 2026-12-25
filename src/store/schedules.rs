@@ -22,8 +22,8 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Context, DayHoliday, Defaults, Heard, Next, SourceTurn, Told, Year, held, holiday, machine_zone,
-  next,
+  self, Context, DayHoliday, Defaults, Due, Heard, Next, SourceTurn, Told, Year, held, holiday,
+  machine_zone, next,
 };
 
 /// The reason a promise with no turn left closes under.
@@ -74,10 +74,13 @@ impl Default for Scheduling {
   }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Counted {
   pub last: Option<i64>,
   pub count: u32,
+  /// When each signal told late rang, by its id; for a rule that rings once, its one turn by its name.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub rang: BTreeMap<String, i64>,
 }
 
 #[derive(FromRow)]
@@ -122,7 +125,7 @@ pub(super) struct State {
   settled_at: i64,
   pub cursor: i64,
   read_at: i64,
-  /// The signals a pause holds back, by id.
+  /// The signals held back, by a pause or for a working day, by id.
   late: Json<BTreeSet<String>>,
   pub told: Json<BTreeMap<usize, Counted>>,
   done: Json<BTreeMap<usize, i64>>,
@@ -178,9 +181,11 @@ pub(super) struct Facts {
   agent: String,
   years: BTreeMap<i32, Year>,
   signals: Vec<Noted>,
-  /// The signals an earlier reading found held back by a pause.
+  /// The signals an earlier reading found held back.
   late: BTreeSet<String>,
   pub told: BTreeMap<usize, Told>,
+  /// The turns kept as they rang, by the rule's place (`Counted::rang`).
+  pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
   done: BTreeMap<usize, i64>,
   sources: Vec<(NearSource, Source)>,
 }
@@ -239,21 +244,45 @@ impl Facts {
     self.marks.map_or(noted.at, |marks| noted.at.max(marks.settled_at + 1))
   }
 
-  /// The soonest the turn of a signal told late may ring; none for one told in time. One is late where the moment
-  /// it happened was already read past, and stays so while a pause holds it back.
+  /// When a signal told late was told; none for one told in time. One is late where the moment it happened was
+  /// already read past, and stays so while it is held back.
   fn earliest(&self, noted: &Noted) -> Option<i64> {
     let marks = self.marks?;
-    if self.late.contains(&noted.id) {
-      return Some(noted.heard_at.max(marks.cursor + 1));
-    }
-
     let late = self.happened(noted) <= marks.cursor && noted.heard_at > marks.read_at;
-    late.then_some(noted.heard_at)
+    (late || self.late.contains(&noted.id)).then_some(noted.heard_at)
   }
 
   /// The moment a signal counts from: when it happened, or for one told late, when it was told.
   fn moment(&self, noted: &Noted) -> i64 {
     if self.earliest(noted).is_some() { noted.heard_at } else { self.happened(noted) }
+  }
+
+  /// Keeps when `due` rang where a later reading would not find it: a signal's told late, and the one of a
+  /// rule that rings once.
+  pub fn keep(&mut self, schedule: &Schedule, due: &Due) {
+    let late: BTreeSet<&str> = self
+      .signals
+      .iter()
+      .filter(|noted| self.earliest(noted).is_some())
+      .map(|noted| noted.id.as_str())
+      .collect();
+    let on = |rule: usize| schedule.rules.get(rule).and_then(|rule| rule.on.as_ref());
+    let signals = due.signals.iter().filter(|(_, id)| late.contains(id.as_str())).cloned();
+    let once = due.rules.iter().filter(|rule| on(**rule).is_some_and(|on| !on.each));
+    let kept: Vec<_> = signals.chain(once.map(|rule| (*rule, due.name.key()))).collect();
+    for (rule, name) in kept {
+      self.rang.entry(rule).or_default().insert(name, due.at);
+    }
+  }
+
+  /// What `keep` kept of the rule at `rule`, less the signals told late that are themselves no longer kept.
+  pub fn kept(&self, schedule: &Schedule, rule: usize) -> BTreeMap<String, i64> {
+    let mut kept = self.rang(rule);
+    if schedule.rules.get(rule).and_then(|rule| rule.on.as_ref()).is_some_and(|on| on.each) {
+      kept.retain(|id, _| self.signals.iter().any(|noted| noted.id == *id));
+    }
+
+    kept
   }
 
   /// When the last of the signals that count from `until` or earlier was heard.
@@ -314,6 +343,10 @@ impl Context for Facts {
 
   fn told(&self, rule: usize) -> Told {
     self.told.get(&rule).copied().unwrap_or_default()
+  }
+
+  fn rang(&self, rule: usize) -> BTreeMap<String, i64> {
+    self.rang.get(&rule).cloned().unwrap_or_default()
   }
 
   fn cursor(&self) -> Option<i64> {
@@ -611,6 +644,7 @@ pub(super) async fn facts(
       count: counted.count,
     };
     facts.told = state.told.0.iter().map(|(rule, counted)| (*rule, told(counted))).collect();
+    facts.rang = state.told.0.iter().map(|(rule, counted)| (*rule, counted.rang.clone())).collect();
     facts.done = state.done.0.clone();
     facts.late.clone_from(&state.late.0);
   }

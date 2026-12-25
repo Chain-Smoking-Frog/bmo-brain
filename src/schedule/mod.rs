@@ -23,7 +23,7 @@ pub use reading::{read, shown};
 pub use times::{instant, local, machine_zone, moved};
 
 use days::Holidays;
-use rules::{Reach, Turn};
+use rules::{Moves, Reach, Turn};
 use times::DAY_MS;
 
 /// Why a schedule was refused.
@@ -67,6 +67,8 @@ pub struct Due {
   pub at: i64,
   /// The rules that gave it, by their place in the schedule; none for a turn `also` added.
   pub rules: BTreeSet<usize>,
+  /// The signals it rings for, each by the place of its rule.
+  pub signals: BTreeSet<(usize, String)>,
   /// Whether it rests on a year of public holidays nobody confirmed.
   pub unconfirmed: bool,
 }
@@ -76,6 +78,13 @@ struct Ringing {
   name: Name,
   rule: usize,
   unconfirmed: bool,
+}
+
+impl Ringing {
+  fn signal(&self) -> Option<(usize, String)> {
+    let Name::Signal(id) = &self.name else { return None };
+    Some((self.rule, id.clone()))
+  }
 }
 
 /// What stands after a moment.
@@ -108,9 +117,9 @@ pub struct Heard {
   /// The moment it counts from: later than `happened` for one told late.
   pub at: i64,
   pub happened: i64,
-  /// The soonest its turn may ring, for one told late or `held`; none for one told in time.
+  /// When it was told, for one told late or `held`, before which its turn does not ring; none for one told in time.
   pub earliest: Option<i64>,
-  /// Whether an earlier reading found it held back by a pause, its turn not rung since.
+  /// Whether an earlier reading found it held back, its turn not rung since.
   pub held: bool,
 }
 
@@ -144,6 +153,10 @@ pub trait Context {
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn;
   /// The tellings of the turns the rule at `rule` gave.
   fn told(&self, rule: usize) -> Told;
+  /// When each signal told late rang by the rule at `rule`, by its id; for one that rings once, its one turn.
+  fn rang(&self, _rule: usize) -> BTreeMap<String, i64> {
+    BTreeMap::new()
+  }
   /// The last turn that was rung or read past; none for a schedule not read before.
   fn cursor(&self) -> Option<i64> {
     None
@@ -181,12 +194,6 @@ impl<'a> Scan<'a> {
     Some(times::instant(self.zone, until.0))
   }
 
-  /// Whether a pause holds the turn of a signal told late back.
-  fn holds(&self, heard: &Heard) -> bool {
-    let told_within = |told: i64| self.resumes().is_some_and(|resumes| told < resumes);
-    heard.held || heard.earliest.is_some_and(told_within)
-  }
-
   fn country(&self) -> &str {
     self.schedule.country.as_deref().unwrap_or_default()
   }
@@ -198,21 +205,35 @@ impl<'a> Scan<'a> {
   /// Where a rule's turn rings once `except` and `shift` have acted on its date; none where `except` drops
   /// it.
   fn placed(&self, turn: &Turn) -> Option<(i64, bool)> {
+    let (at, unconfirmed) = self.moved(turn.zone, turn.at, turn.date, turn.moves)?;
+    Some((at, turn.unconfirmed || unconfirmed))
+  }
+
+  /// `placed` for a turn that belongs to the date it rings on.
+  fn rests(&self, zone: Tz, at: i64, moves: Moves) -> Option<(i64, bool)> {
+    self.moved(zone, at, times::local(zone, at).date(), moves)
+  }
+
+  fn moved(&self, zone: Tz, at: i64, date: NaiveDate, moves: Moves) -> Option<(i64, bool)> {
+    if moves == Moves::Rung {
+      return Some((at, false));
+    }
+
     let holidays = Holidays::new(self.context, self.country());
-    if days::any(&self.schedule.except, turn.date, &holidays) {
+    if days::any(&self.schedule.except, date, &holidays) {
       return None;
     }
 
     let at = match self.schedule.shift {
-      Some(shift) if holidays.is_off(turn.date) => {
-        let shown = times::local(turn.zone, turn.at);
-        let apart = days::working_day(turn.date, shift == Shift::After, &holidays) - turn.date;
-        times::instant(turn.zone, shown + apart)
+      Some(shift) if holidays.is_off(date) => {
+        let forward = shift == Shift::After || moves == Moves::Forward;
+        let apart = days::working_day(date, forward, &holidays) - date;
+        times::instant(zone, times::local(zone, at) + apart)
       }
-      _ => turn.at,
+      _ => at,
     };
 
-    Some((at, turn.unconfirmed || holidays.take_unconfirmed()))
+    Some((at, holidays.take_unconfirmed()))
   }
 
   fn is_changed(&self, name: &Name) -> bool {
@@ -229,6 +250,7 @@ impl<'a> Scan<'a> {
       name: left().map(|turn| &turn.name).min()?.clone(),
       at,
       rules: left().map(|turn| turn.rule).collect(),
+      signals: left().filter_map(Ringing::signal).collect(),
       unconfirmed: left().any(|turn| turn.unconfirmed),
     })
   }
@@ -242,6 +264,7 @@ impl<'a> Scan<'a> {
         name: Name::At(change.turn),
         at,
         rules,
+        signals: BTreeSet::new(),
         unconfirmed: false,
       })
     });
@@ -251,6 +274,7 @@ impl<'a> Scan<'a> {
         name: Name::At(at),
         at,
         rules: BTreeSet::new(),
+        signals: BTreeSet::new(),
         unconfirmed: false,
       })
     });
@@ -354,21 +378,23 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
   }
 }
 
-/// The ids of the signals told late whose turns a pause holds back, for the rules that may still ring for them. One
-/// a rule had a turn for at `after` or before is held back no more.
+/// The ids of the signals told late whose turns are held back, by a pause or for a working day, for the rules that may
+/// still ring for them. One a rule let a turn go by for at `after` or before is held back no more.
 pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<BTreeSet<String>, Invalid> {
   let scan = Scan::new(schedule, context)?;
   let resting = schedule.paused.is_some() && scan.resumes().is_none();
   let (mut waiting, mut passed) = (BTreeSet::new(), BTreeSet::new());
   for (index, rule) in schedule.rules.iter().enumerate() {
     let Some(on) = &rule.on else { continue };
-    let may_ring = on.each || context.told(index).last.is_none();
-    for (at, id) in rules::held(&scan, rule, on) {
-      if !resting && at <= after {
-        passed.insert(id);
-      } else if may_ring {
-        waiting.insert(id);
-      }
+    if !on.each && context.told(index).last.is_some() {
+      continue;
+    }
+
+    let rang = context.rang(index);
+    let unrung = rules::held(&scan, rule, on).into_iter().filter(|(_, id)| !rang.contains_key(id));
+    for (at, id) in unrung {
+      let into = if !resting && at <= after { &mut passed } else { &mut waiting };
+      into.insert(id);
     }
   }
 
