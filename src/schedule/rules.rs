@@ -1,5 +1,7 @@
 //! The turns of one rule between two moments, before `except`, `shift` and `changes` act on them.
 
+use std::collections::BTreeMap;
+
 use bmo_brain_client::{CountFrom, DaySet, Every, Near, On, Rule, Signal, Span, TimeSpec, Unit, WallTime};
 use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use chrono_tz::Tz;
@@ -439,27 +441,46 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
 }
 
 /// The turn of what was heard, as the rule gives it.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone)]
 struct Given {
+  /// The offset after the moment it counts from, which orders the turns of a rule: a pause or a day off moves the ring
+  /// and not this.
+  order: i64,
   at: i64,
   name: Name,
   moves: Moves,
 }
 
-/// A signal the rule listens for.
-struct Awaited {
-  heard: Heard,
-  /// Its offset after it happened. Never counted from the telling, whose lateness is forgotten once a later reading
+/// Where the turn of what was heard may stand.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stand {
+  /// The offset after it happened. Never counted from the telling, whose lateness is forgotten once a later reading
   /// has passed it.
   turn: i64,
+  /// The offset after the moment it counts from.
+  order: i64,
+  /// The offset after it was told.
+  waited: i64,
   /// The soonest it may ring, for one told late: as it was told, or as the pause it was told in ends.
   floor: Option<i64>,
 }
 
-impl Awaited {
-  fn soonest(&self) -> i64 {
-    self.floor.map_or(self.turn, |floor| self.turn.max(floor))
+impl Stand {
+  /// Of two that are waited for together.
+  fn later(self, other: Self) -> Self {
+    Self {
+      turn: self.turn.max(other.turn),
+      order: self.order.max(other.order),
+      waited: self.waited.max(other.waited),
+      floor: self.floor.max(other.floor),
+    }
   }
+}
+
+/// A signal the rule listens for.
+struct Awaited {
+  heard: Heard,
+  stand: Stand,
 }
 
 /// An `on` rule and what it has heard of the signals it waits for.
@@ -467,6 +488,9 @@ struct Listening<'a, 'b> {
   scan: &'a Scan<'b>,
   zone: Tz,
   on: &'a On,
+  /// Whether one told late waits its whole offset from the telling: which turn `unless` or a `count` takes hangs on
+  /// what comes before it.
+  whole: bool,
   /// What was heard of each signal, oldest first.
   found: Vec<Vec<Awaited>>,
 }
@@ -478,9 +502,9 @@ impl<'a, 'b> Listening<'a, 'b> {
     index: usize,
     zone: Tz,
     on: &'a On,
-    start: Option<i64>,
-    until: Option<i64>,
+    (start, until): (Option<i64>, Option<i64>),
   ) -> Self {
+    let counted = scan.schedule.rules.get(index).is_some_and(|rule| rule.count.is_some());
     let wanted: Vec<Signal> = match &on.event {
       Some(event) => vec![Signal {
         event: event.clone(),
@@ -492,6 +516,7 @@ impl<'a, 'b> Listening<'a, 'b> {
       scan,
       zone,
       on,
+      whole: counted || !scan.schedule.unless.is_empty(),
       found: Vec::new(),
     };
     for signal in &wanted {
@@ -504,71 +529,119 @@ impl<'a, 'b> Listening<'a, 'b> {
   }
 
   fn awaited(&self, heard: Heard) -> Awaited {
-    let turn = times::moved(self.zone, heard.happened, self.on.offset);
-    let told = heard.earliest.map(|earliest| earliest.max(self.scan.resumes().unwrap_or(i64::MIN)));
+    let after = |at: i64| times::moved(self.zone, at, self.on.offset);
+    let mut stand = Stand {
+      turn: after(heard.happened),
+      order: after(heard.at),
+      waited: after(heard.earliest.unwrap_or(heard.happened)),
+      floor: heard.earliest.map(|told| told.max(self.scan.resumes().unwrap_or(i64::MIN))),
+    };
     // One held back whose turn was read past, as where its pause was lifted, rings from then on.
-    let floor = told.map(|floor| match self.scan.context.cursor() {
-      Some(cursor) if heard.held && self.rests(self.placed(turn, floor)) <= cursor => floor.max(cursor + 1),
-      _ => floor,
-    });
+    if let (Some(floor), Some(cursor)) = (stand.floor, self.scan.context.cursor())
+      && heard.held
+      && self.rests(self.given(stand)) <= cursor
+    {
+      stand.floor = Some(floor.max(cursor + 1));
+    }
 
-    Awaited { heard, turn, floor }
+    Awaited { heard, stand }
   }
 
-  /// Where a turn that may not ring before `floor` stands: where the schedule puts it, or once that is over, at
-  /// `floor`.
-  fn placed(&self, turn: i64, floor: i64) -> (i64, Moves) {
-    let ahead = self.scan.rests(self.zone, turn, Moves::AsSaid).map_or(turn, |(at, _)| at) >= floor;
-    if ahead { (turn, Moves::AsSaid) } else { (floor, Moves::Forward) }
-  }
-
-  fn given(&self, turn: i64, floor: Option<i64>) -> (i64, Moves) {
-    floor.map_or((turn, Moves::AsSaid), |floor| self.placed(turn, floor))
+  fn rung(&self, (at, moves): (i64, Moves)) -> Option<i64> {
+    self.scan.rests(self.zone, at, moves).map(|(at, _)| at)
   }
 
   /// When a turn rings; as its rule gives it where `except` drops it.
-  fn rests(&self, (at, moves): (i64, Moves)) -> i64 {
-    self.scan.rests(self.zone, at, moves).map_or(at, |(at, _)| at)
+  fn rests(&self, turn: (i64, Moves)) -> i64 {
+    self.rung(turn).unwrap_or(turn.0)
+  }
+
+  /// The turn of one told late: where the schedule puts it, or once that is over as it may ring, then; or a whole
+  /// offset after the telling, where that rings sooner, `except` drops the other or it is waited for.
+  fn given(&self, stand: Stand) -> (i64, Moves) {
+    let said = (stand.turn, Moves::AsSaid);
+    let Some(floor) = stand.floor else { return said };
+    let own = if self.rests(said) >= floor { said } else { (floor, Moves::Forward) };
+    let unread = self.scan.context.cursor().map_or(floor, |cursor| cursor + 1);
+    let soonest = unread.max(self.scan.resumes().unwrap_or(i64::MIN));
+    let counted = [stand.order, stand.waited].map(|at| (at, Moves::AsSaid));
+    let mut ahead = counted.into_iter().filter(|turn| self.rung(*turn).is_some_and(|at| at >= soonest));
+    if self.whole {
+      return ahead.next().unwrap_or(own);
+    }
+
+    let own_rings = self.rung(own).map(|_| own);
+    own_rings.into_iter().chain(ahead).min_by_key(|turn| self.rests(*turn)).unwrap_or(own)
   }
 
   fn rests_of(&self, awaited: &Awaited) -> i64 {
-    self.rests(self.given(awaited.turn, awaited.floor))
+    self.rests(self.given(awaited.stand))
   }
 
   /// Whether a signal told late is kept for a later reading until its turn has rung, so a pause set before then holds
-  /// it back too. One told in a pause without an end is not. One still waiting for another signal, or told once its
-  /// rule was spent, is only where a pause or a day off holds its turn back.
+  /// it back too. One told in a pause without an end is not, nor one whose turn `except` drops. One still waiting for
+  /// another signal, or told once its rule was spent, is only where a pause or a day off holds its turn back.
   fn holds(&self, awaited: &Awaited) -> bool {
-    let (Some(told), Some(floor)) = (awaited.heard.earliest, awaited.floor) else {
-      return awaited.heard.held;
-    };
+    let Some(told) = awaited.heard.earliest else { return false };
     let resumes = self.scan.resumes();
-    let paused = resumes.is_some_and(|resumes| told < resumes);
+    if awaited.heard.held || resumes.is_some_and(|resumes| told < resumes) {
+      return true;
+    }
+
     let endless = self.scan.schedule.paused.is_some() && resumes.is_none();
-    let (at, moves) = self.placed(awaited.turn, floor);
-    let day_off = moves == Moves::Forward && self.rests((at, moves)) > at;
-    awaited.heard.held || paused || (!endless && (day_off || self.owes(told)))
+    let (at, moves) = self.given(awaited.stand);
+    let rung = self.rung((at, moves));
+    let day_off = moves == Moves::Forward && rung.is_some_and(|rung| rung > at);
+    !endless && rung.is_some() && (day_off || self.owes(told))
   }
 
   /// Whether every signal the rule waits for was heard, and for one that rings once, its turn had not gone by before
   /// `told`.
   fn owes(&self, told: i64) -> bool {
-    let Some((turn, floor)) = self.complete() else { return false };
-    let counted = self.found.iter().filter_map(|heard| heard.first()).map(|first| first.heard.at).max();
+    if self.on.each {
+      return true;
+    }
+
+    let Some((counted, turn)) = self.complete() else { return false };
     let by = self.on.by.map(|by| times::instant(self.zone, by.0));
-    let missed = by.is_some_and(|by| by < told && counted.is_some_and(|at| at > by));
-    self.on.each || !(missed || self.rests(self.given(turn, floor)) < told)
+    let missed = by.is_some_and(|by| by < told && counted > by);
+    !missed && self.rests((turn.at, turn.moves)) >= told
   }
 
-  /// The turn of a rule of several signals: their last, with the soonest it may ring; none while one was not heard.
-  fn complete(&self) -> Option<(i64, Option<i64>)> {
-    let firsts: Vec<&Awaited> = self
-      .found
-      .iter()
-      .map(|awaited| awaited.iter().min_by_key(|awaited| awaited.soonest()))
-      .collect::<Option<_>>()?;
-    let floor = firsts.iter().filter_map(|awaited| awaited.floor).max();
-    Some((firsts.iter().map(|awaited| awaited.turn).max()?, floor))
+  /// What a rule that rings once rings for: of each signal it waits for the one whose turn comes first, those told in
+  /// time in the order they happened, and one whose turn `except` drops after every other; none while one was not heard.
+  fn firsts(&self) -> Option<Vec<&Awaited>> {
+    let place = |awaited: &&Awaited| {
+      let turn = self.given(awaited.stand);
+      (self.rung(turn).is_none(), self.rests(turn))
+    };
+    let first = |heard: &'_ Vec<Awaited>| {
+      let in_time = heard.iter().position(|awaited| awaited.stand.floor.is_none());
+      let late = |at: &usize| heard[*at].stand.floor.is_some();
+      let places = in_time.into_iter().chain((0..heard.len()).filter(late));
+      places.min_by_key(|at| place(&&heard[*at]))
+    };
+    self.found.iter().map(|heard| heard.get(first(heard)?)).collect()
+  }
+
+  /// The moment the turn a rule rings for counts from, that turn and its name; none while a signal was not heard.
+  fn complete(&self) -> Option<(i64, Given)> {
+    let firsts = self.firsts()?;
+    let counted = firsts.iter().map(|awaited| awaited.heard.at).max()?;
+    let stand = firsts.iter().map(|awaited| awaited.stand).reduce(Stand::later)?;
+    let ids: Vec<_> = firsts.iter().map(|awaited| awaited.heard.id.as_str()).collect();
+    let (at, moves) = self.given(stand);
+    let order = stand.order;
+    let name = Name::Signal(ids.join("+"));
+    Some((
+      counted,
+      Given {
+        order,
+        at,
+        name,
+        moves,
+      },
+    ))
   }
 
   /// The earliest turn of a signal held back, beside the first of every other the rule waits for; none while one of
@@ -582,8 +655,9 @@ impl<'a, 'b> Listening<'a, 'b> {
     let mut set = self.found.iter().map(|awaited| awaited.first()).collect::<Option<Vec<_>>>()?;
     set[place] = held;
     let ids: Vec<_> = set.iter().map(|awaited| awaited.heard.id.as_str()).collect();
-    let (at, moves) = self.given(held.turn, held.floor);
+    let (at, moves) = self.given(held.stand);
     Some(Given {
+      order: held.stand.order,
       at,
       name: Name::Signal(ids.join("+")),
       moves,
@@ -596,13 +670,13 @@ impl<'a, 'b> Listening<'a, 'b> {
 pub(super) fn held(scan: &Scan, index: usize, rule: &Rule, on: &On) -> Vec<(i64, String)> {
   let zone = scan.zone_of(rule);
   let bound = |bound: Option<WallTime>| bound.map(|bound| times::instant(zone, bound.0));
-  let listening = Listening::new(scan, index, zone, on, bound(rule.start), bound(rule.until));
-  // Only a rule of several signals waits for the last of them.
-  let last = if on.event.is_some() {
+  let listening = Listening::new(scan, index, zone, on, (bound(rule.start), bound(rule.until)));
+  // A rule that rings once waits for the turn it rings.
+  let last = if on.each {
     i64::MIN
   } else {
     let complete = listening.complete();
-    complete.map_or(i64::MAX, |(turn, floor)| listening.rests(listening.given(turn, floor)))
+    complete.map_or(i64::MAX, |(_, turn)| listening.rests((turn.at, turn.moves)))
   };
   let held = listening.found.iter().flatten().filter(|awaited| listening.holds(awaited));
   held
@@ -614,72 +688,62 @@ pub(super) fn held(scan: &Scan, index: usize, rule: &Rule, on: &On) -> Vec<(i64,
 fn heard(reading: &mut Reading, on: &On) -> Reach {
   let (scan, zone) = (reading.scan, reading.zone);
   let until = reading.until.take();
-  let listening = Listening::new(scan, reading.index, zone, on, reading.start, until);
+  let listening = Listening::new(scan, reading.index, zone, on, (reading.start, until));
   let rang = scan.context.rang(reading.index);
   // The moment each counts from, and its turn.
-  let mut happened: Vec<(i64, Given)> = if on.event.is_some() {
+  let mut happened: Vec<(i64, Given)> = if on.each {
     let each = listening.found.iter().flatten();
     each
       .map(|awaited| {
         let id = &awaited.heard.id;
-        let (at, moves) = rang
-          .get(id)
-          .map_or_else(|| listening.given(awaited.turn, awaited.floor), |at| (*at, Moves::Rung));
-        let name = Name::Signal(id.clone());
-        (awaited.heard.at, Given { at, name, moves })
+        let (at, moves) =
+          rang.get(id).map_or_else(|| listening.given(awaited.stand), |at| (*at, Moves::Rung));
+        let given = Given {
+          order: awaited.stand.order,
+          at,
+          name: Name::Signal(id.clone()),
+          moves,
+        };
+        (awaited.heard.at, given)
       })
       .collect()
   } else {
-    // Every one of them, at the moment the last first happened.
-    let firsts: Option<Vec<_>> = listening.found.iter().map(|awaited| awaited.first()).collect();
-    firsts
-      .and_then(|firsts| {
-        let counted = firsts.iter().map(|awaited| awaited.heard.at).max()?;
-        let ids: Vec<_> = firsts.iter().map(|awaited| awaited.heard.id.as_str()).collect();
-        let (turn, floor) = listening.complete()?;
-        let (at, moves) = listening.given(turn, floor);
-        let name = Name::Signal(ids.join("+"));
-        Some((counted, Given { at, name, moves }))
-      })
-      .into_iter()
-      .collect()
+    listening.complete().into_iter().collect()
   };
-  happened.sort();
+  happened.sort_by_key(|(at, _)| *at);
 
   let deadline = on.by.map(|by| times::instant(reading.zone, by.0));
   let missed = deadline.filter(|by| happened.first().is_none_or(|(at, _)| at > by));
-  let by_deadline = |by| Given {
-    at: by,
+  let deadline_rung = deadline.and_then(|by| Some((by, *rang.get(&Name::Deadline(by).key())?)));
+  let by_deadline = |by, at, moves| Given {
+    order: by,
+    at,
     name: Name::Deadline(by),
-    moves: Moves::AsSaid,
+    moves,
   };
-  let mut turns: Vec<Given> = missed.map(by_deadline).into_iter().collect();
+  let mut turns: Vec<Given> = missed.map(|by| by_deadline(by, by, Moves::AsSaid)).into_iter().collect();
   // A missed deadline is the one turn of a rule that rings once.
   if on.each || missed.is_none() {
     turns.extend(happened.into_iter().map(|(_, given)| given));
   }
 
-  turns.sort();
-  let told = scan.context.told(reading.index).last.filter(|_| !on.each);
-  if let Some(told) = told {
-    // One told before its turn was kept beside it rang about when it was told.
-    let (name, at) = rang.into_iter().next().unwrap_or_else(|| (String::new(), told));
-    turns = vec![Given {
-      at,
-      name: Name::Signal(name),
-      moves: Moves::Rung,
-    }];
-  } else if !on.each {
-    // One put forward past a day off may ring before one its rule gave earlier.
-    if turns.iter().any(|turn| turn.moves == Moves::Forward) {
-      turns.sort_by_key(|turn| listening.rests((turn.at, turn.moves)));
+  turns.sort_by(|one, other| (one.order, &one.name).cmp(&(other.order, &other.name)));
+  if on.each {
+    if let Some(count) = scan.schedule.rules[reading.index].count {
+      let read = scan.context.cursor().unwrap_or(i64::MIN).max(reading.after);
+      let past = |turn: &Given| listening.rung((turn.at, turn.moves)).is_none_or(|at| at <= read);
+      turns = counted(turns, count, deadline_rung.map(|(by, at)| by_deadline(by, at, Moves::Rung)), past);
     }
+  } else {
     turns.truncate(1);
-    // A turn that went by untold, as in a pause, is not the one a signal held back still waits for.
-    if let [turn] = turns.as_mut_slice()
+    let told = scan.context.told(reading.index).last;
+    if let Some(told) = told {
+      turns = vec![rung_once(&listening, turns.pop(), rang, told)];
+    } else if let [turn] = turns.as_mut_slice()
       && listening.rests((turn.at, turn.moves)) <= reading.after
       && let Some(held) = listening.held_turn()
     {
+      // A turn that went by untold, as in a pause, is not the one a signal held back still waits for.
       *turn = held;
     }
   }
@@ -698,5 +762,46 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
     Reach::Ended
   } else {
     Reach::Waiting
+  }
+}
+
+/// The turns, in the order they count, a `count` leaves: the first so many, and never more with those that rang, though
+/// what is heard later puts one before them. `past` says a turn will not ring any more, and `deadline` is the one that
+/// rang, which a signal heard in time after it takes out of the turns.
+fn counted(
+  turns: Vec<Given>,
+  count: u32,
+  deadline: Option<Given>,
+  past: impl Fn(&Given) -> bool,
+) -> Vec<Given> {
+  let count = usize::try_from(count).unwrap_or(usize::MAX);
+  let placed = turns.into_iter().enumerate();
+  let within = placed.filter(|(place, turn)| {
+    let again = deadline.as_ref().is_some_and(|deadline| deadline.name == turn.name);
+    !again && (*place < count || turn.moves == Moves::Rung)
+  });
+  let mut left: Vec<Given> = deadline.iter().cloned().chain(within.map(|(_, turn)| turn)).collect();
+  left.sort_by_key(|turn| (turn.moves != Moves::Rung, past(turn)));
+  left.truncate(count);
+  left
+}
+
+/// The one turn of a rule that rings once and was told at `told`: as it rang, or for a row that does not say, `turn`, as
+/// its signals give it now, but never past what was read.
+fn rung_once(listening: &Listening, turn: Option<Given>, rang: BTreeMap<String, i64>, told: i64) -> Given {
+  let rung = |name: Name, at: i64| Given {
+    order: at,
+    at,
+    name,
+    moves: Moves::Rung,
+  };
+  if let Some((name, at)) = rang.into_iter().next() {
+    return rung(Name::Signal(name), at);
+  }
+
+  let read = told.min(listening.scan.context.cursor().unwrap_or(told));
+  match turn {
+    Some(turn) => rung(turn.name, listening.rests((turn.at, turn.moves)).min(read)),
+    None => rung(Name::Signal(String::new()), read),
   }
 }

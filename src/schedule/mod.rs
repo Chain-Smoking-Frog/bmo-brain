@@ -1,7 +1,7 @@
 //! A promise's schedule (`bmo_brain_client::Schedule`) read into turns. A turn has a name, the moment its rule
 //! gave it, and rings at that moment unless `shift` or a change moves it. The rules' turns are taken together,
 //! then `except`, `shift`, the turns that fell on one moment, `changes` and `also` act in that order. A change
-//! leaves the turn of a signal or a deadline that fell on the same moment.
+//! leaves the turn of a signal that fell on the same moment.
 
 mod check;
 mod days;
@@ -69,6 +69,8 @@ pub struct Due {
   pub rules: BTreeSet<usize>,
   /// The signals it rings for, each by the place of its rule.
   pub signals: BTreeSet<(usize, String)>,
+  /// The deadlines it rings for, each by the place of its rule.
+  pub deadlines: BTreeSet<(usize, i64)>,
   /// Whether it rests on a year of public holidays nobody confirmed.
   pub unconfirmed: bool,
 }
@@ -84,6 +86,11 @@ impl Ringing {
   fn signal(&self) -> Option<(usize, String)> {
     let Name::Signal(id) = &self.name else { return None };
     Some((self.rule, id.clone()))
+  }
+
+  fn deadline(&self) -> Option<(usize, i64)> {
+    let Name::Deadline(by) = self.name else { return None };
+    Some((self.rule, by))
   }
 }
 
@@ -247,13 +254,14 @@ impl<'a> Scan<'a> {
   fn rung_at(&self, at: i64, turns: &[Ringing]) -> Option<Due> {
     let least = turns.iter().map(|turn| &turn.name).min()?;
     let changed = self.is_changed(least);
-    let left = || turns.iter().filter(|turn| !changed || !matches!(turn.name, Name::At(_)));
+    let left = || turns.iter().filter(|turn| !changed || matches!(turn.name, Name::Signal(_)));
 
     Some(Due {
       name: left().map(|turn| &turn.name).min()?.clone(),
       at,
       rules: left().map(|turn| turn.rule).collect(),
       signals: left().filter_map(Ringing::signal).collect(),
+      deadlines: left().filter_map(Ringing::deadline).collect(),
       unconfirmed: left().any(|turn| turn.unconfirmed),
     })
   }
@@ -268,6 +276,7 @@ impl<'a> Scan<'a> {
         at,
         rules,
         signals: BTreeSet::new(),
+        deadlines: BTreeSet::new(),
         unconfirmed: false,
       })
     });
@@ -278,6 +287,7 @@ impl<'a> Scan<'a> {
         at,
         rules: BTreeSet::new(),
         signals: BTreeSet::new(),
+        deadlines: BTreeSet::new(),
         unconfirmed: false,
       })
     });

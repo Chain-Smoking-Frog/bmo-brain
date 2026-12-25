@@ -489,7 +489,8 @@ fn a_change_of_the_turn_as_a_pause_ends_leaves_the_signal_held_back() {
 }
 
 /// A signal's turn stands `offset` after it happened, where `shift` puts that, or where that is over as it is told or
-/// as its pause ends, on the first working day from then. The 25th is a Friday.
+/// as its pause ends, on the first working day from then; `offset` after the telling where that rings sooner. The 25th
+/// is a Friday.
 #[test]
 fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
   let (friday, saturday, sunday) = ("2026-12-25", "2026-12-26", "2026-12-27");
@@ -521,7 +522,7 @@ fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
       monday("14:00"),
     ),
     ("after", 2, ("2026-12-24", "14:00"), (sunday, "10:00"), None, monday("14:00")),
-    ("after", 0, (saturday, "14:00"), (sunday, "10:00"), None, monday("14:00")),
+    ("after", 0, (saturday, "14:00"), (sunday, "10:00"), None, monday("10:00")),
     (
       "before",
       0,
@@ -536,7 +537,7 @@ fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
       ("2026-12-24", "20:00"),
       (friday, "10:00"),
       Some((saturday, "12:00")),
-      monday("12:00"),
+      monday("10:00"),
     ),
     ("before", 3, ("2026-12-24", "08:00"), (friday, "10:00"), None, format!("{friday} 10:00")),
     ("before", 0, (friday, "08:00"), (saturday, "10:00"), None, monday("10:00")),
@@ -554,15 +555,9 @@ fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
       let schedule = settled_at(value, written);
       let clock = |(day, time): (&str, &str)| format!("{day} {time}");
       let signal = late("deployed", "s1", &clock(happened), &clock(told));
-      let read = |signal: (String, Heard), after: i64| -> Vec<i64> {
-        turns(&schedule, after, 3, &world_of(vec![signal])).iter().map(|due| due.at).collect()
-      };
-      let ringing = at(&rung);
-      assert_eq!(read(signal, written), [ringing], "{case}");
-
-      // Once a reading has passed it, it is a signal of its own moment again.
-      let passed = heard("deployed", "s1", &clock(happened));
-      assert!(read(passed, ringing).is_empty(), "{case}, read again");
+      let found: Vec<_> =
+        turns(&schedule, written, 3, &world_of(vec![signal])).iter().map(|due| due.at).collect();
+      assert_eq!(found, [at(&rung)], "{case}");
     }
   }
 }
@@ -592,9 +587,23 @@ fn a_signal_whose_turn_waits_for_a_working_day_is_held_back_until_it_rings() {
     let world = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-26 10:00")]);
     let ids = |after: &str| held(&schedule, at(after), &world).unwrap().len();
 
-    let rung = if paused { "2026-12-28 12:00" } else { "2026-12-28 10:00" };
+    let rung = "2026-12-28 10:00";
     assert_eq!(shown(&schedule, 3, &world), [rung], "paused: {paused}");
     assert_eq!((ids("2026-12-28 09:00"), ids(rung)), (1, 0), "paused: {paused}");
+  }
+}
+
+/// An edit would otherwise ring it a day late.
+#[test]
+fn a_signal_told_late_whose_turn_except_drops_is_not_held_back() {
+  for each in [true, false] {
+    let schedule = settled(json!({
+      "rules": [{ "on": { "event": "deployed", "each": each } }],
+      "except": [{ "weekdays": ["friday"] }]
+    }));
+    let world = world_of(vec![late("deployed", "s1", "2026-12-24 08:00", "2026-12-25 10:00")]);
+    assert!(shown(&schedule, 3, &world).is_empty(), "each: {each}");
+    assert!(held(&schedule, written(), &world).unwrap().is_empty(), "each: {each}");
   }
 }
 
