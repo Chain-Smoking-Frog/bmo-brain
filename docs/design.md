@@ -850,7 +850,9 @@ judged on the brain's own record.
   situations alone, makes it another order, and it is read in.
 - **A live row that says the same as an order held back is still changed by its key's row in a file,** such as in its
   layer or in what ends it, since that revives nothing. A row that said something else and would take the
-  held-back words is passed over and stands as it was.
+  held-back words is passed over and stands as it was. A live row of the same words with neither a situation nor a
+  condition still takes its key's row from a file that carries a condition, and so may take the situation of the order
+  held back: its words were live before, and nothing that was not live becomes so.
 - **A promise near a row passed over stands near what says the same.** That is the live row of its key where it says
   the same words, else the order held back that says them once the file is read in, so one the file words into them
   counts and one it words out of them does not. It never stands near a row that says something else, whatever its key
