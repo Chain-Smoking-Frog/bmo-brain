@@ -1163,19 +1163,22 @@ a `pending` row does not ring, and an org brain takes none.
   brains, so one written there meanwhile is reckoned too; one in a brain it does not hold is not. A signal counts as
   heard once the brains are held, so a promise there that was read past its moment while it waited still hears it. A
   ring or a change of a schedule that waited behind a signal counts as made once that signal was heard, and a change
-  that waited behind a ring reads no turn again that the ring told, so while a promise's rules stand one signal rings
-  it once; a change of the rules may tell of it again. The list of a brain's schedules and the delivery of a telling
-  take no brain lock. A telling is looked at once more right before it is sent, and one no longer owed, its order held
-  back or closed meanwhile, is not sent.
+  that waited behind a ring reads no turn again that the ring told, so while a promise's rules and its `shift` stand
+  one signal rings it once; a change of the rules may tell of it again, and so may one of `shift`, for an `each` rule
+  without a `count`. The list of a brain's schedules and the delivery of a telling take no brain lock. A telling is
+  looked at once more right before it is sent, and one no longer owed, its order held back or closed meanwhile, is not
+  sent.
 - **Signals** are what a unit says happened: an id, an event, its subjects, its moment and the agent that did
   it, never the words said. One is taken once by its id, and kept while a running promise may still read it,
   else seven days. Speech asked of nobody in particular is somebody else's than the agent's own.
 - **A signal's turn** rings the rule's `offset` after the signal happened. One told late, its moment already read
   past, rings no sooner than it was told: at once where the offset has passed by then, so a ring that comes in between
-  tells of it too. A rule with a `count`, and any rule of a schedule with `unless`, waits the whole offset from the
-  telling instead, since what comes before a turn decides which one is counted or stopped. Its `until` and `by` are
-  measured against the telling; for one held back, and those it is waited for beside, once the telling is read past,
-  against the moment it really happened, which no edit moves. One of `unless` told late stops no turn.
+  tells of it too. One told on a day of `except`, after another told late took the reading past its turn, waits the
+  whole offset from the telling where that falls on a day `except` leaves. A rule with a `count`, and any rule of a
+  schedule with `unless`, waits the whole offset from the telling instead, since what comes before a turn decides
+  which one is counted or stopped. Its `until` and `by` are measured against the telling; for one held back, and those
+  it is waited for beside, once the telling is read past, against the moment it really happened, which no edit moves.
+  One of `unless` told late stops no turn.
 - **`shift` moves a signal's turn first,** and one told late is held to its soonest moment, the telling or the end of
   its pause, after that. Where the moved turn is over by then, it rings at that moment, or where that is a day off, at
   the same time of the next working day, whichever way `shift` goes; where its offset from the telling rings sooner, it
@@ -1185,13 +1188,15 @@ a `pending` row does not ring, and an org brain takes none.
   that turn was still ahead as it was told, or the ring of another told late took the reading past it. What was read
   last is such a ring, or for an `each` rule without a `count`, one came since the clock's last turn; a turn near
   another promise's late ring counts as one, whatever becomes of that promise once it rang: the row keeps the last
-  turn of a rule near another, and whether it stood beside such a ring. A turn of `also` or an edit may have moved the
-  reading on as well. Once its own turn is over, a signal held back and judged so stays so until it rings or is let go
-  of, as where an edit moves its rule's `until` to before it happened, through every other edit, skip and pause,
-  whatever day its turn then falls on; before that, an edit whose `except` takes out the day of its own turn drops it.
-  One not judged so is judged again as the schedule changes, and a change made on a day of `except` may let go of it.
-  So a signal may ring on a day of `except`. Such a turn spends a `count` as any other does, and a rule that rings
-  once takes it where it rings sooner than the others, or where none stands.
+  turn of a rule near another, and whether it stood beside such a ring. It does not count where that promise was
+  closed or held back, and brought back, between the late ring it was itself near and its own turn, nor where an
+  earlier version wrote the row and that promise was closed, held back or edited since. A turn of `also` or an edit
+  may have moved the reading on as well. Once its own turn is over, a signal held back and judged so stays so until it
+  rings or is let go of, as where an edit moves its rule's `until` to before it happened, through every other edit,
+  skip and pause, whatever day its turn then falls on; before that, an edit whose `except` takes out the day of its
+  own turn drops it. One not judged so is judged again as the schedule changes, and a change made on a day of `except`
+  may let go of it. So a signal may ring on a day of `except`. Such a turn spends a `count` as any other does, and a
+  rule that rings once takes it where it rings sooner than the others, or where none stands.
 - **Signals a rule waits for together are judged by the day of the last of their own turns,** whatever day the turn of
   another of them is on, and as one: that turn was still ahead as the last of them was told, or a late ring took the
   reading past it. Once that turn is over, the row keeps with each told late whose day they were judged by, beside its
@@ -1210,11 +1215,12 @@ a `pending` row does not ring, and an org brain takes none.
   sooner with it. A turn `except` drops is taken only where no other stands. One heard of past the rule's `by` is
   taken only where none was heard of in time for it, or where the turn of those that were does not ring: `except`
   drops it, for a rule that waits for several signals the one they give together, or it went by untold, as in a pause,
-  or an edit past that `by` moved it, and the late one is held back. The deadline rings only where, as it rings, one
-  the rule waits for has not been heard of in time, never because the turn of those that were does not; once it rang, it
-  is the rule's one turn, and a signal told of afterwards rings nothing. The promise's row
-  keeps when each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts from
-  the moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
+  or an edit past that `by` moved it, and the late one is held back. After an edit past that `by`, one held back keeps
+  the rule even where `except` drops its turn, and the rule then rings for none heard of later. The deadline rings
+  only where, as it rings, one the rule waits for has not been heard of in time, never because the turn of those that
+  were does not; once it rang, it is the rule's one turn, and a signal told of afterwards rings nothing. The promise's
+  row keeps when each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts
+  from the moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from. The promise's row keeps which rang, and those have spent it
   wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A turn
   `except` drops, or one read past unrung, takes a place too, save where a deadline that rang has it, so the rule may
@@ -1226,10 +1232,10 @@ a `pending` row does not ring, and an org brain takes none.
   may ring more often than its `count`, since one telling may have told of several signals, a signal let go of is no
   turn any more, and neither is a deadline once a signal in time for it is told of.
 - **A signal told in time is owed no turn that was read past,** as where `shift: before`, an `offset` before the
-  signal or a telling still owed leaves it behind the ring of another told late. One told after such a ring, of a
-  moment from before it, is itself told late, so `except` may drop the turn it then has. A promise near one with
-  `unless` reads its turns anew from its own last reading, so there a signal of `unless` may pass over another turn
-  than it did for the promise itself.
+  signal or a telling still owed leaves it behind the ring of another told late, or where an edit made while a telling
+  is owed passes over the turns due behind it. One told after such a ring, of a moment from before it, is itself told
+  late, so `except` may drop the turn it then has. A promise near one with `unless` reads its turns anew from its own
+  last reading, so there a signal of `unless` may pass over another turn than it did for the promise itself.
 - **A pause with an end** rings no turn that falls in it, save that of a signal told late, in the pause or before it
   was set. That one rings once as the pause ends, or after it where its offset or `shift` puts its turn past the end,
   and those that meet at the end are one telling; a pause lifted early rings it at once, or at its own turn where that
