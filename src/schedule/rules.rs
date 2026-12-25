@@ -663,6 +663,10 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
       moves: Moves::Rung,
     }];
   } else if !on.each {
+    // One put forward past a day off may ring before one its rule gave earlier.
+    if turns.iter().any(|turn| turn.moves == Moves::Forward) {
+      turns.sort_by_key(|turn| listening.rests((turn.at, turn.moves)));
+    }
     turns.truncate(1);
     // A turn that went by untold, as in a pause, is not the one a signal held back still waits for.
     if let [turn] = turns.as_mut_slice()

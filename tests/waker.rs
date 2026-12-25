@@ -1260,6 +1260,24 @@ async fn a_promise_near_one_told_late_of_its_signal_rings_after_it_did() {
 }
 
 #[tokio::test]
+async fn a_rule_that_rings_once_rings_for_the_signal_whose_moved_turn_comes_first() {
+  let world = World::new().await;
+  let on = json!({ "event": "deployed", "offset": { "hours": 2 } });
+  let on = json!({ "on": on, "start": "2020-01-01T00:00" });
+  let own = json!({ "at": [wall(moment(9, "06:00")), wall(moment(30, "09:00"))] });
+  let shifted = json!({ "rules": [on, own], "shift": "after", "country": "KR" });
+  world.promise("Look at the deployment", shifted).await;
+  world.read_back_to(moment(1, "09:00"), moment(7, "07:00")).await;
+  world.signal("in time", "deployed", vec![], moment(7, "08:00"), None).await;
+  world.read_back_to(moment(1, "09:00"), moment(8, "03:00") - 1).await;
+  world.signal("late", "deployed", vec![], moment(6, "01:00"), None).await;
+
+  // The late one waits for Monday at three, the other for ten; the promise's own turn comes in between.
+  let clocks = ["02:59", "03:00", "06:00", "10:00"].map(|clock| moment(9, clock));
+  assert_eq!(world.told_by(&clocks).await, [0, 1, 2, 2]);
+}
+
+#[tokio::test]
 async fn a_pause_set_before_the_turn_of_a_signal_told_late_holds_it_back() {
   // The shift, the days after it, when it happened, the last reading before the telling and the one before the
   // pause, the pause's end and when it rings.
