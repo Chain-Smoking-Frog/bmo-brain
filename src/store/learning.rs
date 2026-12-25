@@ -613,7 +613,7 @@ impl Store {
     Ok(sum.unwrap_or(0))
   }
 
-  /// Episodes marked consolidated; how many the ids reached.
+  /// Episodes marked consolidated, taken in the order of their ids; how many the ids reached.
   pub async fn consolidated(&self, brain_id: i64, episode_ids: &[i64]) -> Held<i64> {
     if episode_ids.is_empty() {
       return Err(Fault::BadRequest("episodeIds names no row.".to_owned()));
@@ -621,8 +621,9 @@ impl Store {
     let mut tx = self.begin().await?;
     brain_of(&mut tx, brain_id).await?;
     let marked: Vec<i64> = sqlx::query_scalar(
-      "UPDATE memories SET consolidated_at = $3 WHERE brain_id = $1 AND id = ANY($2) AND type = 'episode' \
-       AND consolidated_at IS NULL RETURNING id",
+      "WITH taken AS (SELECT id FROM memories WHERE brain_id = $1 AND id = ANY($2) AND type = 'episode' \
+       AND consolidated_at IS NULL ORDER BY id FOR NO KEY UPDATE) \
+       UPDATE memories m SET consolidated_at = $3 FROM taken WHERE m.id = taken.id RETURNING m.id",
     )
     .bind(brain_id)
     .bind(episode_ids)
