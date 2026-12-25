@@ -1922,24 +1922,29 @@ async fn a_signal_held_back_outlives_the_end_of_its_rule_beside_the_one_waited_f
   }
 }
 
-/// But one told past that `until` does not complete those waited for with a signal held back, whenever it happened.
+/// But one told past that `until` completes those waited for with a signal held back only once a later reading is past
+/// its telling, as an edit leaves it, and then where it happened by that end.
 #[tokio::test]
-async fn a_signal_told_past_the_end_of_its_rule_completes_none_held_back() {
-  for (told, rings) in [("05:00", 3), ("08:00", 2)] {
+async fn a_signal_told_past_the_end_of_its_rule_completes_one_held_back_once_read_past() {
+  for (told, edited, rings) in [("05:00", false, 3), ("08:00", false, 2), ("08:00", true, 3)] {
     let world = World::new().await;
     let both = json!({ "all": [{ "event": "deployed" }, { "event": "merged" }] });
     let value = json!({ "rules": [{ "on": both, "start": "2020-01-01T00:00", "until": "2090-01-07T06:00" },
       { "on": { "event": "job-ended", "each": true }, "start": "2020-01-01T00:00" },
       { "at": ["2090-01-06T20:11"] }, once("2090-01-30T09:00")["rules"][0]], "except": [{ "weekdays": ["saturday"] }],
       "shift": "after", "country": "KR" });
-    world.promise("Look at both", value).await;
+    let promise = world.promise("Look at both", value).await;
     world.pass(moment(6, "20:11")).await;
     world.told_of("job-ended", "overtakes", moment(6, "18:00"), moment(6, "23:30")).await;
     assert_eq!(world.told_by(&[moment(6, "23:30")]).await, [2]);
     world.told_at("late", moment(6, "22:30"), moment(7, "00:01")).await;
     world.told_of("merged", "partner", moment(6, "22:00"), moment(7, told)).await;
+    if edited {
+      world.read_back_to(moment(1, "00:00"), moment(7, "12:00")).await;
+      world.edited(promise).await;
+    }
 
-    assert_eq!(world.told_by(&[moment(20, "09:00")]).await, [rings], "told at {told}");
+    assert_eq!(world.told_by(&[moment(20, "09:00")]).await, [rings], "told at {told}, edited: {edited}");
   }
 }
 
