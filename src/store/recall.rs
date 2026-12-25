@@ -280,16 +280,14 @@ fn signals(
 
 impl Store {
   /// The rows a turn's cues reach, weighed: live rows of the searched types, not of the asking session's own
-  /// making and not in the core, holding one of the cues' stems, carrying a recall condition one of the turn's
-  /// words is in, or about a subject the cues name; taken in the cues' order up to the cap, and kept where a cue
-  /// reaches them or the turn says their condition.
+  /// making and not in the core, holding one of the cues' stems or about a subject the cues name; taken in the cues'
+  /// order up to the cap, and kept where a cue reaches them.
   async fn reached(
     &self,
     conn: &mut PgConnection,
     reading: &Reading,
     offering: Offering<'_>,
     cues: &Cues,
-    asked: &BTreeSet<String>,
     core_ids: &BTreeSet<i64>,
   ) -> Held<Vec<Weighed>> {
     let (cue_stems, stem_weights) = cues.stem_weights();
@@ -298,7 +296,6 @@ impl Store {
       offering,
       (&cue_stems, &stem_weights),
       (&cue_subjects, &subject_weights),
-      asked,
       CANDIDATES_MOST,
     );
     let mut members = self.members_of(conn, &ids).await?;
@@ -306,7 +303,7 @@ impl Store {
     Ok(
       members
         .into_iter()
-        .map(|memory| self.weigh(memory, reading, cues, asked))
+        .map(|memory| self.weigh(memory, reading, cues))
         .filter(|weighed| weighed.reached)
         .collect(),
     )
@@ -596,7 +593,7 @@ impl Store {
       None => BTreeSet::new(),
     };
     let cues = Cues::over(&reading, &situation.named, &situation.stems);
-    let weighed = |memory: Memory| self.weigh(memory, &reading, &cues, &situation.asked);
+    let weighed = |memory: Memory| self.weigh(memory, &reading, &cues);
     let mut must: Vec<Weighed> = owed
       .into_iter()
       .filter(|memory| {
@@ -957,10 +954,10 @@ impl Store {
       situation,
       offering,
     } = *turn;
-    let (asked, named) = (&situation.asked, &situation.named);
+    let named = &situation.named;
     let mut cues = Cues::over(reading, named, &situation.stems);
     let nobody = BTreeSet::new();
-    let mut standing = self.reached(&mut tx, reading, offering, &cues, asked, &nobody).await?;
+    let mut standing = self.reached(&mut tx, reading, offering, &cues, &nobody).await?;
 
     // The gateway is waited for with nothing of the database held: what the recall has written so far is
     // committed first.
@@ -1030,7 +1027,7 @@ impl Store {
         match standing.iter_mut().find(|weighed| weighed.memory.id == memory.id) {
           Some(weighed) => weighed.vector = similarity,
           None => {
-            let mut weighed = self.weigh(memory, reading, &cues, asked);
+            let mut weighed = self.weigh(memory, reading, &cues);
             weighed.vector = similarity;
             standing.push(weighed);
           }
@@ -1042,7 +1039,7 @@ impl Store {
       if !wider.is_empty() {
         let cue_stems: BTreeSet<String> = situation.stems.iter().cloned().chain(wider).collect();
         cues = Cues::over(reading, named, &cue_stems);
-        standing = self.reached(&mut tx, reading, offering, &cues, asked, &core_ids).await?;
+        standing = self.reached(&mut tx, reading, offering, &cues, &core_ids).await?;
       }
     }
     // The rows the matched nodes lead to, and those across the matters they hold.
@@ -1054,14 +1051,14 @@ impl Store {
       // A row about someone or something else is not brought by its situation alone, nor crossed from.
       let mut from = Vec::new();
       for weighed in &standing {
-        if tied.contains(&weighed.memory.id) && matched.kinds(weighed, weighed.said) > 0 {
+        if tied.contains(&weighed.memory.id) && matched.kinds(weighed) > 0 {
           from.push(weighed.memory.id);
         }
       }
       for memory in self.members_of(&mut tx, &new).await? {
-        let mut weighed = self.weigh(memory, reading, &cues, asked);
+        let mut weighed = self.weigh(memory, reading, &cues);
         weighed.led = true;
-        if matched.kinds(&weighed, weighed.said) > 0 {
+        if matched.kinds(&weighed) > 0 {
           from.push(weighed.memory.id);
           standing.push(weighed);
         }
@@ -1070,14 +1067,14 @@ impl Store {
       let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
       crossed.retain(|id| !held.contains(id) && !core_ids.contains(id));
       for memory in self.members_of(&mut tx, &crossed).await? {
-        let mut weighed = self.weigh(memory, reading, &cues, asked);
+        let mut weighed = self.weigh(memory, reading, &cues);
         weighed.led = true;
         standing.push(weighed);
       }
     }
     for memory in owed {
       if !core_ids.contains(&memory.id) && !standing.iter().any(|weighed| weighed.memory.id == memory.id) {
-        standing.push(self.weigh(memory, reading, &cues, asked));
+        standing.push(self.weigh(memory, reading, &cues));
       }
     }
     let recollection = match &query {
@@ -1089,7 +1086,7 @@ impl Store {
       let held: BTreeSet<i64> = standing.iter().map(|weighed| weighed.memory.id).collect();
       for memory in self.needed_before(&mut tx, turn, &close).await? {
         if !held.contains(&memory.id) && !core_ids.contains(&memory.id) && turn.offering.allows(memory.id) {
-          standing.push(self.weigh(memory, reading, &cues, asked));
+          standing.push(self.weigh(memory, reading, &cues));
         }
       }
       for weighed in &mut standing {
@@ -1104,9 +1101,7 @@ impl Store {
     };
     standing.retain_mut(|weighed| self.offers(turn, &given, weighed));
     let any = !standing.is_empty();
-    self
-      .activate(&mut tx, reading, offering, &cues, asked, &core_ids, &mut standing, at)
-      .await?;
+    self.activate(&mut tx, reading, offering, &cues, &core_ids, &mut standing, at).await?;
     // The walk adds rows of its own, held to the same.
     standing.retain_mut(|weighed| self.offers(turn, &given, weighed));
 
@@ -1152,7 +1147,7 @@ impl Store {
     let old_road = instruction(memory) && given.matched.unmigrated(memory);
     weighed.old_road = old_road;
     if given.matched.grouped() {
-      weighed.kinds = given.matched.kinds(weighed, weighed.said);
+      weighed.kinds = given.matched.kinds(weighed);
       weighed.hops = match given.matched.hops(weighed.memory.id) {
         _ if weighed.kinds > 0 && given.matched.called(&weighed.memory) => 0,
         Some(hops) => hops,
@@ -1167,7 +1162,6 @@ impl Store {
       || weighed.vector.is_some()
       || weighed.recalled.is_some()
       || weighed.memory.subjects.iter().any(|subject| turn.situation.named.contains(&subject.id))
-      || weighed.said
       || weighed.hops != UNTIED
       || !given.cues.only_common(&weighed.stems, self.rules.common_stem_share)
   }
@@ -1330,10 +1324,8 @@ impl Store {
       standing.retain(|weighed| !marked.contains(&weighed.memory.id));
     }
 
-    let core: Vec<Weighed> = core
-      .into_iter()
-      .map(|memory| self.weigh(memory, turn.reading, cues, &turn.situation.asked))
-      .collect();
+    let core: Vec<Weighed> =
+      core.into_iter().map(|memory| self.weigh(memory, turn.reading, cues)).collect();
 
     // What waits is claimed and handed in this transaction, so an answer that never leaves takes nothing.
     let takes_waiting = matches!(turn.purpose, Purpose::Turn | Purpose::Step)
@@ -1414,7 +1406,7 @@ impl Store {
         .members(conn, rows)
         .await?
         .into_iter()
-        .map(|memory| self.weigh(memory, turn.reading, cues, &turn.situation.asked))
+        .map(|memory| self.weigh(memory, turn.reading, cues))
         .collect(),
     )
   }

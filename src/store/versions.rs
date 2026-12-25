@@ -26,7 +26,7 @@ use super::vectors::{Asking, Query, fuse};
 use super::{Fault, Held, Store, TEXT_MOST, limit, now, publish, rows_of, text};
 
 pub(crate) const MEMORY_COLUMNS: &str = "id, brain_id, key, type, text, layer_id, position, status, lineage_id, \
-  superseded_by, superseded_at, valid_from, valid_to, recall_condition, release_condition, importance, hits, \
+  superseded_by, superseded_at, valid_from, valid_to, importance, hits, \
   hit_times, last_hit_at, last_confirmed_at, consolidated_at, actor_name, reason, labels, locked, internal_only, \
   shared, held_by, fixed, node, schedule, created_at";
 
@@ -46,8 +46,6 @@ pub(crate) struct MemoryRow {
   pub superseded_at: Option<i64>,
   pub valid_from: i64,
   pub valid_to: Option<i64>,
-  pub recall_condition: Option<String>,
-  pub release_condition: Option<String>,
   pub importance: i16,
   pub hits: i64,
   pub hit_times: Vec<i64>,
@@ -96,8 +94,6 @@ impl MemoryRow {
       superseded_at: self.superseded_at,
       valid_from: self.valid_from,
       valid_to: self.valid_to,
-      recall_condition: self.recall_condition,
-      release_condition: self.release_condition,
       importance: i64::from(self.importance),
       use_count: self.hits,
       last_used_at: self.last_hit_at,
@@ -418,7 +414,6 @@ impl Store {
   ) -> Held<Memory> {
     written_type(&body.kind)?;
     text("text", &body.text, TEXT_MOST)?;
-    conditions(body.recall_condition.as_deref(), body.release_condition.as_deref())?;
     given("actorName", &body.actor_name)?;
     if let Some(key) = &body.key {
       super::key("key", key)?;
@@ -516,8 +511,6 @@ impl Store {
         status: status.name(),
         lineage_id: live.map(|(_, lineage, _)| lineage),
         valid_from,
-        recall_condition: body.recall_condition.as_deref(),
-        release_condition: body.release_condition.as_deref(),
         importance,
         actor_name: &body.actor_name,
         labels: Some(&body.labels),
@@ -578,12 +571,6 @@ impl Store {
     given("actorName", &body.actor_name)?;
     if let Some(words) = &body.text {
       text("text", words, TEXT_MOST)?;
-    }
-    if let Some(Some(words)) = &body.recall_condition {
-      text("recallCondition", words, super::CONDITION_MOST)?;
-    }
-    if let Some(Some(words)) = &body.release_condition {
-      text("releaseCondition", words, super::CONDITION_MOST)?;
     }
     if let Some(kind) = &body.kind {
       written_type(kind)?;
@@ -654,8 +641,6 @@ impl Store {
     heads_only(&brain, judged(body.standing, &[&was, &about]), "version")?;
     person_rule(&brain, &about)?;
     let valid_from = body.valid_from.unwrap_or(at);
-    let recall_condition = body.recall_condition.clone().unwrap_or_else(|| old.recall_condition.clone());
-    let release_condition = body.release_condition.clone().unwrap_or_else(|| old.release_condition.clone());
     let schedule = match &body.schedule {
       None => old.schedule.as_ref().map(|schedule| schedule.0.clone()),
       Some(None) => None,
@@ -683,8 +668,6 @@ impl Store {
         status: status.name(),
         lineage_id: Some(old.lineage_id),
         valid_from,
-        recall_condition: recall_condition.as_deref(),
-        release_condition: release_condition.as_deref(),
         importance: importance.unwrap_or(old.importance),
         hits: old.hits,
         hit_times: &old.hit_times,
@@ -847,20 +830,6 @@ impl Store {
     touched.push(about.clone());
     heads_only(&brain, judged(body.standing, &touched.iter().collect::<Vec<_>>()), "merge")?;
     person_rule(&brain, &about)?;
-    let recall_condition = match &body.recall_condition {
-      Some(words) => {
-        text("recallCondition", words, super::CONDITION_MOST)?;
-        Some(words.clone())
-      }
-      None => shared(&merged, |row| row.recall_condition.as_deref()),
-    };
-    let release_condition = match &body.release_condition {
-      Some(words) => {
-        text("releaseCondition", words, super::CONDITION_MOST)?;
-        Some(words.clone())
-      }
-      None => shared(&merged, |row| row.release_condition.as_deref()),
-    };
     // The merged rows leave the live set first, so a key one of them held is free for the new row.
     sqlx::query("UPDATE memories SET status = 'superseded', valid_to = $2 WHERE id = ANY($1)")
       .bind(&ids)
@@ -878,8 +847,6 @@ impl Store {
         position,
         status: MemoryStatus::Active.name(),
         valid_from,
-        recall_condition: recall_condition.as_deref(),
-        release_condition: release_condition.as_deref(),
         importance,
         hits,
         hit_times: &hit_times,
@@ -961,8 +928,6 @@ impl Store {
           subjects: None,
           importance: None,
           valid_from: Some(at),
-          recall_condition: None,
-          release_condition: None,
           schedule: None,
           actor_name: body.actor_name.clone(),
           labels: None,
@@ -1079,8 +1044,6 @@ impl Store {
         status: MemoryStatus::Active.name(),
         lineage_id: Some(closed.lineage_id),
         valid_from: at,
-        recall_condition: closed.recall_condition.as_deref(),
-        release_condition: closed.release_condition.as_deref(),
         importance: closed.importance,
         hits: closed.hits,
         hit_times: &closed.hit_times,
@@ -1262,25 +1225,4 @@ pub(crate) async fn resolve_subjects(
   all.sort_unstable();
   all.dedup();
   Ok(all)
-}
-
-/// The conditions given, each not blank and a condition's length where one is given.
-fn conditions(recall: Option<&str>, release: Option<&str>) -> Held<()> {
-  if let Some(words) = recall {
-    text("recallCondition", words, super::CONDITION_MOST)?;
-  }
-  if let Some(words) = release {
-    text("releaseCondition", words, super::CONDITION_MOST)?;
-  }
-  Ok(())
-}
-
-/// The one condition every one of these rows carries, where they all carry the same one.
-fn shared(rows: &[MemoryRow], of: impl Fn(&MemoryRow) -> Option<&str>) -> Option<String> {
-  let first = of(rows.first()?)?;
-  if rows.iter().all(|row| of(row) == Some(first)) {
-    Some(first.to_owned())
-  } else {
-    None
-  }
 }

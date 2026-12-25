@@ -183,13 +183,12 @@ impl Matched {
   }
 
   /// Whether a row is still reached as before nodes: an instruction no holder declared on nodes, a row tied to
-  /// none, or one carrying a condition no situation tie stands for yet. Its ties only add to that road.
+  /// none. Its ties only add to that road.
   pub(super) fn unmigrated(&self, memory: &Memory) -> bool {
     if instruction(memory) && !self.declared.contains(&memory.id) {
       return true;
     }
-    let mut calls = memory.nodes.iter().filter(|tie| tie.relation == Relation::Calls).peekable();
-    calls.peek().is_none() || memory.recall_condition.is_some() && !calls.any(|tie| tie.kind == SITUATION)
+    !memory.nodes.iter().any(|tie| tie.relation == Relation::Calls)
   }
 
   /// Whether a row stands before every turn whatever it says: an instruction of before nodes, or one tied to
@@ -280,7 +279,7 @@ impl Matched {
   /// How many of the three kinds the turn matched of a row: its situation, the person or room it is about, and
   /// its matter, item or repository. A row about a person, a room or a matter gets nothing by its situation
   /// where none of them matched.
-  pub(super) fn kinds(&self, weighed: &Weighed, said: bool) -> u8 {
+  pub(super) fn kinds(&self, weighed: &Weighed) -> u8 {
     let memory = &weighed.memory;
     let about: Vec<i64> = memory
       .subjects
@@ -296,7 +295,7 @@ impl Matched {
       || unmigrated && weighed.vector.is_some_and(|cosine| cosine >= self.match_at);
     let restricted = !about.is_empty() || !matters.is_empty();
     let situation = (!restricted || person || matter)
-      && (self.calls(memory).any(|node| !self.matter(node) && self.hit(node)) || unmigrated && said);
+      && self.calls(memory).any(|node| !self.matter(node) && self.hit(node));
     u8::from(situation) + u8::from(person && (situation || matter)) + u8::from(matter)
   }
 

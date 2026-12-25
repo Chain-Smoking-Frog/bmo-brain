@@ -356,6 +356,23 @@ impl Store {
     for phrasing in phrasings {
       node_text("phrasings", phrasing)?;
     }
+    self.place_node(conn, brain, kind, text, phrasings, embedded, actor, key, at).await
+  }
+
+  /// A node written as it stands, its words held to no length.
+  #[allow(clippy::too_many_arguments)]
+  pub(crate) async fn place_node(
+    &self,
+    conn: &mut PgConnection,
+    brain: &Brain,
+    kind: &str,
+    text: &str,
+    phrasings: &[String],
+    embedded: &Embedded,
+    actor: &str,
+    key: Option<&str>,
+    at: i64,
+  ) -> Held<i64> {
     let id = insert_row(
       &mut *conn,
       NewRow {

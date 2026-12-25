@@ -422,8 +422,6 @@ async fn entry(client: &BrainClient, brain: i64, session: &Session, call: Call) 
               concepts: vec![],
               ends: vec![],
               valid_from: None,
-              recall_condition: None,
-              release_condition: None,
               schedule: None,
               session_key: None,
               probe: None,

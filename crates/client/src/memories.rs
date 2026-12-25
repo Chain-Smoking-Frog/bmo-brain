@@ -109,12 +109,6 @@ pub struct Memory {
   pub superseded_at: Option<i64>,
   pub valid_from: i64,
   pub valid_to: Option<i64>,
-  /// The situation in which it is needed, in words, or null where it carries none.
-  #[serde(default)]
-  pub recall_condition: Option<String>,
-  /// The situation that ends it, in words, or null where it carries none.
-  #[serde(default)]
-  pub release_condition: Option<String>,
   /// The writer's weight at the time of writing, 1 to 10.
   pub importance: i64,
   /// How often it was used: handed out, reported used, confirmed or read explicitly.
@@ -188,12 +182,6 @@ pub struct NewMemory {
   /// When it began to hold; now where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub valid_from: Option<i64>,
-  /// The situation in which it is needed, in words.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub recall_condition: Option<String>,
-  /// The situation that ends it, in words.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub release_condition: Option<String>,
   /// `active` where none is given; `pending` is the other status a first version takes.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub status: Option<MemoryStatus>,
@@ -252,20 +240,6 @@ pub struct MemoryVersion {
   /// When the new version began to hold, and the old one stopped; now where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub valid_from: Option<i64>,
-  /// The situation in which it is needed: the old version's where not given, and a null clears it.
-  #[serde(
-    default,
-    deserialize_with = "crate::wire::nullable",
-    skip_serializing_if = "Option::is_none"
-  )]
-  pub recall_condition: Option<Option<String>>,
-  /// The situation that ends it: the old version's where not given, and a null clears it.
-  #[serde(
-    default,
-    deserialize_with = "crate::wire::nullable",
-    skip_serializing_if = "Option::is_none"
-  )]
-  pub release_condition: Option<Option<String>>,
   /// The promise it makes: the old version's where not given, and a null clears it.
   #[serde(
     default,
@@ -318,12 +292,6 @@ pub struct MemoryMerge {
   /// When the merged row began to hold, and the merged ones stopped; now where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub valid_from: Option<i64>,
-  /// The situation in which it is needed; the one every merged row shares where none is given.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub recall_condition: Option<String>,
-  /// The situation that ends it; the one every merged row shares where none is given.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub release_condition: Option<String>,
   pub actor_name: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub labels: Option<Labels>,
@@ -435,7 +403,7 @@ pub struct MemoriesQuery {
   /// Words the text holds, in any case.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub q: Option<String>,
-  /// Words the recall condition holds, in any case: the rows a situation calls for.
+  /// Words of a situation, in any case: the rows tied to a situation node said so.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub situation: Option<String>,
   /// True for the rows a holder left standing, false for the brain's own; both where none is given.
@@ -512,7 +480,7 @@ pub struct TalliesQuery {
   /// Words the text holds, in any case.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub q: Option<String>,
-  /// Words the recall condition holds, in any case: the rows a situation calls for.
+  /// Words of a situation, in any case: the rows tied to a situation node said so.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub situation: Option<String>,
   /// The groups to count, comma-separated: a status or a type by its word, a layer or a subject by its id.

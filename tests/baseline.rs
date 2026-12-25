@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 14] = [
+const MIGRATED: [(i64, &str); 15] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -26,6 +26,7 @@ const MIGRATED: [(i64, &str); 14] = [
   (12, "unlisted brains"),
   (13, "recall pace"),
   (14, "schedules"),
+  (17, "node conditions"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -53,7 +54,7 @@ const BEFORE: &[(i64, &str)] = &[
 // before it and left as it stands, is compared with those additions standing, because the migrations after them
 // are what every path ends with.
 fn with_additions(laid: &str) -> String {
-  laid
+  let added = laid
     .to_owned()
     .replace("brains.id bigint", &format!("{ASKS}, brains.id bigint"))
     .replace("CREATE UNIQUE INDEX brains_account", &format!("{ASKS_INDEXES}, CREATE UNIQUE INDEX brains_account"))
@@ -132,7 +133,20 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "CREATE UNIQUE INDEX layers_brain_id_name_key",
       &format!("{HOLIDAY_INDEXES}, CREATE UNIQUE INDEX layers_brain_id_name_key"),
-    ) + ", " + TENDING_INDEXES
+    ) + ", " + TENDING_INDEXES;
+  added
+    .replace("memories.recall_condition text YES , ", "")
+    .replace("memories.release_condition text YES , ", "")
+    .replace(
+      "schedule_anchors.unit",
+      "retired_conditions.memory_id bigint NO , retired_conditions.recall_condition text YES , \
+       retired_conditions.release_condition text YES , schedule_anchors.unit",
+    )
+    .replace(
+      "CREATE UNIQUE INDEX schedule_anchors_pkey",
+      "CREATE UNIQUE INDEX retired_conditions_pkey ON public.retired_conditions USING btree (memory_id), \
+       CREATE UNIQUE INDEX schedule_anchors_pkey",
+    )
 }
 
 // The columns and indexes of the tables the asks migration makes, as `shape` writes them.
@@ -268,15 +282,18 @@ async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>
   // The row as it stood before the migration, its labels, its word index, the holder's key and the fixed flag
   // aside: later migrations give every row those two, null and false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'schedule')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'schedule' - 'recall_condition' \
+     - 'release_condition')::text FROM memories m WHERE to_jsonb(m)->>'node' IS DISTINCT FROM 'true' ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await
   .unwrap();
-  let labels: Vec<serde_json::Value> = sqlx::query_scalar("SELECT labels FROM memories ORDER BY id")
-    .fetch_all(&mut *db)
-    .await
-    .unwrap();
+  let labels: Vec<serde_json::Value> = sqlx::query_scalar(
+    "SELECT labels FROM memories m WHERE to_jsonb(m)->>'node' IS DISTINCT FROM 'true' ORDER BY id",
+  )
+  .fetch_all(&mut *db)
+  .await
+  .unwrap();
   (rest, labels)
 }
 
@@ -336,11 +353,24 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
   assert_eq!(recorded(&mut db).await, migrated());
   let (after, labels) = memories(&mut db).await;
   assert_eq!(after, rest);
-  let indexed: Vec<bool> = sqlx::query_scalar("SELECT words IS NOT NULL FROM memories ORDER BY id")
+  let indexed: Vec<bool> =
+    sqlx::query_scalar("SELECT words IS NOT NULL FROM memories WHERE NOT node ORDER BY id")
+      .fetch_all(&mut db)
+      .await
+      .unwrap();
+  assert_eq!(indexed, [true, true, false, true]);
+  // The condition's words are kept, and the row it stood on is tied to a situation node saying them.
+  let kept: Vec<String> = sqlx::query_scalar("SELECT recall_condition FROM retired_conditions")
     .fetch_all(&mut db)
     .await
     .unwrap();
-  assert_eq!(indexed, [true, true, false, true]);
+  let tied: Vec<String> = sqlx::query_scalar(
+    "SELECT n.text FROM memory_links l JOIN memories n ON n.id = l.node_id WHERE l.relation = 'calls'",
+  )
+  .fetch_all(&mut db)
+  .await
+  .unwrap();
+  assert_eq!((kept, tied), (vec!["the gate is open".to_owned()], vec!["the gate is open".to_owned()]));
   assert_eq!(
     labels,
     [

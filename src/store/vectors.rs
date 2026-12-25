@@ -520,14 +520,6 @@ pub(super) fn dot(a: &[f32], b: &[f32]) -> f32 {
   lanes.iter().sum::<f32>() + tail
 }
 
-/// What of a row is embedded, before it is cut: its text, with its recall condition after it.
-pub(crate) fn row_text(text: &str, recall_condition: Option<&str>) -> String {
-  match recall_condition {
-    Some(condition) => format!("{text}\n{condition}"),
-    None => text.to_owned(),
-  }
-}
-
 /// What of a query is embedded: its words after the model's instruction where one is named, the words cut so the
 /// whole stays within `budget` tokens by the conservative count.
 pub fn query_text(words: &str, instruction: &str, budget: f64) -> String {
@@ -589,8 +581,8 @@ impl Store {
     let most = config.max_tokens as f64;
     self.embed_phrasings(&config).await?;
     loop {
-      let lacking: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT m.id, m.brain_id, m.text, m.recall_condition FROM memories m WHERE m.status IN ('active', 'pending') AND NOT m.node \
+      let lacking: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT m.id, m.brain_id, m.text FROM memories m WHERE m.status IN ('active', 'pending') AND NOT m.node \
          AND NOT EXISTS (SELECT 1 FROM memory_vectors v WHERE v.memory_id = m.id AND v.model = $1) \
          AND NOT EXISTS (SELECT 1 FROM memory_vector_rejections r WHERE r.memory_id = m.id AND r.model = $1) \
          ORDER BY m.id LIMIT $2",
@@ -610,10 +602,7 @@ impl Store {
         }
         return Ok(embedded);
       }
-      let texts: Vec<String> = lacking
-        .iter()
-        .map(|(_, _, text, condition)| cut(&row_text(text, condition.as_deref()), most))
-        .collect();
+      let texts: Vec<String> = lacking.iter().map(|(_, _, text)| cut(text, most)).collect();
       // A batch the gateway refuses is embedded one text at a time, each cut shorter while it is refused; a text
       // refused even at the fewest tokens is recorded as one the model does not embed.
       let vectors: Vec<Option<Vec<f32>>> = match self.vectors.embed(&texts, None).await {
@@ -626,8 +615,8 @@ impl Store {
         }
         Err(GatewayFault::Refused(_)) => {
           let mut each = Vec::with_capacity(lacking.len());
-          for (_, _, text, condition) in &lacking {
-            match self.vectors.embed_one(&row_text(text, condition.as_deref()), most).await {
+          for (_, _, text) in &lacking {
+            match self.vectors.embed_one(text, most).await {
               Ok(vector) => each.push(vector),
               Err(failure) => {
                 self.vectors.failed(failure.said());
@@ -644,7 +633,7 @@ impl Store {
       };
       self.vectors.answered();
       let at = now();
-      for ((memory_id, brain_id, _, _), vector) in lacking.iter().zip(&vectors) {
+      for ((memory_id, brain_id, _), vector) in lacking.iter().zip(&vectors) {
         let Some(vector) = vector else {
           sqlx::query(
             "INSERT INTO memory_vector_rejections (memory_id, model, rejected_at) VALUES ($1, $2, $3) \

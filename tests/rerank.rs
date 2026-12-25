@@ -89,10 +89,7 @@ async fn the_rows_go_by_the_rerankers_scores_and_are_cut_before_the_largest_drop
   let owed = client
     .memory_add(
       brain,
-      &NewMemory {
-        recall_condition: Some("closing the item".to_owned()),
-        ..memory("followup", "Sweep the shed.", 5, std::slice::from_ref(&item))
-      },
+      &memory("followup", "Sweep the shed when closing the item.", 5, std::slice::from_ref(&item)),
     )
     .await
     .unwrap();
@@ -143,34 +140,6 @@ async fn the_reranker_is_given_the_first_rows_alone_and_an_even_fall_of_scores_c
   assert_eq!(
     gateway.asked()[0]["documents"],
     serde_json::json!(["Orchard gate sticks.", "Orchard well is dry."])
-  );
-}
-
-#[tokio::test]
-async fn a_row_is_ranked_by_its_text_with_its_condition() {
-  let gateway = Reranking::new().await;
-  let served = Served::reranking(gateway.config(), rules()).await;
-  let client = &served.client;
-  let (brain, _) = orchard(client).await;
-  client
-    .memory_add(
-      brain,
-      &NewMemory {
-        recall_condition: Some("watering the orchard".to_owned()),
-        ..memory("note", "Fill the butt first.", 5, &[])
-      },
-    )
-    .await
-    .unwrap();
-
-  client.recall(brain, &ask(vec![])).await.unwrap();
-
-  let documents = gateway.asked()[0]["documents"].as_array().unwrap().clone();
-  assert!(
-    documents
-      .iter()
-      .any(|document| document == "Fill the butt first.\nwatering the orchard"),
-    "{documents:?}"
   );
 }
 

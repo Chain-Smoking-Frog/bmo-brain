@@ -37,8 +37,6 @@ struct Standing {
   kind: String,
   text: String,
   importance: i16,
-  recall_condition: Option<String>,
-  release_condition: Option<String>,
   labels: Labels,
   subjects: Vec<(String, String)>,
   /// The nodes the holder declared it tied to.
@@ -72,7 +70,7 @@ pub(crate) fn fixed(row: &MemoryRow, what: &str) -> Held<()> {
   )))
 }
 
-/// Whether the row already stands as the holder declares it: its words, its type, its weight, its conditions,
+/// Whether the row already stands as the holder declares it: its words, its type, its weight,
 /// its labels and the subjects it is about. When it does, a declaration leaves it where it stands. A weight the
 /// holder left out is asked for by the same default a row is written with, so a set declared twice answers that
 /// nothing changed.
@@ -95,8 +93,6 @@ fn stands_as(
   declared.kind == row.kind
     && declared.text == row.text
     && declared.importance.unwrap_or(i64::from(DEFAULT_IMPORTANCE)) == i64::from(row.importance)
-    && declared.recall_condition == row.recall_condition
-    && declared.release_condition == row.release_condition
     && declared.labels == row.labels
     && asked == holds
     // A declaration that names no node leaves the ties as they are.
@@ -139,13 +135,8 @@ fn declared_rule(body: &Declaration) -> Held<()> {
     }
     written_type(&memory.kind)?;
     text_rule("text", &memory.text, TEXT_MOST)?;
-    for (field, words) in [
-      ("recallCondition", memory.recall_condition.as_deref()),
-      ("releaseCondition", memory.release_condition.as_deref()),
-    ] {
-      if let Some(words) = words {
-        text_rule(field, words, super::CONDITION_MOST)?;
-      }
+    if let Some(words) = &memory.recall_condition {
+      text_rule("recallCondition", words, super::CONDITION_MOST)?;
     }
     importance(memory.importance)?;
     for (_, words) in declared_ties(memory).unwrap_or_default() {
@@ -260,8 +251,6 @@ impl Store {
           subjects: memory.subjects.clone(),
           importance: Some(i64::from(importance(memory.importance)?)),
           valid_from: memory.valid_from,
-          recall_condition: memory.recall_condition.clone(),
-          release_condition: memory.release_condition.clone(),
           schedule: None,
           labels: memory.labels.clone(),
           ..Default::default()
@@ -406,8 +395,6 @@ impl Store {
           .collect(),
         importance: Some(i64::from(row.importance)),
         valid_from: Some(row.valid_from),
-        recall_condition: row.recall_condition.clone(),
-        release_condition: row.release_condition.clone(),
         schedule: None,
         labels: row.labels.0.clone(),
         actor_name: row.actor_name.clone(),
@@ -501,8 +488,6 @@ impl Store {
           kind: row.kind,
           text: row.text,
           importance: row.importance,
-          recall_condition: row.recall_condition,
-          release_condition: row.release_condition,
           labels: row.labels.0,
           subjects: mine,
           nodes: declared.iter().filter(|(memory, _)| *memory == row.id).map(|(_, node)| *node).collect(),

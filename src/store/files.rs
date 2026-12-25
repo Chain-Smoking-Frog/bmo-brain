@@ -10,8 +10,8 @@ use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
 use super::nodes::{
-  ALWAYS_KEY, Embedded, Link, hold_nodes, inherit, link, links_by_row, node_kind, node_text, say,
-  standing_node,
+  ALWAYS_KEY, Embedded, Link, SITUATION, hold_nodes, inherit, link, links_by_row, node_kind, node_text,
+  say, standing_node,
 };
 use super::orgs::{About, Marks, PERSON, person_rule};
 use super::rows::{NewRow, insert_row, keyed_row, link_subjects};
@@ -20,12 +20,15 @@ use super::subjects::subject_found_or_made;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Fault, Held, Store, now, publish};
 
-/// The version of the file's shape, written in every file and checked on every read; a shape-1 file holds no
-/// memory condition, its rows carrying none, a file of shape 1 or 2 holds a storage strength, which is not
+/// The version of the file's shape, written in every file and checked on every read; a file of shape 2 to 8
+/// holds a memory's conditions in words, read into ties to situation nodes, a file of shape 1 or 2 holds a storage strength, which is not
 /// read, a file of shape 1 to 3 holds no org memory's marks, a file of shape 4 no `shared` mark, a file of
 /// shape 1 to 5 no `fixed` flag, its rows read unfixed, a file of shape 1 to 6 no node, its rows read as
 /// no node and tied to none, and a file of shape 1 to 7 no schedule, a row it supersedes keeping its own.
-pub const SHAPE: i64 = 8;
+pub const SHAPE: i64 = 9;
+
+/// The shapes holding a memory's conditions in words.
+const CONDITION_SHAPES: std::ops::RangeInclusive<i64> = 2..=8;
 
 /// The first shape holding the schedules of memories.
 const SCHEDULE_SHAPE: i64 = 8;
@@ -53,7 +56,7 @@ CREATE TABLE memories (id INTEGER PRIMARY KEY, key TEXT, type TEXT NOT NULL, tex
   position INTEGER NOT NULL, status TEXT NOT NULL, lineage_id INTEGER NOT NULL, superseded_by INTEGER, \
   valid_from INTEGER NOT NULL, valid_to INTEGER, importance INTEGER NOT NULL, hits INTEGER NOT NULL, \
   last_hit_at INTEGER, last_confirmed_at INTEGER, actor_name TEXT NOT NULL, \
-  labels TEXT NOT NULL, recall_condition TEXT, release_condition TEXT, created_at INTEGER NOT NULL, \
+  labels TEXT NOT NULL, created_at INTEGER NOT NULL, \
   locked INTEGER NOT NULL, internal_only INTEGER NOT NULL, shared INTEGER NOT NULL, fixed INTEGER NOT NULL, \
   node INTEGER NOT NULL, schedule TEXT);
 CREATE TABLE memory_links (memory_id INTEGER NOT NULL, node_id INTEGER NOT NULL, relation TEXT NOT NULL, moved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (memory_id, node_id, relation));
@@ -96,8 +99,8 @@ struct FileMemory {
   importance: i64,
   actor_name: String,
   labels: Labels,
-  recall_condition: Option<String>,
-  release_condition: Option<String>,
+  /// What an older file says calls the row to mind and what ends it, in words.
+  conditions: [(Relation, Option<String>); 2],
   /// The marks, where the file's shape holds them.
   marks: Option<Marks>,
   fixed: bool,
@@ -164,9 +167,9 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
       .execute(
         "INSERT INTO memories (id, key, type, text, layer_id, position, status, lineage_id, superseded_by, \
          valid_from, valid_to, importance, hits, last_hit_at, last_confirmed_at, actor_name, labels, \
-         recall_condition, release_condition, created_at, locked, internal_only, shared, fixed, node, schedule) \
+         created_at, locked, internal_only, shared, fixed, node, schedule) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, \
-         ?21, ?22, ?23, ?24, ?25, ?26)",
+         ?21, ?22, ?23, ?24)",
         params![
           row.id,
           row.key,
@@ -185,8 +188,6 @@ fn write_file(path: &Path, held: &Exported) -> Held<Vec<u8>> {
           row.last_confirmed_at,
           row.actor_name,
           labels,
-          row.recall_condition,
-          row.release_condition,
           row.created_at,
           row.locked,
           row.internal_only,
@@ -262,7 +263,11 @@ fn read_file(path: &Path) -> Held<FileRead> {
       Ok(())
     })
     .map_err(failed)?;
-  let conditions = if shape >= 2 { "recall_condition, release_condition" } else { "NULL, NULL" };
+  let conditions = if CONDITION_SHAPES.contains(&shape) {
+    "recall_condition, release_condition"
+  } else {
+    "NULL, NULL"
+  };
   let marks = match shape {
     _ if shape >= SHARED_SHAPE => "locked, internal_only, shared",
     _ if shape >= MARKED_SHAPE => "locked, internal_only, NULL",
@@ -315,8 +320,7 @@ fn read_file(path: &Path) -> Held<FileRead> {
           importance: r.get(8)?,
           actor_name: r.get(9)?,
           labels: serde_json::from_str(&labels).unwrap_or_default(),
-          recall_condition: r.get(11)?,
-          release_condition: r.get(12)?,
+          conditions: [(Relation::Calls, r.get(11)?), (Relation::Ends, r.get(12)?)],
           marks: match (r.get::<_, Option<bool>>(13)?, r.get::<_, Option<bool>>(14)?) {
             (Some(locked), Some(internal_only)) => Some(Marks {
               locked,
@@ -523,6 +527,7 @@ async fn inject_memory(
       })
     })
     .collect();
+  let worded = condition_ties(store, conn, brain, &memory, &ties, at).await?;
   let holder = match &memory.key {
     Some(key) => keyed_row(conn, brain.id, key, true).await?,
     None => None,
@@ -540,12 +545,12 @@ async fn inject_memory(
       let same_ties = !maps.tied
         || mine.iter().map(|link| (link.id, link.relation.name())).collect::<BTreeSet<_>>()
           == ties.iter().map(|link| (link.node, link.relation.name())).collect::<BTreeSet<_>>();
+      let holds = |tie: &Link| mine.iter().any(|link| (link.id, link.relation) == (tie.node, tie.relation));
       if same_ties
+        && worded.iter().all(holds)
         && old.text == memory.text
         && old.kind == memory.kind
         && old.layer_id == layer_id
-        && old.recall_condition == memory.recall_condition
-        && old.release_condition == memory.release_condition
         && Marks::of(&old) == marks
         && old.fixed == memory.fixed
         && (!maps.scheduled
@@ -578,8 +583,6 @@ async fn inject_memory(
           status: old.status()?.name(),
           lineage_id: Some(old.lineage_id),
           valid_from: at,
-          recall_condition: memory.recall_condition.as_deref(),
-          release_condition: memory.release_condition.as_deref(),
           importance: memory.importance.clamp(1, 10) as i16,
           hits: old.hits,
           hit_times: &old.hit_times,
@@ -607,6 +610,7 @@ async fn inject_memory(
       } else {
         inherit(&mut *conn, &[old.id], new_id, &[]).await?;
       }
+      link(&mut *conn, new_id, &worded).await?;
       refresh_schedule(conn, brain.id, old.lineage_id, at).await?;
       injected.memories_superseded += 1;
       Ok(new_id)
@@ -627,8 +631,6 @@ async fn inject_memory(
           position: memory.position,
           status: status.name(),
           valid_from: memory.valid_from,
-          recall_condition: memory.recall_condition.as_deref(),
-          release_condition: memory.release_condition.as_deref(),
           importance: memory.importance.clamp(1, 10) as i16,
           actor_name: &memory.actor_name,
           labels: Some(&memory.labels),
@@ -642,6 +644,7 @@ async fn inject_memory(
       .await?;
       link_subjects(&mut *conn, id, &subject_ids).await?;
       link(&mut *conn, id, &ties).await?;
+      link(&mut *conn, id, &worded).await?;
       if schedule.is_some() {
         refresh_schedule(conn, brain.id, id, at).await?;
       }
@@ -649,6 +652,65 @@ async fn inject_memory(
       Ok(id)
     }
   }
+}
+
+/// The ties an older file's conditions ask for beyond the row's own: a condition no tie of its relation
+/// stands for becomes a situation node, and a rule whose recall condition no node says stands before every turn.
+async fn condition_ties(
+  store: &Store,
+  conn: &mut PgConnection,
+  brain: &Brain,
+  memory: &FileMemory,
+  ties: &[Link],
+  at: i64,
+) -> Held<Vec<Link>> {
+  let mut worded = Vec::new();
+  let instruction = matches!(memory.kind.as_str(), "rule" | SITUATION);
+  for (relation, words) in &memory.conditions {
+    let Some(words) = words.as_deref().filter(|words| !words.trim().is_empty()) else {
+      continue;
+    };
+    let tied: Vec<i64> = ties.iter().filter(|tie| tie.relation == *relation).map(|tie| tie.node).collect();
+    let said: bool = sqlx::query_scalar(
+      "SELECT EXISTS (SELECT 1 FROM memories WHERE id = ANY($1) AND lower(text) = lower($2))",
+    )
+    .bind(&tied)
+    .bind(words)
+    .fetch_one(&mut *conn)
+    .await?;
+    if said {
+      continue;
+    }
+    let every_turn = memory.kind == "rule" && *relation == Relation::Calls;
+    if tied.is_empty() {
+      hold_nodes(conn, brain.id).await?;
+      let node = match standing_node(conn, brain.id, SITUATION, &[words]).await? {
+        Some(node) => node,
+        None => {
+          let none = Embedded::new();
+          store
+            .place_node(conn, brain, SITUATION, words, &[], &none, &memory.actor_name, None, at)
+            .await?
+        }
+      };
+      worded.push(Link {
+        node,
+        relation: *relation,
+        declared: None,
+        moved: !instruction,
+      });
+    }
+    if every_turn {
+      let node = store.always_node(conn, brain, at).await?;
+      worded.push(Link {
+        node,
+        relation: *relation,
+        declared: None,
+        moved: false,
+      });
+    }
+  }
+  Ok(worded)
 }
 
 /// The memories a `near` rule of the file's row names, by the file's ids.

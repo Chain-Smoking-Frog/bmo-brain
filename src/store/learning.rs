@@ -21,7 +21,7 @@ use super::subjects::subject_id;
 use super::uses::mark;
 use super::vectors::{Asking, fuse};
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
-use super::words::{index_words, row_stems, stems, widened};
+use super::words::{index_words, stems, widened};
 use super::{Fault, Held, Store, UNCOMPARED, limit_within, now};
 
 /// How many likes the judgement reads where the ask names no limit, and at most.
@@ -208,7 +208,7 @@ impl Store {
     let mut scored: Vec<(f64, Memory)> = members
       .into_iter()
       .filter_map(|memory| {
-        let mine = row_stems(&memory.text, memory.recall_condition.as_deref());
+        let mine = stems(&memory.text);
         let subjects: Vec<i64> = memory.subjects.iter().map(|subject| subject.id).collect();
         cues
           .reaches(&subjects, &mine)
@@ -396,8 +396,6 @@ impl Store {
             subjects: Some(subjects),
             importance: body.importance,
             valid_from: body.valid_from,
-            recall_condition: body.recall_condition.clone().map(Some),
-            release_condition: body.release_condition.clone().map(Some),
             schedule: body.schedule.clone().map(Some),
             actor_name: body.actor_name.clone(),
             labels: Some(labels),
@@ -452,8 +450,6 @@ impl Store {
             subjects,
             importance: body.importance,
             valid_from: body.valid_from,
-            recall_condition: body.recall_condition.clone(),
-            release_condition: body.release_condition.clone(),
             schedule: body.schedule.clone(),
             status: None,
             actor_name: body.actor_name.clone(),

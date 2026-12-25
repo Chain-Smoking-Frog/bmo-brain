@@ -52,7 +52,7 @@ its situation alone.
 - A listed row of yours that is a promise also carries `schedule`, `standing` and `nextAt`, when it next wakes you on its own zone's clocks (see "Promises").
 - `bmo/brain_list` takes `type`, `status` (`active`, `pending`, `done`, `superseded`, `invalidated`; default: every
   status), `subject`, `key`, `words`, `situation`, `limit` (1 to 200). It answers `memories` (each `id`, `type`,
-  `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`, `recallCondition`, `releaseCondition`,
+  `text`, `status`, `importance`, `subjects`, `validFrom`, `validTo`,
   `fixed`, and on your own rows `nodes`), `more`, `base` and `shared`. It also takes `node`, `nodeId`, `ends` (true for the memories some situation ends), `order`
   (`id`, `validFrom`, `importance`, `useCount`, `lastConfirmedAt`; `-` first for descending) and `after` (the
   last `id` of the page before); with any of `node`, `nodeId`, `ends` or `after` it answers your own brain alone, and with `node` or `nodeId` and no

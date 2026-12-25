@@ -26,7 +26,6 @@ fn declared(key: &str, text: &str) -> DeclaredMemory {
     importance: Some(8),
     valid_from: None,
     recall_condition: Some("a turn asks about plans".to_owned()),
-    release_condition: None,
     situations: None,
     matters: None,
     always: None,
@@ -76,8 +75,6 @@ fn learning(kind: &str, text: &str) -> bmo_brain_client::Learning {
     grounds: vec![],
     concepts: vec![],
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations: vec![],
     matters: vec![],
@@ -373,8 +370,7 @@ async fn every_turn_is_handed_a_held_row_and_no_turn_ends_it() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = agent_brain(client, "account-a", "agent-a").await;
-  let mut rule = declared("routes-plans", "plans go to the holder, never elsewhere.");
-  rule.release_condition = Some("the holder is gone".to_owned());
+  let rule = declared("routes-plans", "plans go to the holder, never elsewhere.");
   declare(client, "holder-a", vec![rule]).await;
 
   // A turn that says none of the row's words is handed it: it stands in the core.

@@ -22,8 +22,6 @@ pub(crate) struct NewRow<'a> {
   /// The lineage the row joins; none where it begins its own.
   pub lineage_id: Option<i64>,
   pub valid_from: i64,
-  pub recall_condition: Option<&'a str>,
-  pub release_condition: Option<&'a str>,
   pub importance: i16,
   pub hits: i64,
   pub hit_times: &'a [i64],
@@ -45,11 +43,11 @@ pub(crate) async fn insert_row(conn: &mut PgConnection, row: NewRow<'_>) -> Held
   let none = Labels::new();
   let id: i64 = sqlx::query_scalar(
     "INSERT INTO memories (brain_id, key, type, text, layer_id, position, status, lineage_id, valid_from, \
-     recall_condition, release_condition, importance, hits, hit_times, last_hit_at, last_confirmed_at, \
+     importance, hits, hit_times, last_hit_at, last_confirmed_at, \
      consolidated_at, actor_name, labels, created_at, locked, internal_only, shared, held_by, fixed, node, \
      schedule) \
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-     $23, $24, $25, $26, $27) RETURNING id",
+     $23, $24, $25) RETURNING id",
   )
   .bind(row.brain_id)
   .bind(row.key)
@@ -60,8 +58,6 @@ pub(crate) async fn insert_row(conn: &mut PgConnection, row: NewRow<'_>) -> Held
   .bind(row.status)
   .bind(row.lineage_id.unwrap_or(0))
   .bind(row.valid_from)
-  .bind(row.recall_condition)
-  .bind(row.release_condition)
   .bind(row.importance)
   .bind(row.hits)
   .bind(row.hit_times)

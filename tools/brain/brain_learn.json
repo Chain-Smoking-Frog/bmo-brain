@@ -111,20 +111,6 @@
       ],
       "description": "When it began holding, where that was before now: a date (YYYY-MM-DD) or an RFC 3339 time, such as the moment of the archived message it was read in, or the day a state began (moved house, started a job); never a date the fact itself states, such as a birthday or a deadline, which belongs in the text; now where none is given."
     },
-    "recallCondition": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The older way of saying when it is needed, matched by its words; name situations instead."
-    },
-    "releaseCondition": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The older way of saying what ends it, which closes nothing; name ends instead."
-    },
     "fixed": {
       "type": [
         "boolean",

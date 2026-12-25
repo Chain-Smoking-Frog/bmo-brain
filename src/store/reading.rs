@@ -4,11 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use regex::Regex;
 use sqlx::PgConnection;
 
 use super::matching::Nodes;
-use super::words::row_stems;
+use super::words::stems;
 use super::{Held, Store};
 
 /// The brains held so far.
@@ -53,13 +52,11 @@ struct Row {
   /// Its subjects, lowest id first.
   subjects: Vec<i64>,
   stems: Arc<BTreeSet<String>>,
-  /// The recall condition, lowercased as a word is looked for in it.
-  condition: Option<String>,
 }
 
 /// A row as the store gives it: its id, type, status, importance, time of writing, whether it is held, its stems,
-/// its text where it has no stems yet, and its recall condition.
-type Stored = (i64, String, String, i16, i64, bool, Option<Vec<String>>, String, Option<String>);
+/// and its text where it has no stems yet.
+type Stored = (i64, String, String, i16, i64, bool, Option<Vec<String>>, String);
 
 /// One node's call of a row to mind.
 #[derive(Debug, Clone, Copy)]
@@ -210,11 +207,6 @@ impl Offering<'_> {
   }
 }
 
-/// A text lowercased one character for one, as the database matches without case.
-fn lowered(text: &str) -> String {
-  text.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
-}
-
 impl Reading {
   /// This reading with the changed rows and the calls on or by them read again, or the brain read whole where
   /// none are named.
@@ -234,7 +226,7 @@ impl Reading {
     let only = changed.map_or("", |_| "AND id = ANY($2)");
     let sql = format!(
       "SELECT id, type, status, importance, created_at, held_by IS NOT NULL, words, \
-       CASE WHEN words IS NULL THEN text ELSE '' END, recall_condition FROM memories \
+       CASE WHEN words IS NULL THEN text ELSE '' END FROM memories \
        WHERE brain_id = $1 AND NOT node AND status IN ('active', 'pending') {only}"
     );
     let mut query = sqlx::query_as(&sql).bind(brain_id);
@@ -258,10 +250,10 @@ impl Reading {
       subjects.entry(memory).or_default().push(subject);
     }
 
-    for (id, kind, status, importance, created_at, held, words, text, condition) in found {
+    for (id, kind, status, importance, created_at, held, words, text) in found {
       let stems = match words {
         Some(words) => words.into_iter().collect(),
-        None => row_stems(&text, condition.as_deref()),
+        None => stems(&text),
       };
       let mut about = subjects.remove(&id).unwrap_or_default();
       about.sort_unstable();
@@ -273,7 +265,6 @@ impl Reading {
         created_at,
         subjects: about,
         stems: Arc::new(stems),
-        condition: condition.as_deref().map(lowered),
       };
       rows.insert(id, Arc::new(row));
     }
@@ -403,51 +394,39 @@ impl Reading {
     fans.into_iter().map(|(stem, fan)| (stem.to_owned(), fan)).collect()
   }
 
-  /// The rows a turn's cues reach or whose condition it may say, at most `most`: a condition one of the turn's
-  /// words is in first, then the sum of the weights of the cues the row holds, then importance, then the id.
+  /// The rows a turn's cues reach, at most `most`: the greatest sum of the weights of the cues the row holds
+  /// first, then importance, then the id.
   /// The cues come in one order, their weights beside them.
   pub(crate) fn candidates(
     &self,
     offering: Offering<'_>,
     (stems, stem_weights): (&[String], &[f64]),
     (subjects, subject_weights): (&[i64], &[f64]),
-    asked: &BTreeSet<String>,
     most: usize,
   ) -> Vec<i64> {
     let stem_at: HashMap<&str, usize> =
       stems.iter().enumerate().map(|(at, stem)| (stem.as_str(), at)).collect();
     let subject_at: HashMap<i64, usize> = subjects.iter().enumerate().map(|(at, id)| (*id, at)).collect();
-    let pattern = (!asked.is_empty()).then(|| {
-      let any: Vec<String> = asked.iter().map(|word| regex::escape(&lowered(word))).collect();
-      Regex::new(&any.join("|"))
-    });
-    // Words too many for one pattern are looked for one by one.
-    let says = |condition: &str| match &pattern {
-      Some(Ok(pattern)) => pattern.is_match(condition),
-      Some(Err(_)) => asked.iter().any(|word| condition.contains(&lowered(word))),
-      None => false,
-    };
     // The weights of the cues held, added in the cues' order.
     let sum = |held: &mut Vec<usize>, weights: &[f64]| {
       held.sort_unstable();
       held.iter().fold(0.0, |total, at| total + weights[*at])
     };
     let (mut held_stems, mut held_subjects) = (Vec::new(), Vec::new());
-    let mut found: Vec<(bool, f64, i16, i64)> = Vec::new();
+    let mut found: Vec<(f64, i16, i64)> = Vec::new();
     for (id, row) in self.rows.iter().filter(|(id, row)| offering.holds(**id, row)) {
       held_stems.clear();
       held_stems.extend(row.stems.iter().filter_map(|stem| stem_at.get(stem.as_str()).copied()));
       held_subjects.clear();
       held_subjects.extend(row.subjects.iter().filter_map(|subject| subject_at.get(subject).copied()));
-      let said = row.condition.as_deref().is_some_and(says);
-      if !said && held_stems.is_empty() && held_subjects.is_empty() {
+      if held_stems.is_empty() && held_subjects.is_empty() {
         continue;
       }
       let weight = sum(&mut held_stems, stem_weights) + sum(&mut held_subjects, subject_weights);
-      found.push((said, weight, row.importance, *id));
+      found.push((weight, row.importance, *id));
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(b.2.cmp(&a.2)).then(b.3.cmp(&a.3)));
-    found.into_iter().take(most).map(|(_, _, _, id)| id).collect()
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)).then(b.2.cmp(&a.2)));
+    found.into_iter().take(most).map(|(_, _, id)| id).collect()
   }
 
   /// The subjects of a live row, where it has any and at most `most`.

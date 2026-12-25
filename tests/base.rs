@@ -79,7 +79,6 @@ async fn a_source_is_sifted_by_subject_judged_and_raised_as_pending_rows_of_the_
     .memory_add(
       source,
       &NewMemory {
-        recall_condition: Some("a formatter runs".to_owned()),
         ..tip(
           "tip",
           "Run the formatter before the linter; it fits anyone.",
@@ -153,7 +152,6 @@ async fn a_source_is_sifted_by_subject_judged_and_raised_as_pending_rows_of_the_
     (candidate.status, candidate.kind.as_str(), candidate.text.as_str()),
     (MemoryStatus::Pending, "tip", fits.text.as_str())
   );
-  assert_eq!(candidate.recall_condition.as_deref(), Some("a formatter runs"));
   assert_eq!((candidate.locked, candidate.internal_only, candidate.shared), (false, false, false));
   assert_eq!(candidate.labels["sourceBrainId"], source.to_string());
   assert_eq!(candidate.labels["sourceMemoryId"], fits.id.to_string());

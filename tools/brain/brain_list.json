@@ -65,7 +65,7 @@
         "string",
         "null"
       ],
-      "description": "Words of a situation: the memories tied to a situation node said so, or whose recall condition holds them."
+      "description": "Words of a situation: the memories tied to a situation node said so."
     },
     "limit": {
       "type": [

@@ -1329,7 +1329,6 @@ export interface components {
             /** @description The matters that bring it to mind, each in a node's words. */
             matters?: string[] | null;
             recallCondition?: string | null;
-            releaseCondition?: string | null;
             /**
              * @description The situations that bring it to mind, each in a node's words. A row giving none of `situations`,
              *     `matters` and `always` keeps the ties it has.
@@ -1707,10 +1706,6 @@ export interface components {
             matters?: components["schemas"]["NodeWant"][];
             /** @description The words a later turn needing the row written is expected to say, asked of the brain at once. */
             probe?: string | null;
-            /** @description The situation in which it is needed, in words. */
-            recallCondition?: string | null;
-            /** @description The situation that ends it, in words. */
-            releaseCondition?: string | null;
             /**
              * @description Live memories this contradicts: closed before the new row is written, unless the source is heard.
              * @default []
@@ -1843,16 +1838,6 @@ export interface components {
              * @default null
              */
             reason: string | null;
-            /**
-             * @description The situation in which it is needed, in words, or null where it carries none.
-             * @default null
-             */
-            recallCondition: string | null;
-            /**
-             * @description The situation that ends it, in words, or null where it carries none.
-             * @default null
-             */
-            releaseCondition: string | null;
             /** @description The promise it makes: when the brain wakes the agent about it. */
             schedule?: components["schemas"]["Schedule"] | null;
             /**
@@ -1924,10 +1909,6 @@ export interface components {
             memoryIds: number[];
             /** Format: int64 */
             position?: number | null;
-            /** @description The situation in which it is needed; the one every merged row shares where none is given. */
-            recallCondition?: string | null;
-            /** @description The situation that ends it; the one every merged row shares where none is given. */
-            releaseCondition?: string | null;
             /**
              * @description In an org brain, whether it is a memory about a person that may be known inside the organisation; set
              *     where any merged row carries it, where not given.
@@ -1998,10 +1979,6 @@ export interface components {
              * @description The old version's where not given, or after the last of the layer the new version moves into.
              */
             position?: number | null;
-            /** @description The situation in which it is needed: the old version's where not given, and a null clears it. */
-            recallCondition?: string | null;
-            /** @description The situation that ends it: the old version's where not given, and a null clears it. */
-            releaseCondition?: string | null;
             /** @description The promise it makes: the old version's where not given, and a null clears it. */
             schedule?: components["schemas"]["Schedule"] | null;
             /**
@@ -2117,10 +2094,6 @@ export interface components {
             locked?: boolean | null;
             /** Format: int64 */
             position?: number | null;
-            /** @description The situation in which it is needed, in words. */
-            recallCondition?: string | null;
-            /** @description The situation that ends it, in words. */
-            releaseCondition?: string | null;
             /** @description The promise it makes. */
             schedule?: components["schemas"]["Schedule"] | null;
             /**
@@ -2747,12 +2720,6 @@ export interface components {
              */
             common_stem_share: number;
             /**
-             * Format: double
-             * @description The share of a condition's words the turn must hold for the condition to match it.
-             * @default 0.5
-             */
-            condition_share: number;
-            /**
              * Format: int64
              * @description The sum of importance of unconsolidated episodes that triggers a consolidation.
              * @default 150
@@ -2876,7 +2843,7 @@ export interface components {
             read_batch: number;
             /**
              * Format: int64
-             * @description The most characters of a row's text and recall condition a question carries.
+             * @description The most characters of a row's text a question carries.
              * @default 320
              */
             read_chars: number;
@@ -3729,16 +3696,6 @@ export interface components {
              * @default null
              */
             reason: string | null;
-            /**
-             * @description The situation in which it is needed, in words, or null where it carries none.
-             * @default null
-             */
-            recallCondition: string | null;
-            /**
-             * @description The situation that ends it, in words, or null where it carries none.
-             * @default null
-             */
-            releaseCondition: string | null;
             /** @description The promise it makes: when the brain wakes the agent about it. */
             schedule?: components["schemas"]["Schedule"] | null;
             /**
@@ -4655,7 +4612,7 @@ export interface operations {
                  *     is given.
                  */
                 record?: boolean | null;
-                /** @description Words the recall condition holds, in any case: the rows a situation calls for. */
+                /** @description Words of a situation, in any case: the rows tied to a situation node said so. */
                 situation?: string | null;
                 /** @description One status, or several, comma-separated. */
                 status?: string | null;
@@ -5382,7 +5339,7 @@ export interface operations {
                  *     is given.
                  */
                 record?: boolean | null;
-                /** @description Words the recall condition holds, in any case: the rows a situation calls for. */
+                /** @description Words of a situation, in any case: the rows tied to a situation node said so. */
                 situation?: string | null;
                 /** @description One status, or several, comma-separated. */
                 status?: string | null;
@@ -5701,7 +5658,7 @@ export interface operations {
                 nodeId?: number | null;
                 /** @description Words the text holds, in any case. */
                 q?: string | null;
-                /** @description Words the recall condition holds, in any case: the rows a situation calls for. */
+                /** @description Words of a situation, in any case: the rows tied to a situation node said so. */
                 situation?: string | null;
                 /** @description One status, or several, comma-separated. */
                 status?: string | null;

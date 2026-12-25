@@ -188,7 +188,7 @@ impl Store {
     Ok(sifted)
   }
 
-  /// One candidate written into the base as a pending row: its source's type, words, conditions, importance and
+  /// One candidate written into the base as a pending row: its source's type, words, importance and
   /// subjects but its grounds, labelled with its source and its judgement, as the administrator's word.
   pub async fn base_raise(&self, base: i64, source: &Memory, model: &str, reason: &str) -> Held<Memory> {
     let mut labels = Labels::new();
@@ -223,8 +223,6 @@ impl Store {
           subjects,
           importance: Some(source.importance),
           valid_from: Some(source.valid_from),
-          recall_condition: source.recall_condition.clone(),
-          release_condition: source.release_condition.clone(),
           schedule: None,
           status: Some(MemoryStatus::Pending),
           actor_name: REVIEWER.to_owned(),

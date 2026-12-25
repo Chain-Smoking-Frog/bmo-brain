@@ -138,7 +138,7 @@ fn listed_memory(m: &Memory) -> Value {
   json!({
     "id": m.id, "type": m.kind, "text": m.text, "status": m.status, "importance": m.importance,
     "subjects": m.subjects, "validFrom": m.valid_from, "validTo": m.valid_to,
-    "recallCondition": m.recall_condition, "releaseCondition": m.release_condition, "fixed": m.fixed,
+    "fixed": m.fixed,
     "lastConfirmedAt": m.last_confirmed_at,
   })
 }
@@ -460,8 +460,6 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             subjects: about,
             importance: integer(arguments, "importance").or(Some(3)),
             valid_from: None,
-            recall_condition: None,
-            release_condition: None,
             schedule: None,
             status: None,
             actor_name: ACTOR.to_owned(),
@@ -552,8 +550,6 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             matters,
             ends,
             valid_from,
-            recall_condition: string(arguments, "recallCondition"),
-            release_condition: string(arguments, "releaseCondition"),
             schedule,
             session_key: session_key_of(session),
             probe: string(arguments, "probe"),
@@ -853,8 +849,6 @@ pub async fn answer(handed: Handed) -> Result<Answer, String> {
             subjects: None,
             importance: integer(arguments, "importance"),
             valid_from: None,
-            recall_condition: string(arguments, "recallCondition"),
-            release_condition: string(arguments, "releaseCondition"),
             actor_name: ACTOR.to_owned(),
             labels: None,
             ..Default::default()

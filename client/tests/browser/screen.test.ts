@@ -123,8 +123,6 @@ function memoryOf(row: Row): Record<string, unknown> {
     lastUsedAt: null,
     lineageId: row.id,
     reason: null,
-    recallCondition: null,
-    releaseCondition: null,
     subjects: [],
     supersededAt: null,
     supersededBy: null,

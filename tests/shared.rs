@@ -29,8 +29,6 @@ fn memory(kind: &str, text: &str, subjects: &[SubjectKey], marks: &[(&str, &str)
     subjects: subjects.to_vec(),
     importance: Some(5),
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     status: None,
     actor_name: "writer-a".to_owned(),
@@ -127,7 +125,6 @@ async fn filled(client: &BrainClient, brain: i64) -> (Vec<i64>, Vec<i64>, Vec<i6
         importance: None,
         valid_from: None,
         recall_condition: None,
-        release_condition: None,
         situations: None,
         matters: None,
         always: None,
@@ -286,8 +283,7 @@ async fn a_shared_recall_leaves_the_brain_read_as_it_was_and_marks_under_the_rea
   let client = &served.client;
   let brain = brain_of(client, "agent-a").await;
   let reader = brain_of(client, "agent-b").await;
-  let mut sold = memory("note", "The kiln is for sale.", &[], &[]);
-  sold.release_condition = Some("the kiln is sold".to_owned());
+  let sold = memory("note", "The kiln is for sale.", &[], &[]);
   let row = added(client, brain, sold).await;
 
   let mut asked = turn(reader, None, "the kiln is sold", Some("s1"));

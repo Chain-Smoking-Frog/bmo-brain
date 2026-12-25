@@ -124,8 +124,6 @@ pub struct DeclaredMemory {
   pub valid_from: Option<i64>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub recall_condition: Option<String>,
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub release_condition: Option<String>,
   #[serde(default)]
   pub labels: Labels,
   /// The situations that bring it to mind, each in a node's words. A row giving none of `situations`,

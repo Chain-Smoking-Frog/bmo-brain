@@ -157,19 +157,19 @@ impl Filter {
       sql.push(" AND text ILIKE ").push_bind(holding(words));
     }
     if let Some(words) = &self.situation {
-      sql.push(" AND (recall_condition ILIKE ").push_bind(holding(words));
-      // A node's words may come from a row that is not shared, so a shared reading goes by the row's own.
+      // A node's words may come from a row that is not shared, so a shared reading answers none.
       if self.sharing.is_none() {
         sql
           .push(
-            " OR id IN (SELECT l.memory_id FROM memory_links l JOIN memories n ON n.id = l.node_id \
+            " AND id IN (SELECT l.memory_id FROM memory_links l JOIN memories n ON n.id = l.node_id \
              JOIN node_phrasings p ON p.node_id = n.id WHERE l.relation = 'calls' AND n.type = 'situation' \
              AND n.status = 'active' AND p.text ILIKE ",
           )
           .push_bind(holding(words))
           .push(")");
+      } else {
+        sql.push(" AND FALSE");
       }
-      sql.push(")");
     }
     if let Some(at) = self.as_of {
       sql.push(" AND ").push(HELD_AT.replace("$AT", &at.to_string()));

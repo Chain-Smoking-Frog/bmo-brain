@@ -269,25 +269,6 @@ async fn maximal_marginal_relevance_puts_a_near_double_behind_a_row_unlike_the_o
   assert_eq!(searched(&tight), [first.id, unlike.id], "{:?}", tight.chosen);
 }
 
-#[tokio::test]
-async fn a_word_of_a_recall_condition_reaches_its_row_below_the_condition_share() {
-  let served = Served::new().await;
-  let client = &served.client;
-  let brain = brain_of(client).await;
-  let row = client
-    .memory_add(
-      brain,
-      &NewMemory {
-        recall_condition: Some("deploying the orchard service after midnight".to_owned()),
-        ..memory("Ring the night keeper first.", 5, &[])
-      },
-    )
-    .await
-    .unwrap();
-  let recall = client.recall(brain, &ask(&[], "the orchard", None)).await.unwrap();
-  assert_eq!(searched(&recall), [row.id], "{:?}", recall.chosen);
-}
-
 /// Maximal Marginal Relevance as plainly as it is stated: every row left weighed anew against every row taken,
 /// a row whose line does not fit dropped when it is reached.
 fn plain_mmr(offered: &[Offered<'_>], taken: &[&BTreeSet<String>], lambda: f64, room: i64) -> Vec<usize> {
@@ -754,7 +735,6 @@ async fn a_step_hands_a_session_only_what_it_was_not_handed_and_no_core_row() {
   };
   client.memory_add(brain, &rule).await.unwrap();
   let ending = NewMemory {
-    release_condition: Some("orchard fence painted".to_owned()),
     schedule: None,
     ..memory("Paint the orchard fence.", 5, &[])
   };
