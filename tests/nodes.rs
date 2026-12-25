@@ -74,8 +74,6 @@ fn learning(text: &str, situations: Vec<NodeWant>) -> Learning {
     grounds: vec![],
     concepts: vec![],
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations,
     matters: vec![],
@@ -348,7 +346,8 @@ async fn a_brain_file_takes_the_ties_along_and_a_file_of_the_shape_before_is_rea
   db.execute_batch(
     "DELETE FROM memories WHERE node; ALTER TABLE memories DROP COLUMN node; DROP TABLE memory_links; \
      DROP TABLE node_phrasings; UPDATE brain_file SET shape = 6; \
-     UPDATE memories SET text = 'Ask the colour first.';",
+     ALTER TABLE memories ADD COLUMN recall_condition TEXT; ALTER TABLE memories ADD COLUMN release_condition TEXT; \
+     UPDATE memories SET text = 'Ask the colour first.', recall_condition = 'the fence is painted';",
   )
   .unwrap();
   db.close().unwrap();
@@ -360,7 +359,8 @@ async fn a_brain_file_takes_the_ties_along_and_a_file_of_the_shape_before_is_rea
   let live = taken.iter().find(|m| m.status == MemoryStatus::Active).unwrap();
   // The older file says nothing of ties, so the row keeps those it had.
   assert_eq!(live.text, "Ask the colour first.");
-  assert_eq!(tied_words(live), tied_words(&written));
+  // The words of its condition call it as a situation, beside the ties it had.
+  assert!(live.nodes.iter().any(|node| node.text == "the fence is painted"), "{:?}", live.nodes);
 }
 
 #[tokio::test]

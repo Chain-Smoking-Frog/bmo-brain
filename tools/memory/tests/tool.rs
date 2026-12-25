@@ -570,7 +570,6 @@ fn row(id: i64, lineage: i64, kind: &str, text: &str, status: &str, brain: i64) 
     "subjects": [{ "id": 10, "type": "room", "key": "7" }],
     "status": status, "lineageId": lineage, "supersededBy": null,
     "validFrom": 0, "validTo": null,
-    "recallCondition": null, "releaseCondition": null,
     "importance": 5, "useCount": 0, "lastUsedAt": null, "lastConfirmedAt": null,
     "consolidatedAt": null,
     "actorName": "agent-session", "reason": null, "labels": {}, "createdAt": 0

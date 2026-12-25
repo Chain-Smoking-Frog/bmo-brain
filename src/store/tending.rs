@@ -76,8 +76,6 @@ struct Compared {
   #[sqlx(rename = "type")]
   kind: String,
   text: String,
-  recall_condition: Option<String>,
-  release_condition: Option<String>,
   node: bool,
   shared: bool,
   internal_only: bool,
@@ -107,8 +105,6 @@ impl Compared {
       id: self.id,
       kind: self.kind.clone(),
       text: self.text.clone(),
-      condition: self.recall_condition.clone(),
-      ending_condition: self.release_condition.clone(),
       held: false,
       subjects: Vec::new(),
     }
@@ -127,8 +123,6 @@ impl Compared {
   fn one_with(&self, other: &Self) -> bool {
     self.whom == other.whom
       && (self.shared, self.internal_only, self.locked) == (other.shared, other.internal_only, other.locked)
-      && self.recall_condition == other.recall_condition
-      && self.release_condition == other.release_condition
   }
 }
 
@@ -265,7 +259,7 @@ impl Store {
         .await?;
     let model = self.vectors.model().unwrap_or_default().to_owned();
     let rows: Vec<Compared> = sqlx::query_as(&format!(
-      "SELECT id, type, text, recall_condition, release_condition, node, shared, internal_only, locked, \
+      "SELECT id, type, text, node, shared, internal_only, locked, \
        ARRAY(SELECT s.id FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
          WHERE ms.memory_id = memories.id AND s.type IN ('person', 'room') ORDER BY s.id) AS whom, \
        ARRAY(SELECT p.text FROM node_phrasings p WHERE p.node_id = memories.id AND p.text <> memories.text \
@@ -431,8 +425,8 @@ impl Store {
     pool.retain(|id| !apart.remove(id));
 
     let pool: Vec<i64> = pool.into_iter().collect();
-    let rows: Vec<(i64, i64, String, i64, String, Option<String>)> = sqlx::query_as(
-      "SELECT id, lineage_id, type, created_at, text, recall_condition FROM memories WHERE brain_id = $1 \
+    let rows: Vec<(i64, i64, String, i64, String)> = sqlx::query_as(
+      "SELECT id, lineage_id, type, created_at, text FROM memories WHERE brain_id = $1 \
        AND id = ANY($2) AND status = 'active' AND NOT node AND type NOT IN ('persona', 'episode') ORDER BY id",
     )
     .bind(brain_id)
@@ -442,17 +436,11 @@ impl Store {
     .map_err(|why| why.to_string())?;
     let candidates: Vec<Candidate> = rows
       .into_iter()
-      .map(|(_, lineage, kind, created_at, mut text, condition)| {
-        if let Some(condition) = condition {
-          text.push('\n');
-          text.push_str(&condition);
-        }
-        Candidate {
-          lineage,
-          kind,
-          created_at,
-          text,
-        }
+      .map(|(_, lineage, kind, created_at, text)| Candidate {
+        lineage,
+        kind,
+        created_at,
+        text,
       })
       .collect();
     let (needed, unneeded) = self.read_twice(brain_id, &ask, &replay, candidates).await?;

@@ -15,7 +15,6 @@ use tokio::time::Instant;
 
 use super::score::{Signals, score};
 use super::sheets::sheet_names;
-use super::vectors::row_text;
 use super::versions::{MEMORY_COLUMNS, MemoryRow};
 use super::{Held, Store, now};
 use crate::base::ClassifierConfig;
@@ -94,7 +93,7 @@ pub(super) struct Candidate {
   pub(super) lineage: i64,
   pub(super) kind: String,
   pub(super) created_at: i64,
-  /// Its text, and its recall condition where it has one.
+  /// Its text.
   pub(super) text: String,
 }
 
@@ -451,7 +450,7 @@ impl Store {
     scored.retain(|row| live.contains_key(&row.lineage));
     let text = |lineage: i64| {
       let row = &live[&lineage];
-      row_text(&row.text, row.recall_condition.as_deref())
+      row.text.clone()
     };
     let size = usize::try_from(self.rules.rank_turn).unwrap_or(1).max(1);
     let mut unranked: Vec<&mut Scored> =

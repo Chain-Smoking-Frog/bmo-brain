@@ -48,8 +48,8 @@ const WISH_SHOWN: usize = 1500;
 static ITEM: LazyLock<Regex> =
   LazyLock::new(|| Regex::new(r"(?i)\b(?:job|item)\s?#(\d{1,6})\b").expect("the pattern reads"));
 
-const FRAMES: &str = "An AI agent keeps memories, each with a note of when it is needed. Name the broad \
-situations those notes happen in. A situation is one general frame such as 'Someone asks me to do something', \
+const FRAMES: &str = "Below are instructions an AI agent keeps. Name the broad \
+situations in which they are needed. A situation is one general frame such as 'Someone asks me to do something', \
 'I report that work has ended' or 'I am about to change code'. It names no person, no product, no thing and no \
 topic: who and what are kept apart. Reuse a frame already listed where it fits and do not list it again; add a \
 new one only where none does. Answer JSON: {\"frames\": [\"...\"]}, new frames only, in English.";
@@ -101,7 +101,7 @@ enum Line {
   Run {
     run: String,
   },
-  /// The frames one ask named for these rows' conditions.
+  /// The frames one ask named for these rows.
   Found {
     brain: i64,
     ids: Vec<i64>,
@@ -434,7 +434,7 @@ impl Proposer<'_> {
     self.pair(brain, rows).await
   }
 
-  /// The situations a brain's conditions happen in, settled once.
+  /// The situations a brain's instructions are needed in, settled once.
   async fn frame(&mut self, brain: i64, rows: &[Movable]) -> Result<(), String> {
     let settled = self
       .journal
@@ -458,17 +458,14 @@ impl Proposer<'_> {
         frames.extend(found.iter().cloned());
       }
     }
-    let conditioned: Vec<&Movable> =
-      rows.iter().filter(|row| row.condition.is_some() && !read.contains(&row.id)).collect();
-    let batches: Vec<&[&Movable]> = conditioned.chunks(BATCH).collect();
+    let instructions: Vec<&Movable> =
+      rows.iter().filter(|row| instruction(row) && !read.contains(&row.id)).collect();
+    let batches: Vec<&[&Movable]> = instructions.chunks(BATCH).collect();
     let ceiling = self.ceiling();
     for window in batches.chunks(self.concurrency()) {
       let listed = frames.iter().take(FRAMES_READ).map(String::as_str).collect::<Vec<_>>().join("\n");
       let asks = window.iter().map(|batch| {
-        let notes: String = batch
-          .iter()
-          .map(|row| format!("- {}\n", short(row.condition.as_deref().unwrap_or_default())))
-          .collect();
+        let notes: String = batch.iter().map(|row| format!("- {}\n", short(&row.text))).collect();
         let words = format!("Listed frames:\n{listed}\n\nNotes:\n{notes}");
         let model = &self.model;
         async move { model.ask::<Frames>(Some(FRAMES), &words, ceiling).await }
@@ -649,11 +646,10 @@ impl Proposer<'_> {
     let mut people: HashMap<String, String> = HashMap::new();
     let mut rows = String::new();
     for row in batch {
-      let said = format!("{} {}", row.text, row.condition.as_deref().unwrap_or_default());
       let mut offered = BTreeSet::new();
       for (key, name) in names {
         let has = row.subjects.iter().any(|(kind, k)| kind == "person" && k == key);
-        if !has && name.chars().count() > 1 && naming::says(&said, name) {
+        if !has && name.chars().count() > 1 && naming::says(&row.text, name) {
           let at = people
             .iter()
             .find(|(_, k)| *k == key)
@@ -664,12 +660,6 @@ impl Proposer<'_> {
         }
       }
       let mut one = json!({ "id": row.id, "kind": row.kind, "memory": short(&row.text) });
-      if let Some(condition) = &row.condition {
-        one["needed_when"] = json!(short(condition));
-      }
-      if let Some(condition) = &row.ending_condition {
-        one["ends_when"] = json!(short(condition));
-      }
       let about: Vec<String> = row.subjects.iter().map(|(kind, key)| format!("{kind} {key}")).collect();
       if !about.is_empty() {
         one["about"] = json!(about);
@@ -931,8 +921,7 @@ fn row_line(
     // An id may come back with the name it was offered with.
     .map(|at| people.get(at.split_whitespace().next().unwrap_or_default()).cloned())
     .collect::<Option<BTreeSet<String>>>()?;
-  let said = format!("{} {}", row.text, row.condition.as_deref().unwrap_or_default());
-  let items: BTreeSet<String> = ITEM.captures_iter(&said).map(|found| found[1].to_owned()).collect();
+  let items: BTreeSet<String> = ITEM.captures_iter(&row.text).map(|found| found[1].to_owned()).collect();
   Some(ProposedRow {
     brain,
     memory: row.id,
@@ -949,12 +938,12 @@ fn row_line(
   })
 }
 
-/// An instruction, or a row saying when it is needed, given no situation: with a matter, tied to it under the
+/// An instruction given no situation: with a matter, tied to it under the
 /// topic's situation; with none, left as it stands, since tied by less it could be left out where it was given
 /// before. An older situation row judged a fact or a state that says no such time is no instruction.
 fn settle_waiting(row: &Movable, line: &mut ProposedRow, topic: Option<&str>) {
   let recounted = !row.held && matches!(line.kind.as_deref(), Some("fact" | "state"));
-  let bound = row.condition.is_some() || instruction(row) && !recounted;
+  let bound = instruction(row) && !recounted;
   if !line.situations.is_empty() || line.always || !bound {
     return;
   }

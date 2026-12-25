@@ -38,8 +38,6 @@ fn learned(text: &str) -> Learning {
     grounds: vec![],
     concepts: vec![],
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations: vec![],
     matters: vec![],

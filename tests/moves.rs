@@ -46,7 +46,7 @@ async fn classifier(folder: &Path) -> (ClassifierConfig, tokio::task::JoinHandle
     post(|Json(ask): Json<Value>| async move {
       let system = ask["messages"][0]["content"].as_str().unwrap_or_default();
       let words = ask["messages"][1]["content"].as_str().unwrap_or_default();
-      let said = if system.contains("situations those notes happen in") {
+      let said = if system.contains("situations in which they are needed") {
         json!({ "frames": ["Someone asks me to paint."] })
       } else if system.contains("candidate situation frames") {
         json!({ "frames": [{ "text": "Someone asks me to paint.", "phrasings": ["please paint"] }] })
@@ -101,9 +101,6 @@ async fn added(client: &BrainClient, brain: i64, kind: &str, text: &str, about: 
     kind: kind.to_owned(),
     text: text.to_owned(),
     subjects: about,
-    recall_condition: ["rule", "situation"]
-      .contains(&kind)
-      .then(|| "someone wants the fence painted".to_owned()),
     actor_name: "writer-a".to_owned(),
     ..Default::default()
   };
@@ -266,10 +263,7 @@ async fn a_rule_or_situation_row_is_never_merged_though_judged_the_same() {
   assert_eq!((applied.merged, applied.failures.len()), (0, 2), "{:?}", applied.failures);
   for (id, stood) in kept.into_iter().zip(before) {
     let after = client.memory(brain, id).await.unwrap();
-    assert_eq!(
-      (after.status, after.kind, after.recall_condition),
-      (stood.status, stood.kind, stood.recall_condition)
-    );
+    assert_eq!((after.status, after.kind), (stood.status, stood.kind));
   }
   gateway.abort();
 }

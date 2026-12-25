@@ -117,8 +117,8 @@ rooms and items are subjects, never nodes.
 
 The administrator's `nodes` command ties the memories that stand to nodes, never changing their words.
 
-- **A proposal is a file, not a write:** the classifier names each brain's situations from the conditions its
-  memories carry, then each untied memory's situations, matters, ending situations and people, the type of an
+- **A proposal is a file, not a write:** the classifier names each brain's situations from the words of its
+  untied instructions, then each untied memory's situations, matters, ending situations and people, the type of an
   older situation row, and which close pairs say the same. A line naming what was not offered is dropped, and a
   run cut off goes on from the file. A proposal holds memories' own words' fingerprints and new nodes' words.
 - **A person is offered only where the words name them:** a name's letters inside another word, a path or an
@@ -127,9 +127,9 @@ The administrator's `nodes` command ties the memories that stand to nodes, never
   any person `--self` names.
 - **A situation row judged a rule keeps its type,** and with it its place on every turn of its room; one judged
   a state or a fact takes that type, unless, asked apart, it holds a standing wish.
-- **An instruction or a row with a condition is tied only with a situation,** a matter alone taking the frame "a
+- **An instruction is tied only with a situation,** a matter alone taking the frame "a
   topic comes up"; with neither it stays as it stands.
-- **An apply keeps what each memory was** in `node_moves`, skips a memory whose words or condition changed, and
+- **An apply keeps what each memory was** in `node_moves`, skips a memory whose words changed, and
   merges through the ordinary merge, keeping one row's words. A rule or a situation row is never merged.
 - **A run is undone whole:** merged rows stand again, the ties, subjects and types it wrote are removed, and its
   nodes are closed where nothing else is tied to them. A merge of two nodes gives each back its ties and
@@ -164,8 +164,6 @@ One row is one thing the agent remembers, in one version.
 | `supersedes` | the ids of the rows this version replaced, none for a first version |
 | `supersededAt` | when this row stopped being current: the moment of the version, merge or move that closed it; null while it is current |
 | `validFrom`, `validTo` | the span the memory holds for; `validTo` null while it holds |
-| `recallCondition` | the situation in which it is needed, in words, or null (「Recall」) |
-| `releaseCondition` | the situation that ends it, in words, or null (「Recall」) |
 | `importance` | the writer's weight at the time of writing, 1 to 10 |
 | `useCount`, `lastUsedAt` | how often, and when last, it was used: handed out, reported used, confirmed or read explicitly (「Use」) |
 | `lastConfirmedAt` | when the memory was last confirmed by a source apart from the reading |
@@ -177,9 +175,6 @@ One row is one thing the agent remembers, in one version.
 | `heldBy` | the key of the holder that left the row and may withdraw it alone (「What a holder leaves」); null for a row the brain's own writers wrote |
 | `fixed` | whether the row may not be overwritten (「Versions」) |
 | `createdAt` | when this version was written |
-
-The two conditions are optional. A memory that carries neither is a permanent one: no situation has to be
-said for it to come to mind, and nothing but a person's act or a correction ends it.
 
 ### Types
 
@@ -208,10 +203,6 @@ No type is called `sheet`. A person's standing sheet is a rendering of their nam
 
 - **Every row is a version.** A new memory is its own first version: `lineageId` equals its id, `validFrom`
   is the moment it is written (or the moment the writer names), `validTo` is null.
-- **A condition changes the way the text does.** The two situations a memory may carry, the one that recalls it
-  and the one that ends it, are the writer's like its words: a first version sets them, a new version changes
-  them and takes the old version's where it gives none, and a merge carries them, while no route changes either
-  on a row that stands.
 - **A correction is a new row in the same lineage.** The old row's `supersededBy` names the new one, its `status`
   becomes `superseded`, its `validTo` the new row's `validFrom` and its `supersededAt` the moment the new row was
   written. The new row carries the lineage id and names the row it replaced in `supersedes`. A reading hands out
@@ -387,7 +378,7 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   is set apart and is no candidate again. A brain whose caller asks for a tending first leaves the sleep the pairs the tending could
   not settle.
 - **It closes what has ended,** never deleting: a live row of the types `state`, `followup` or `promise` whose
-  release condition the agent finds has come true is moved to `done`, with the moment it ended.
+  thing the agent finds has ended is moved to `done`, with the moment it ended.
 - **It says what came of it** in one row: a `reflection` labelled `sleep` with the date the sleep ran for, in
   English, naming what was learned, merged and closed. The newest such row is the brain's last sleep, the moment
   its next sleep counts new rows from, and the screen shows it (「The screen」).
@@ -448,7 +439,7 @@ only through the routes every caller reads (`docs/boundary-api.md`, 「Sleep」)
   whose owner was told of them are always in one list or the other.
 - **An order beside a new one is read more widely.** A sleep pairs the orders of the source `owner` alone; the orders
   answered beside one the owner has just given (「Rooms, people and rules」) are of any source. Both are compared by
-  their text and recall condition.
+  their text alone.
 
 ## Tending
 
@@ -490,7 +481,7 @@ an old rumor nobody uses loses more of it.
   `hit_times_kept` of them. A version carries the use of the version it follows.
 - **Nothing ends a memory but an event.** Neither age nor disuse ends a memory or drops it from a reading: it
   ends only when a correction supersedes it, a merge folds it into another, or it is moved to `done`,
-  `invalidated` or `retracted`. A release condition come true is such a move, made by the agent, in a turn or in
+  `invalidated` or `retracted`. An ending come about is such a move, made by the agent, in a turn or in
   its sleep (「Sleep」); the brain never judges one itself.
 - **Disuse can leave a row out of recall,** where its activation falls under the threshold (「Recall」). It stays
   a candidate of the next turn, which may point at it more strongly, and a use raises it at once.
@@ -539,10 +530,12 @@ The brain answers a block and a list of what it chose.
   its situation alone. With no node matched, the order is that below. Where the words have a vector, the
   groups order nothing and the score below does.
 - **Instructions keep their road from before nodes:** what a holder left, `rule` rows and situation rows. Held
-  rows stand, and the rest are searched and owed, by their words, condition and subjects; a node they are tied
+  rows stand, and the rest are searched and owed, by their words and subjects; a node they are tied
   to only adds a way to them, and a tie a move gave is no way to an instruction. A held row its holder declared on nodes attaches instead by those: always where
   tied to `node:always`, else where a node of its is matched at the lower score or could not be measured, and
   never outside the rooms it is tied to. A memory's ties say which of them a holder declared. `only` asks for the instructions alone or for everything else.
+  The migration that dropped the condition columns made every situation row then standing a `rule`, a room's
+  among them, which the turns of its room are owed.
 - **A recall explains itself** where `explain` is asked, with `record` false alone: each row's matched nodes,
   named subjects and crossed matters with its steps, and the rows the budget left out. It writes nothing.
 
@@ -608,14 +601,13 @@ The brain answers a block and a list of what it chose.
 - **Cues.** A turn's cues are the subjects it names that stand in the brain, its room, its speakers and its
   `subjects`; its concepts, those its `concepts` key and every concept whose key's stems are all among the
   words' stems; and its words: lowercased, English stop words left out, each reduced to its Snowball stem. A memory's words,
-  those of its text and of its recall condition, are indexed the same way, so a turn's word reaches every
+  those of its text, are indexed the same way, so a turn's word reaches every
   memory holding a word of the same stem, and a stop word reaches none. A memory's stems below are these.
 - **The searched part's candidates** are the live rows a cue reaches, about a subject the turn names or
-  holding one of its stems, the rows whose recall condition the turn says, and the rows tied to a matched node.
+  holding one of its stems, and the rows tied to a matched node.
   Where the words were found by meaning, a row only common stems reach is none: a stem held by more than three
   rows and more than `common_stem_share` of them, on a row not among the nearest. Nothing drops a candidate for
-  its age or its disuse: where more rows match than the cap reads, the rows whose condition the turn may say
-  come first, then the rows holding the heaviest cues, each cue weighing ln(N / fan_j), then importance.
+  its age or its disuse: where more rows match than the cap reads, the rows holding the heaviest cues, each cue weighing ln(N / fan_j), then importance.
 - **Relevance** is how strongly the turn's cues point at a row, after ACT-R's spreading activation:
 
       relevance_i = Σ_j  W_j · (S − ln fan_j)
@@ -638,11 +630,6 @@ The brain answers a block and a list of what it chose.
   and a short one more, so a short precise row is not outranked by a long one that happens to hold more of the
   turn's common words. A matched subject cue gives (1 / J) · ln(N / fan_j) with no length term, a subject link
   being no word of the text.
-- **A situation is words.** A memory's `recallCondition` says when it is needed, and a turn says it where the
-  turn's words hold at least the share of the condition's words the rules name: that row is a candidate though
-  neither its own words nor its subjects name it, and its relevance is the most a cue set gives, ln N, as
-  though every cue were linked to that row alone. Below that share, a word of the condition reaches the row as
-  any of its words does.
 - **Rows near in meaning join the candidates** (「Vectors」): the turn's words are embedded once, and the
   `recall_nearest` live rows of the searched types nearest to them by cosine are candidates beside the rows
   the cues reach, under no activation threshold.
@@ -652,7 +639,7 @@ The brain answers a block and a list of what it chose.
   two characters, the ending or particle its form adds. The search by cues then runs again with those stems as
   cues besides. A similar ask is widened the same way.
 - **The brain is read once a recall.** Its live rows and their links are read whole and the candidates, the
-  fans and the walk reckoned in memory; a row's stems and recall condition, which only a new row changes, are
+  fans and the walk reckoned in memory; a row's stems, which only a new row changes, are
   kept in the process by the row's id. Only the rows taken are read from the database.
 - **A walk reaches across shared subjects.** A row about two subjects links them, so the subject links are the
   brain's graph and no other edge is kept: two memories are as strongly connected as the rare subjects and
@@ -677,7 +664,7 @@ The brain answers a block and a list of what it chose.
   without it, `rank_turn` to an ask and one ask after another, so long as the time left is no shorter than the
   last ask took, one that fails ending them; a row not asked about goes by its unranked score. Of words with
   none, the first `rerank_candidates`
-  rows of the order below are scored against the turn's words, each by its text with its recall condition, put
+  rows of the order below are scored against the turn's words, each by its text, put
   in the order of their scores, and cut before the largest drop between two neighbouring scores, where that
   drop is at least `rerank_cliff`; the rows past the candidates are left out. An instruction on its old road
   that stands among the `rerank_candidates` most active rows matched nodes did not bring keeps a place among the
@@ -757,7 +744,7 @@ A memory is also searched by its meaning, as a vector its text is embedded into,
   embeddings route at the address the configuration names, with the bearer key its key file holds, under the
   model name it names (`[embedding]`). Where the configuration names none, nothing is embedded and every search
   is by words alone.
-- **What is embedded:** a row's text as it stands, with its recall condition after it where it carries one;
+- **What is embedded:** a row's text as it stands;
   a query's words after an instruction, `Instruct:` and `Query:`: `query_instruction` for a search and
   `recall_instruction` for a recall, either of which the configuration may leave empty.
 - **Cut short of the engine's context:** a text is cut where a conservative count reaches `max_tokens`, held
@@ -853,11 +840,14 @@ judged on the brain's own record.
   read in held back is not fixed, and one that is no `rule` or `situation` is passed over, so an order held back
   stays an order. The answer counts the rows passed over.
 - **A row in the words of an order held back is passed over** where it would stand unheld, as one in a file written
-  before the hold: its text, recall condition and subjects are those the order has, had in an earlier version, or
-  had in a row merged into it. Whitespace is evened out on both sides, and a `rule` and a `situation` count as one
-  type. Another word, punctuation mark or subject makes it another order, and it is read in.
+  before the hold: its text and subjects are those the order has, had in an earlier version, or had in a row merged
+  into it, and either neither is tied to a situation that calls it or a situation of one is said as one of the
+  other's is. A condition in words, an older file's or one a row held before its ties, counts as such a situation;
+  the one of every turn and a tie a move gave do not. Whitespace is evened out on both sides, and a `rule` and a
+  `situation` count as one type. Another word, punctuation mark or subject, or other situations alone, makes it
+  another order, and it is read in.
 - **A live row that says the same as an order held back is still changed by its key's row in a file,** such as in its
-  layer or its release condition, since that revives nothing. A row that said something else and would take the
+  layer or in what ends it, since that revives nothing. A row that said something else and would take the
   held-back words is passed over and stands as it was.
 - **A promise near a row passed over stands near what says the same.** That is the live row of its key where it says
   the same words, else the order held back that says them once the file is read in, so one the file words into them
@@ -998,7 +988,7 @@ layers, above every company, and it is an org brain like any other, with no stor
 - **Read as the farthest unit.** A caller reading what stands for a member names the base first among the org
   brains, ahead of the member's farthest unit, so a nearer unit's word on a topic stands in place of the base's
   and a topic the base locks stands over every unit's (「Org brains」). Its memories with no topic are read as
-  any org memory's are, by their words, their recall condition and their subjects.
+  any org memory's are, by their words and their subjects.
 - **Written by the platform's administrator alone.** Every write into it carries the standing `head`, which its
   caller gives only to the platform's administrator, and its first versions come from a review (「Raising a
   memory to the base」). It holds no memory about a person, and none of its memories is internal-only: it is
@@ -1267,7 +1257,7 @@ brain counts」) are its own, let go with it, as are the times of its recalls.
   earlier version. The SQL closes every order still held back as `invalidated` with its reason kept, drops who
   held an order back, every verdict on a pair of orders and the signals a pause holds back, and takes both
   migrations out of the record; the later version runs them anew when it starts. The version just before reads
-  brain files of shape 1 to 8 and not shape 9, so the brain is exported again from it. The schedules and their
+  brain files of shape 1 to 9 and not shape 10, so the brain is exported again from it. The schedules and their
   tables are an earlier migration's, and stay but for that one column.
 - **The records' rows are never deleted alone.** The earlier version then starts, but does not read who held an
   order back, so a caller with the service token can approve one, and the later version fails to start, since

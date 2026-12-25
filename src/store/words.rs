@@ -206,13 +206,6 @@ pub fn stems(text: &str) -> BTreeSet<String> {
     .collect()
 }
 
-/// The stems a row is reached and compared by: its text's and its recall condition's.
-pub fn row_stems(text: &str, condition: Option<&str>) -> BTreeSet<String> {
-  let mut all = stems(text);
-  all.extend(condition.into_iter().flat_map(stems));
-  all
-}
-
 /// The Jaccard overlap of two stem sets: what they share over what either holds; nothing where both are empty.
 pub fn overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> f64 {
   let shared = a.intersection(b).count();
@@ -226,20 +219,18 @@ pub fn overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> f64 {
 /// The stems of every row of a brain not indexed yet, kept on the rows: the live ones a recall reaches, and the
 /// closed ones a reading as of a past moment reaches.
 pub(crate) async fn index_words(conn: &mut PgConnection, brain_id: i64) -> Held<()> {
-  let rows: Vec<(i64, String, Option<String>)> =
-    sqlx::query_as("SELECT id, text, recall_condition FROM memories WHERE brain_id = $1 AND words IS NULL")
+  let rows: Vec<(i64, String)> =
+    sqlx::query_as("SELECT id, text FROM memories WHERE brain_id = $1 AND words IS NULL")
       .bind(brain_id)
       .fetch_all(&mut *conn)
       .await?;
   if rows.is_empty() {
     return Ok(());
   }
-  let ids: Vec<i64> = rows.iter().map(|(id, _, _)| *id).collect();
+  let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
   let joined: Vec<String> = rows
     .iter()
-    .map(|(_, text, condition)| {
-      row_stems(text, condition.as_deref()).into_iter().collect::<Vec<_>>().join(" ")
-    })
+    .map(|(_, text)| stems(text).into_iter().collect::<Vec<_>>().join(" "))
     .collect();
   sqlx::query(
     "UPDATE memories m SET words = string_to_array(stemmed.joined, ' ') \

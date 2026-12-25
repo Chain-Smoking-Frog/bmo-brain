@@ -170,8 +170,6 @@ async fn a_pick_waits_for_an_ask_that_takes_it_and_goes_out_in_its_live_version(
     grounds: Vec::new(),
     concepts: Vec::new(),
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations: Vec::new(),
     matters: Vec::new(),

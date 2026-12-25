@@ -260,7 +260,7 @@ pub struct Rules {
   pub read_rows_busy: i64,
   /// The most rows of one question of that reading, its questions asked at once.
   pub read_batch: i64,
-  /// The most characters of a row's text and recall condition a question carries.
+  /// The most characters of a row's text a question carries.
   pub read_chars: i64,
   /// The most an explained ask's reading is waited for, in milliseconds.
   pub read_ms: i64,
@@ -348,8 +348,6 @@ pub struct Rules {
   pub answer_before_ms: i64,
   /// For how long after a version was superseded a reading says what the previous value was.
   pub previous_value_days: i64,
-  /// The share of a condition's words the turn must hold for the condition to match it.
-  pub condition_share: f64,
   /// The cosine at which a node's words and another's are near enough to be asked about before a second node is
   /// made.
   pub node_similarity: f64,
@@ -461,7 +459,6 @@ impl Default for Rules {
       short_before_ms: 150,
       answer_before_ms: 50,
       previous_value_days: 30,
-      condition_share: 0.5,
       node_similarity: 0.8,
       node_match: 0.66,
       node_instruction: 0.52,
@@ -532,12 +529,6 @@ pub struct Learning {
   /// When it began holding; now where none is given.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub valid_from: Option<i64>,
-  /// The situation in which it is needed, in words.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub recall_condition: Option<String>,
-  /// The situation that ends it, in words.
-  #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub release_condition: Option<String>,
   /// The promise the memory written makes.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub schedule: Option<Schedule>,

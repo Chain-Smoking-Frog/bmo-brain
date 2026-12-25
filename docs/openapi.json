@@ -848,6 +848,7 @@
         "type": "object"
       },
       "DeclaredMemory": {
+        "additionalProperties": false,
         "description": "One memory a holder declares, standing in every agent's brain until its holder withdraws it\n(`docs/design.md`, 「What a holder leaves」).",
         "properties": {
           "actorName": {
@@ -890,18 +891,6 @@
             },
             "type": [
               "array",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -1815,20 +1804,6 @@
               "null"
             ]
           },
-          "recallCondition": {
-            "description": "The situation in which it is needed, in words.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it, in words.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "replaces": {
             "default": [],
             "description": "Live memories this contradicts: closed before the new row is written, unless the source is heard.",
@@ -2121,22 +2096,6 @@
               "null"
             ]
           },
-          "recallCondition": {
-            "default": null,
-            "description": "The situation in which it is needed, in words, or null where it carries none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "default": null,
-            "description": "The situation that ends it, in words, or null where it carries none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "schedule": {
             "anyOf": [
               {
@@ -2227,8 +2186,6 @@
           "supersededAt",
           "validFrom",
           "validTo",
-          "recallCondition",
-          "releaseCondition",
           "importance",
           "useCount",
           "lastUsedAt",
@@ -2332,20 +2289,6 @@
             "format": "int64",
             "type": [
               "integer",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "description": "The situation in which it is needed; the one every merged row shares where none is given.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it; the one every merged row shares where none is given.",
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -2562,20 +2505,6 @@
             "format": "int64",
             "type": [
               "integer",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "description": "The situation in which it is needed: the old version's where not given, and a null clears it.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it: the old version's where not given, and a null clears it.",
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -2902,20 +2831,6 @@
             "format": "int64",
             "type": [
               "integer",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "description": "The situation in which it is needed, in words.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it, in words.",
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -3455,22 +3370,6 @@
               "null"
             ]
           },
-          "recallCondition": {
-            "default": null,
-            "description": "The situation in which it is needed, in words, or null where it carries none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "default": null,
-            "description": "The situation that ends it, in words, or null where it carries none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "schedule": {
             "anyOf": [
               {
@@ -3568,8 +3467,6 @@
           "supersededAt",
           "validFrom",
           "validTo",
-          "recallCondition",
-          "releaseCondition",
           "importance",
           "useCount",
           "lastUsedAt",
@@ -4732,12 +4629,6 @@
             "format": "double",
             "type": "number"
           },
-          "condition_share": {
-            "default": 0.5,
-            "description": "The share of a condition's words the turn must hold for the condition to match it.",
-            "format": "double",
-            "type": "number"
-          },
           "consolidation_threshold": {
             "default": 150,
             "description": "The sum of importance of unconsolidated episodes that triggers a consolidation.",
@@ -4860,7 +4751,7 @@
           },
           "read_chars": {
             "default": 320,
-            "description": "The most characters of a row's text and recall condition a question carries.",
+            "description": "The most characters of a row's text a question carries.",
             "format": "int64",
             "type": "integer"
           },
@@ -5053,7 +4944,6 @@
           "same_session_ms",
           "misses_kept",
           "previous_value_days",
-          "condition_share",
           "node_similarity",
           "node_match",
           "node_instruction",
@@ -6723,22 +6613,6 @@
               "null"
             ]
           },
-          "recallCondition": {
-            "default": null,
-            "description": "The situation in which it is needed, in words, or null where it carries none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "default": null,
-            "description": "The situation that ends it, in words, or null where it carries none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "schedule": {
             "anyOf": [
               {
@@ -6837,8 +6711,6 @@
           "supersededAt",
           "validFrom",
           "validTo",
-          "recallCondition",
-          "releaseCondition",
           "importance",
           "useCount",
           "lastUsedAt",
@@ -8815,12 +8687,12 @@
             }
           },
           {
-            "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+            "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
             "in": "query",
             "name": "situation",
             "required": false,
             "schema": {
-              "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+              "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
               "type": [
                 "string",
                 "null"
@@ -10597,12 +10469,12 @@
             }
           },
           {
-            "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+            "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
             "in": "query",
             "name": "situation",
             "required": false,
             "schema": {
-              "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+              "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
               "type": [
                 "string",
                 "null"
@@ -11467,12 +11339,12 @@
             }
           },
           {
-            "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+            "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
             "in": "query",
             "name": "situation",
             "required": false,
             "schema": {
-              "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+              "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
               "type": [
                 "string",
                 "null"
@@ -13371,7 +13243,7 @@
             ]
           },
           "situation": {
-            "description": "Words the recall condition holds, in any case: the rows a situation calls for.",
+            "description": "Words of a situation, in any case: the rows tied to a situation node said so.",
             "type": [
               "string",
               "null"
@@ -13489,20 +13361,6 @@
             "format": "int64",
             "type": [
               "integer",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "description": "The situation in which it is needed, in words.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it, in words.",
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -13879,20 +13737,6 @@
               "null"
             ]
           },
-          "recallCondition": {
-            "description": "The situation in which it is needed; the one every merged row shares where none is given.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it; the one every merged row shares where none is given.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "shared": {
             "description": "In an org brain, whether it is a memory about a person that may be known inside the organisation; set\nwhere any merged row carries it, where not given.",
             "type": [
@@ -14019,20 +13863,6 @@
             "format": "int64",
             "type": [
               "integer",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "description": "The situation in which it is needed: the old version's where not given, and a null clears it.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it: the old version's where not given, and a null clears it.",
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -14620,20 +14450,6 @@
           },
           "probe": {
             "description": "The words a later turn needing the row written is expected to say, asked of the brain at once.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "recallCondition": {
-            "description": "The situation in which it is needed, in words.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "releaseCondition": {
-            "description": "The situation that ends it, in words.",
             "type": [
               "string",
               "null"

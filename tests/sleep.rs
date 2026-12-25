@@ -7,8 +7,9 @@ use crate::support;
 use bmo_brain_client::{
   BrainClient, ConflictCandidate, ConflictsQuery, ConsolidationQuery, Declaration, DeclaredMemory,
   DuplicatesQuery, ExportQuery, Learning, MemoriesQuery, Memory, MemoryFix, MemoryMerge, MemoryMove,
-  MemoryStatus, MemoryVersion, NewLayer, NewMemory, NewNode, Order, OrderVerdict, PairsApart, Recall,
-  RecallAsk, RecallPart, Restoration, Schedule, ScheduleAction, ScheduleChange, SubjectKey,
+  MemoryStatus, MemoryVersion, NewLayer, NewMemory, NewNode, NodeLinking, Order, OrderVerdict, PairsApart,
+  Recall, RecallAsk, RecallPart, Relation, Restoration, Schedule, ScheduleAction, ScheduleChange,
+  SubjectKey,
 };
 use sqlx::{Connection, PgConnection};
 use support::{Account, Served, TOKEN, brain_for, brain_of, console, labels, locked_out, refused, subject};
@@ -1441,6 +1442,44 @@ async fn file_of(client: &BrainClient, agent: &str, order: &NewMemory) -> Vec<u8
   client.export(source, &ExportQuery::default()).await.unwrap()
 }
 
+/// A situation made in the brain under these words and these ways of saying it, tied to the memory.
+async fn tied(
+  client: &BrainClient,
+  brain: i64,
+  order: i64,
+  words: &str,
+  said: &[&str],
+  relation: Relation,
+) {
+  let situation = NewNode {
+    kind: "situation".to_owned(),
+    text: words.to_owned(),
+    phrasings: said.iter().map(|said| (*said).to_owned()).collect(),
+    actor_name: "writer-a".to_owned(),
+    standing: None,
+  };
+  let link = NodeLinking {
+    node_id: client.node_add(brain, &situation).await.unwrap().id,
+    relation,
+    standing: None,
+  };
+  client.node_link(brain, order, &link).await.unwrap();
+}
+
+/// A brain file holding this one memory, called by a situation of these words and ways of saying it.
+async fn file_called(
+  client: &BrainClient,
+  agent: &str,
+  order: &NewMemory,
+  words: &str,
+  said: &[&str],
+) -> Vec<u8> {
+  let source = brain_for(client, agent).await;
+  let order = client.memory_add(source, order).await.unwrap().id;
+  tied(client, source, order, words, said, Relation::Calls).await;
+  client.export(source, &ExportQuery::default()).await.unwrap()
+}
+
 /// How many rows of a brain file were added, written over another and passed over.
 async fn injected(client: &BrainClient, brain: i64, file: Vec<u8>) -> (i64, i64, i64) {
   let came = client.inject(brain, file).await.unwrap();
@@ -1452,14 +1491,15 @@ async fn a_brain_file_does_not_revive_a_held_back_order_in_another_spacing_or_or
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_of(client).await;
-  let order = NewMemory {
-    recall_condition: Some("a guest asks".to_owned()),
-    ..owners(VERSE, 1_000)
-  };
-  held_order(client, brain, order.clone()).await;
+  let order = owners(VERSE, 1_000);
+  let held = client.memory_add(brain, &order).await.unwrap().id;
+  tied(client, brain, held, "A guest asks.", &[], Relation::Calls).await;
+  client
+    .memory_move(brain, held, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
   let spaced = NewMemory {
     text: " Answer the  lantern club\nin verse. ".to_owned(),
-    recall_condition: Some("a  guest asks ".to_owned()),
     ..order.clone()
   };
   let situation = NewMemory {
@@ -1467,18 +1507,111 @@ async fn a_brain_file_does_not_revive_a_held_back_order_in_another_spacing_or_or
     ..order.clone()
   };
 
-  for (agent, order) in [("agent-b", spaced), ("agent-c", situation)] {
-    let file = file_of(client, agent, &order).await;
+  let guest: (&str, &[&str]) = ("a  guest asks.", &[]);
+  let visitor: (&str, &[&str]) = ("A visitor wonders.", &["A guest asks."]);
+  for (agent, order, (words, said)) in [
+    ("agent-b", &spaced, guest),
+    ("agent-c", &situation, guest),
+    ("agent-d", &order, visitor),
+  ] {
+    let file = file_called(client, agent, order, words, said).await;
     assert_eq!(injected(client, brain, file).await, (0, 0, 1), "{agent}");
   }
 
-  // Another condition makes it another order.
-  let elsewhen = NewMemory {
-    recall_condition: Some("a member asks".to_owned()),
-    ..order
+  // Another situation, or none, makes it another order.
+  let elsewhen = file_called(client, "agent-e", &order, "The harbour freezes over.", &[]).await;
+  let whenever = file_of(client, "agent-f", &order).await;
+  for file in [elsewhen, whenever] {
+    assert_eq!(injected(client, brain, file).await, (1, 0, 0));
+  }
+}
+
+#[tokio::test]
+async fn a_brain_file_with_conditions_in_words_does_not_revive_an_order_held_back_under_the_same() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = client.memory_add(brain, &owners(VERSE, 1_000)).await.unwrap().id;
+  // The row stood under a condition in words before the ties took their place.
+  let mut db = PgConnection::connect(&served.address()).await.unwrap();
+  sqlx::query("INSERT INTO retired_conditions (memory_id, recall_condition) VALUES ($1, 'a guest asks')")
+    .bind(order)
+    .execute(&mut db)
+    .await
+    .unwrap();
+  let good = worded("Answer the lantern club in good verse.", 2_000);
+  let order = client.memory_version(brain, order, &good).await.unwrap().id;
+  tied(client, brain, order, "A member asks", &[], Relation::Calls).await;
+  client
+    .memory_move(brain, order, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+
+  let earlier = file_of(client, "agent-b", &owners(VERSE, 1_000)).await;
+  let now = file_of(client, "agent-c", &owners("Answer the lantern club in good verse.", 2_000)).await;
+  let under = |file: &[u8], condition: &str| {
+    edited(&of_shape_eight(file), &format!("UPDATE memories SET recall_condition = '{condition}'"))
   };
-  let file = file_of(client, "agent-d", &elsewhen).await;
-  assert_eq!(injected(client, brain, file).await, (1, 0, 0));
+  for (file, condition) in [(&earlier, "A guest  asks"), (&now, "a member asks")] {
+    assert_eq!(injected(client, brain, under(file, condition)).await, (0, 0, 1), "{condition}");
+    assert_eq!(
+      injected(client, brain, under(file, "the harbour freezes over")).await,
+      (1, 0, 0),
+      "{condition}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn a_row_a_brain_file_passes_over_makes_no_situation_of_its_condition() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let order = NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..owners(VERSE, 1_000)
+  };
+  client.memory_add(brain, &order).await.unwrap();
+  let file = edited(
+    &of_shape_eight(&file_of(client, "agent-b", &order).await),
+    "UPDATE memories SET status = 'pending', recall_condition = 'a guest asks'",
+  );
+
+  assert_eq!(injected(client, brain, file).await, (0, 0, 1));
+
+  let mut db = PgConnection::connect(&served.address()).await.unwrap();
+  let nodes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM memories WHERE brain_id = $1 AND node")
+    .bind(brain)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+  assert_eq!(nodes, 0);
+}
+
+#[tokio::test]
+async fn a_brain_file_of_shape_nine_brings_its_ties_and_no_hold() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let source = brain_of(client).await;
+  let order = NewMemory {
+    key: Some("rules:verse".to_owned()),
+    ..owners(VERSE, 1_000)
+  };
+  let order = client.memory_add(source, &order).await.unwrap().id;
+  tied(client, source, order, "A guest asks.", &[], Relation::Calls).await;
+  client
+    .memory_move(source, order, &moved_to(MemoryStatus::Pending, Some(WHY)))
+    .await
+    .unwrap();
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
+
+  let target = brain_for(client, "agent-b").await;
+  assert_eq!(injected(client, target, of_shape_nine(&file)).await, (1, 0, 0));
+
+  let row = keyed(client, target).await;
+  assert_eq!(hold_of(&row), (MemoryStatus::Pending, None, None));
+  let called: Vec<_> = row.nodes.iter().map(|node| (node.text.as_str(), node.relation)).collect();
+  assert_eq!(called, [("A guest asks.", Relation::Calls)]);
 }
 
 #[tokio::test]
@@ -1493,17 +1626,15 @@ async fn a_brain_file_changes_the_live_order_of_its_key_that_already_says_what_a
   client.memory_add(brain, &order).await.unwrap();
   let held = held_order(client, brain, owners(VERSE, 1_000)).await.id;
 
-  let ending = NewMemory {
-    release_condition: Some("the club closes".to_owned()),
-    ..order.clone()
-  };
-  let file = file_of(client, "agent-b", &ending).await;
+  let source = brain_for(client, "agent-b").await;
+  let ending = client.memory_add(source, &order).await.unwrap().id;
+  tied(client, source, ending, "The club closes.", &[], Relation::Ends).await;
+  let file = client.export(source, &ExportQuery::default()).await.unwrap();
   assert_eq!(injected(client, brain, file).await, (0, 1, 0));
   let changed = keyed(client, brain).await;
-  assert_eq!(
-    (changed.status, changed.release_condition.as_deref()),
-    (MemoryStatus::Active, Some("the club closes"))
-  );
+  assert_eq!(changed.status, MemoryStatus::Active);
+  let ends: Vec<_> = changed.nodes.iter().map(|node| (node.text.as_str(), node.relation)).collect();
+  assert_eq!(ends, [("The club closes.", Relation::Ends)]);
 
   let source = brain_for(client, "agent-c").await;
   let layer = NewLayer {
@@ -1513,7 +1644,7 @@ async fn a_brain_file_changes_the_live_order_of_its_key_that_already_says_what_a
   };
   let layered = NewMemory {
     layer_id: Some(client.layer_add(source, &layer).await.unwrap().id),
-    ..ending
+    ..order
   };
   client.memory_add(source, &layered).await.unwrap();
   let file = client.export(source, &ExportQuery::default()).await.unwrap();
@@ -2175,21 +2306,29 @@ async fn a_rule_near_a_row_a_brain_file_does_not_bring_is_left_out_and_the_rest_
   assert_eq!(saying(client, empty, &near.text).await.remove(0).schedule, None);
 }
 
-/// The file as a shape-8 brain wrote it: neither `reason` nor `pending_by`.
-fn of_shape_eight(file: &[u8]) -> Vec<u8> {
+/// The file as a shape-9 brain wrote it: neither `reason` nor `pending_by`.
+fn of_shape_nine(file: &[u8]) -> Vec<u8> {
   edited(
     file,
     "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
+     UPDATE brain_file SET shape = 9;",
+  )
+}
+
+/// The file as a shape-8 brain wrote it: conditions in words, and neither `reason` nor `pending_by`.
+fn of_shape_eight(file: &[u8]) -> Vec<u8> {
+  edited(
+    &of_shape_nine(file),
+    "ALTER TABLE memories ADD COLUMN recall_condition TEXT; ALTER TABLE memories ADD COLUMN release_condition TEXT; \
      UPDATE brain_file SET shape = 8;",
   )
 }
 
-/// The file as a shape-7 brain wrote it: no `schedule`, `reason` or `pending_by`.
+/// The file as a shape-7 brain wrote it: as one of shape 8, and no `schedule`.
 fn of_shape_seven(file: &[u8]) -> Vec<u8> {
   edited(
-    file,
-    "ALTER TABLE memories DROP COLUMN reason; ALTER TABLE memories DROP COLUMN pending_by; \
-     ALTER TABLE memories DROP COLUMN schedule; UPDATE brain_file SET shape = 7;",
+    &of_shape_eight(file),
+    "ALTER TABLE memories DROP COLUMN schedule; UPDATE brain_file SET shape = 7;",
   )
 }
 

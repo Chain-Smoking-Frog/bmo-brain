@@ -9,14 +9,13 @@ use std::time::Duration;
 use bmo_brain_client::Memory;
 use sqlx::PgConnection;
 
-use super::cues::{Cues, holds};
+use super::cues::Cues;
 use super::matching::UNTIED;
 use super::reading::{Offering, Reading};
 use super::rerank::{Turn, before_cliff};
 use super::rules::Rules;
 use super::spread::Walk;
-use super::vectors::row_text;
-use super::words::{overlap, row_stems};
+use super::words::{overlap, stems};
 use super::{Held, Store};
 use tokio::time::Instant;
 
@@ -37,9 +36,7 @@ pub(super) struct Weighed {
   pub(super) rerank: Option<f64>,
   /// Its score, where the turn's words have a vector.
   pub(super) score: Option<f64>,
-  /// Whether the turn says its recall condition.
-  pub(super) said: bool,
-  /// Whether it holds a stem cue of the turn or the turn says its recall condition.
+  /// Whether it holds a stem cue of the turn.
   pub(super) worded: bool,
   /// How many kinds of the turn's nodes and subjects it matches, and the steps from one; none and `UNTIED`
   /// where no node matched.
@@ -115,7 +112,7 @@ fn candidates(standing: &[Weighed], most: usize) -> BTreeSet<usize> {
 
 /// A row as the reranker reads it.
 fn document(weighed: &Weighed) -> String {
-  row_text(&weighed.memory.text, weighed.memory.recall_condition.as_deref())
+  weighed.memory.text.clone()
 }
 
 /// A row's uses, as its activation reads them.
@@ -204,30 +201,13 @@ fn span(values: impl Iterator<Item = f64>) -> (f64, f64) {
 }
 
 impl Store {
-  /// A row weighed for the turn: what the cues give it, the most a cue set gives where the turn says its
-  /// condition.
-  pub(super) fn weigh(
-    &self,
-    memory: Memory,
-    reading: &Reading,
-    cues: &Cues,
-    asked: &BTreeSet<String>,
-  ) -> Weighed {
+  /// A row weighed for the turn: what the cues give it.
+  pub(super) fn weigh(&self, memory: Memory, reading: &Reading, cues: &Cues) -> Weighed {
     let rules = &self.rules;
-    let stems = reading
-      .stems(memory.id)
-      .unwrap_or_else(|| Arc::new(row_stems(&memory.text, memory.recall_condition.as_deref())));
-    let said = memory
-      .recall_condition
-      .as_deref()
-      .is_some_and(|condition| holds(condition, asked, rules.condition_share));
+    let stems = reading.stems(memory.id).unwrap_or_else(|| Arc::new(stems(&memory.text)));
     let subjects: Vec<i64> = memory.subjects.iter().map(|subject| subject.id).collect();
-    let (relevance, reached) = if said {
-      (cues.most(), true)
-    } else {
-      (cues.relevance(rules, &subjects, &stems), cues.reaches(&subjects, &stems))
-    };
-    let worded = said || cues.holds_stem(&stems);
+    let (relevance, reached) = (cues.relevance(rules, &subjects, &stems), cues.reaches(&subjects, &stems));
+    let worded = cues.holds_stem(&stems);
     Weighed {
       memory,
       stems,
@@ -237,7 +217,6 @@ impl Store {
       activation: None,
       rerank: None,
       score: None,
-      said,
       worded,
       kinds: 0,
       hops: UNTIED,
@@ -256,7 +235,6 @@ impl Store {
     reading: &Reading,
     offering: Offering<'_>,
     cues: &Cues,
-    asked: &BTreeSet<String>,
     core_ids: &BTreeSet<i64>,
     standing: &mut Vec<Weighed>,
     at: i64,
@@ -287,7 +265,7 @@ impl Store {
       .map(|(id, _)| *id)
       .collect();
     for memory in self.members_of(conn, &reached).await? {
-      standing.push(self.weigh(memory, reading, cues, asked));
+      standing.push(self.weigh(memory, reading, cues));
     }
     for weighed in standing {
       weighed.activation = activations.get(&weighed.memory.id).copied();

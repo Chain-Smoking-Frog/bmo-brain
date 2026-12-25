@@ -184,7 +184,7 @@ async fn the_holder_command_presents_its_key_and_then_the_token_of_the_env_file_
   std::fs::write(
     &file,
     "held_by = \"unit-a\"\n\n[[memory]]\nkey = \"when\"\ntype = \"tip\"\ntext = \"Use it so.\"\n\
-     recall_condition = \"a situation\"\n",
+     situations = [\"a situation\"]\nalways = true\n",
   )
   .unwrap();
 

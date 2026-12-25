@@ -29,25 +29,6 @@ pub(crate) fn cue_order(stems: u8, stem_weights: u8, subjects: u8, subject_weigh
   )
 }
 
-/// The words of a text, lowercased, as a condition is matched by: runs of letters and digits.
-pub(super) fn words(text: &str) -> BTreeSet<String> {
-  text
-    .split(|c: char| !c.is_alphanumeric())
-    .filter(|word| word.chars().count() >= 2)
-    .map(|word| word.to_lowercase())
-    .collect()
-}
-
-/// Whether the turn's words hold a condition: at least `share` of the condition's words are among them.
-pub(super) fn holds(condition: &str, asked: &BTreeSet<String>, share: f64) -> bool {
-  let mine = words(condition);
-  if mine.is_empty() {
-    return false;
-  }
-  let held = mine.intersection(asked).count() as f64 / mine.len() as f64;
-  held >= share
-}
-
 /// What a turn names and says, as its recall reads them.
 pub(super) struct Situation {
   pub(super) room: Option<i64>,
@@ -58,7 +39,6 @@ pub(super) struct Situation {
   /// The standing subjects the turn names or is about: the room, the speakers, the ask's subjects and concepts,
   /// and the concepts whose every stem its words hold.
   pub(super) named: Vec<i64>,
-  pub(super) asked: BTreeSet<String>,
   pub(super) stems: BTreeSet<String>,
 }
 
@@ -74,7 +54,6 @@ impl Situation {
         speakers.push(id);
       }
     }
-    let asked = words(&ask.words);
     let turn_stems = stems(&ask.words);
 
     let mut named: Vec<i64> = room.into_iter().chain(speakers.iter().copied()).collect();
@@ -109,7 +88,6 @@ impl Situation {
       people: people.into_iter().map(|(id, _)| id).collect(),
       others: others.into_iter().map(|(id, _)| id).collect(),
       named,
-      asked,
       stems: turn_stems,
     })
   }
@@ -187,12 +165,6 @@ impl Cues {
     let most = (self.live as f64 * share).max(3.0);
     let mut fans = self.stem_fans(stems).peekable();
     fans.peek().is_some() && fans.all(|fan| fan as f64 > most)
-  }
-
-  /// The most a cue set gives a row: the log of the brain's live memories, as though every cue reached that
-  /// row alone.
-  pub(crate) fn most(&self) -> f64 {
-    (self.live.max(1) as f64).ln()
   }
 
   /// What the turn's walk restarts at from its subjects and rows (「Recall」): each subject cue some live row

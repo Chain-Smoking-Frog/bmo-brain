@@ -13,7 +13,7 @@ const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 const HELD_BACK_ORDERS_UNDO: &str = include_str!("../docs/held-back-orders-undo.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 16] = [
+const MIGRATED: [(i64, &str); 17] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -30,6 +30,7 @@ const MIGRATED: [(i64, &str); 16] = [
   (14, "schedules"),
   (15, "held back orders"),
   (16, "held back signals"),
+  (17, "node conditions"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -58,7 +59,7 @@ const BEFORE: &[(i64, &str)] = &[
 // alone, or installed before it and left as it stands, is compared with those additions standing, because the
 // migrations after them are what every path ends with.
 fn with_additions(laid: &str) -> String {
-  laid
+  let added = laid
     .to_owned()
     .replace("brains.id bigint", &format!("{ASKS}, brains.id bigint"))
     .replace("CREATE UNIQUE INDEX brains_account", &format!("{ASKS_INDEXES}, CREATE UNIQUE INDEX brains_account"))
@@ -137,7 +138,20 @@ fn with_additions(laid: &str) -> String {
     .replace(
       "CREATE UNIQUE INDEX layers_brain_id_name_key",
       &format!("{HOLIDAY_INDEXES}, CREATE UNIQUE INDEX layers_brain_id_name_key"),
-    ) + ", " + TENDING_INDEXES
+    ) + ", " + TENDING_INDEXES;
+  added
+    .replace("memories.recall_condition text YES , ", "")
+    .replace("memories.release_condition text YES , ", "")
+    .replace(
+      "schedule_anchors.unit",
+      "retired_conditions.memory_id bigint NO , retired_conditions.recall_condition text YES , \
+       retired_conditions.release_condition text YES , schedule_anchors.unit",
+    )
+    .replace(
+      "CREATE UNIQUE INDEX schedule_anchors_pkey",
+      "CREATE UNIQUE INDEX retired_conditions_pkey ON public.retired_conditions USING btree (memory_id), \
+       CREATE UNIQUE INDEX schedule_anchors_pkey",
+    )
 }
 
 // The columns and indexes of the tables the asks, the schedules, the held back orders and the held back signals migrations make, as `shape` writes them.
@@ -290,15 +304,18 @@ async fn memories(db: &mut PgConnection) -> (Vec<String>, Vec<serde_json::Value>
   // The row as it stood before the migration, its labels and its word index aside, and the columns later
   // migrations give every row: null or false on every row written before them.
   let rest: Vec<String> = sqlx::query_scalar(
-    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'schedule' - 'pending_by')::text FROM memories m ORDER BY id",
+    "SELECT (to_jsonb(m) - 'labels' - 'held_by' - 'words' - 'fixed' - 'node' - 'schedule' - 'pending_by' \
+     - 'recall_condition' - 'release_condition')::text FROM memories m WHERE to_jsonb(m)->>'node' IS DISTINCT FROM 'true' ORDER BY id",
   )
   .fetch_all(&mut *db)
   .await
   .unwrap();
-  let labels: Vec<serde_json::Value> = sqlx::query_scalar("SELECT labels FROM memories ORDER BY id")
-    .fetch_all(&mut *db)
-    .await
-    .unwrap();
+  let labels: Vec<serde_json::Value> = sqlx::query_scalar(
+    "SELECT labels FROM memories m WHERE to_jsonb(m)->>'node' IS DISTINCT FROM 'true' ORDER BY id",
+  )
+  .fetch_all(&mut *db)
+  .await
+  .unwrap();
   (rest, labels)
 }
 
@@ -358,11 +375,24 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
   assert_eq!(recorded(&mut db).await, migrated());
   let (after, labels) = memories(&mut db).await;
   assert_eq!(after, rest);
-  let indexed: Vec<bool> = sqlx::query_scalar("SELECT words IS NOT NULL FROM memories ORDER BY id")
+  let indexed: Vec<bool> =
+    sqlx::query_scalar("SELECT words IS NOT NULL FROM memories WHERE NOT node ORDER BY id")
+      .fetch_all(&mut db)
+      .await
+      .unwrap();
+  assert_eq!(indexed, [true, true, false, true]);
+  // The condition's words are kept, and the row it stood on is tied to a situation node saying them.
+  let kept: Vec<String> = sqlx::query_scalar("SELECT recall_condition FROM retired_conditions")
     .fetch_all(&mut db)
     .await
     .unwrap();
-  assert_eq!(indexed, [true, true, false, true]);
+  let tied: Vec<String> = sqlx::query_scalar(
+    "SELECT n.text FROM memory_links l JOIN memories n ON n.id = l.node_id WHERE l.relation = 'calls'",
+  )
+  .fetch_all(&mut db)
+  .await
+  .unwrap();
+  assert_eq!((kept, tied), (vec!["the gate is open".to_owned()], vec!["the gate is open".to_owned()]));
   assert_eq!(
     labels,
     [
@@ -376,16 +406,17 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
 
 #[tokio::test]
 async fn a_database_short_of_one_later_migration_gets_it_whatever_its_number() {
-  for missing in ["recall pace", "unlisted brains"] {
+  // The node conditions replace a trigger of the recall pace, so they never stand without it.
+  for missing in [vec!["recall pace", "node conditions"], vec!["unlisted brains"]] {
     let bare = Bare::blank().await;
     let mut db = bare.connect().await;
-    migrator_without(&[missing]).run(&mut db).await.unwrap();
+    migrator_without(&missing).run(&mut db).await.unwrap();
 
     Store::over(bare.pool().await)
       .migrate()
       .await
-      .unwrap_or_else(|why| panic!("short of {missing}: {why}"));
-    assert_eq!(recorded(&mut db).await, migrated(), "short of {missing}");
+      .unwrap_or_else(|why| panic!("short of {missing:?}: {why}"));
+    assert_eq!(recorded(&mut db).await, migrated(), "short of {missing:?}");
   }
 }
 
@@ -403,8 +434,15 @@ async fn the_schedules_and_the_held_back_orders_go_in_whichever_runs_first() {
   let whole = shape(&mut blank.connect().await).await;
 
   // The held back signals change the schedules' table, so they never stand without it.
-  let (orders, signals) = ("held back orders", "held back signals");
-  for later in [vec![orders, signals], vec![signals], vec![orders], vec!["schedules", signals]] {
+  let (orders, signals, conditions) = ("held back orders", "held back signals", "node conditions");
+  for later in [
+    vec![orders, signals],
+    vec![signals],
+    vec![orders],
+    vec!["schedules", signals],
+    vec![conditions],
+    vec![orders, signals, conditions],
+  ] {
     let bare = Bare::blank().await;
     let mut db = bare.connect().await;
     migrator_without(&later).run(&mut db).await.unwrap();
@@ -489,4 +527,93 @@ async fn the_undo_of_the_held_back_orders_lets_the_version_before_start_and_the_
     Store::over(bare.pool().await).migrate().await.unwrap();
     assert_eq!(recorded(&mut db).await, migrated());
   }
+}
+
+#[tokio::test]
+async fn a_situation_row_of_before_becomes_a_rule_and_none_is_tied_to_every_turn() {
+  let bare = Bare::blank().await;
+  let mut db = bare.connect().await;
+  let baseline = MIGRATOR.iter().next().unwrap();
+  sqlx::raw_sql(BASELINE).execute(&mut db).await.unwrap();
+  sqlx::raw_sql(RECORD).execute(&mut db).await.unwrap();
+  sqlx::query(
+    "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+     VALUES ($1, $2, TRUE, $3, 1)",
+  )
+  .bind(baseline.version)
+  .bind(baseline.description.as_ref())
+  .bind(baseline.checksum.as_ref())
+  .execute(&mut db)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO brains (account_key, agent_key, name, created_at) VALUES ('account-a', 'agent-a', 'a', 1)",
+  )
+  .execute(&mut db)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
+     created_at, recall_condition) SELECT id, 'situation', t.text, t.status, 0, 1, 5, 'writer-a', '{}', 1, \
+     t.condition FROM brains, (VALUES ('Open the gate.', 'active', 'a cart arrives'), \
+     ('Keep it shut.', 'active', NULL), ('Ring once.', 'superseded', NULL)) AS t(text, status, condition)",
+  )
+  .execute(&mut db)
+  .await
+  .unwrap();
+
+  Store::over(bare.pool().await).migrate().await.unwrap();
+
+  let types: Vec<(bool, String)> =
+    sqlx::query_as("SELECT DISTINCT node, type FROM memories ORDER BY node, type")
+      .fetch_all(&mut db)
+      .await
+      .unwrap();
+  assert_eq!(types, [(false, "rule".to_owned()), (true, "situation".to_owned())]);
+  let tied: Vec<String> = sqlx::query_scalar(
+    "SELECT n.text FROM memory_links l JOIN memories n ON n.id = l.node_id WHERE l.relation = 'calls'",
+  )
+  .fetch_all(&mut db)
+  .await
+  .unwrap();
+  assert_eq!(tied, ["a cart arrives"]);
+}
+
+#[tokio::test]
+async fn an_order_held_back_under_a_condition_keeps_its_hold_and_verdicts_and_is_tied_to_its_situation() {
+  let bare = Bare::blank().await;
+  let mut db = bare.connect().await;
+  migrator_without(&["node conditions"]).run(&mut db).await.unwrap();
+  sqlx::raw_sql(
+    "INSERT INTO brains (account_key, agent_key, name, created_at) VALUES ('account-a', 'agent-a', 'a', 1); \
+     INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
+     created_at, reason, pending_by, recall_condition) \
+     SELECT brains.id, 'rule', row.text, row.status, 0, 1, 5, 'writer-a', '{}', 1, row.reason, row.pending_by, \
+     row.condition FROM brains, (VALUES (1, 'Open the gate.', 'pending', 'a newer order stands', 'writer-a', \
+     'a cart arrives'), (2, 'Keep it shut.', 'active', NULL, NULL, NULL)) \
+     AS row (place, text, status, reason, pending_by, condition) ORDER BY row.place; \
+     INSERT INTO order_verdicts SELECT min(id), max(id), 'told' FROM memories",
+  )
+  .execute(&mut db)
+  .await
+  .unwrap();
+
+  Store::over(bare.pool().await).migrate().await.unwrap();
+
+  let held: (String, Option<String>, Option<String>, String) = sqlx::query_as(
+    "SELECT m.status, m.reason, m.pending_by, v.verdict FROM memories m JOIN order_verdicts v ON v.first_id = m.id",
+  )
+  .fetch_one(&mut db)
+  .await
+  .unwrap();
+  let (reason, by) = (Some("a newer order stands".to_owned()), Some("writer-a".to_owned()));
+  assert_eq!(held, ("pending".to_owned(), reason, by, "told".to_owned()));
+  let tied: Vec<(String, bool)> = sqlx::query_as(
+    "SELECT n.text, l.moved FROM memory_links l JOIN memories n ON n.id = l.node_id \
+     JOIN memories m ON m.id = l.memory_id WHERE m.pending_by IS NOT NULL AND l.relation = 'calls' ORDER BY n.text",
+  )
+  .fetch_all(&mut db)
+  .await
+  .unwrap();
+  assert_eq!(tied, [("Every turn.".to_owned(), false), ("a cart arrives".to_owned(), false)]);
 }

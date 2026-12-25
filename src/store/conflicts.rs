@@ -9,14 +9,14 @@ use bmo_brain_client::{
   ConflictCandidate, ConflictsQuery, ConflictsSettled, Memory, MemoryStatus, Order, OrderVerdict, Rules,
   Source, Wording,
 };
-use sqlx::PgConnection;
+use sqlx::{FromRow, PgConnection};
 
 use super::brains::brain_of;
 use super::duplicates::{CANDIDATES, CANDIDATES_MOST, Found, Listed, Verdict};
-use super::nodes::hold_brain;
-use super::vectors::{cut, dot, row_text, unit};
+use super::nodes::{folded, hold_brain};
+use super::vectors::{cut, dot, unit};
 use super::versions::EARLIER_THAN_LIVE;
-use super::words::{index_words, overlap, row_stems};
+use super::words::{index_words, overlap, stems};
 use super::{Fault, Held, Store, limit_within};
 
 /// The types an order is written as.
@@ -207,11 +207,10 @@ impl Store {
     if rows.is_empty() {
       return Ok(vec![]);
     }
-    let condition = written.recall_condition.as_deref();
     // No connection is held while the model is waited for.
-    let mine = self.embed_row(&written.text, condition).await;
+    let mine = self.embed_row(&written.text).await;
     let units = self.units_of(&rows.iter().map(|(id, _)| *id).collect::<Vec<_>>());
-    let asked = row_stems(&written.text, condition);
+    let asked = stems(&written.text);
     let mut near: Vec<(f64, i64)> = rows
       .into_iter()
       .filter_map(|(id, words)| {
@@ -230,44 +229,92 @@ impl Store {
   }
 
   /// The unit vector of a row not embedded yet, made of what its kept one will be; none where no model answers.
-  async fn embed_row(&self, text: &str, condition: Option<&str>) -> Option<Vec<f32>> {
+  async fn embed_row(&self, text: &str) -> Option<Vec<f32>> {
     let most = self.vectors.config.as_ref()?.max_tokens as f64;
-    let embedded = self.embed_words(vec![cut(&row_text(text, condition), most)]).await;
+    let embedded = self.embed_words(vec![cut(text, most)]).await;
     embedded.values().next().and_then(|vector| unit(vector))
   }
 }
 
-/// What an order said and of what, as `said` makes it.
-pub(super) type Said = (String, String, Option<String>, BTreeSet<i64>);
-
-/// What a row says and of what, to be compared with another's: its type, the order types being one; its text and
-/// its recall condition, each run of whitespace one space and none at the ends; and its subjects' ids.
-pub(super) fn said(
-  kind: &str,
-  text: &str,
-  condition: Option<&str>,
-  subjects: impl IntoIterator<Item = i64>,
-) -> Said {
-  let spaced = |words: &str| words.split_whitespace().collect::<Vec<_>>().join(" ");
-  let kind = if ORDER_TYPES.contains(&kind) { ORDER_TYPES[0] } else { kind };
-  (kind.to_owned(), spaced(text), condition.map(spaced), subjects.into_iter().collect())
+/// What a row says and of what, as `said` makes it.
+pub(super) struct Said {
+  kind: String,
+  text: String,
+  calls: BTreeSet<String>,
+  subjects: BTreeSet<i64>,
 }
 
-/// A row's id and its words as `SAID` reads them.
-type SaidRow = (i64, String, String, Option<String>, Vec<i64>);
+impl Said {
+  /// Whether two rows say one thing: the same words of one type about the same subjects, both tied to no situation
+  /// or a situation of one said as one of the other's is.
+  pub(super) fn same(&self, other: &Said) -> bool {
+    let called_alike =
+      self.calls.is_empty() && other.calls.is_empty() || !self.calls.is_disjoint(&other.calls);
+    self.kind == other.kind && self.text == other.text && self.subjects == other.subjects && called_alike
+  }
+}
 
-/// The same after its key.
-type KeyedSaidRow = (Option<String>, i64, String, String, Option<String>, Vec<i64>);
+/// What a row says and of what, to be compared with another's: its type, the order types being one; its text, each
+/// run of whitespace one space and none at the ends; the ways the situations that call it are said, folded; and its
+/// subjects' ids.
+pub(super) fn said<'a>(
+  kind: &str,
+  text: &str,
+  calls: impl IntoIterator<Item = &'a str>,
+  subjects: impl IntoIterator<Item = i64>,
+) -> Said {
+  let kind = if ORDER_TYPES.contains(&kind) { ORDER_TYPES[0] } else { kind };
+  Said {
+    kind: kind.to_owned(),
+    text: text.split_whitespace().collect::<Vec<_>>().join(" "),
+    calls: calls.into_iter().map(folded).filter(|words| !words.is_empty()).collect(),
+    subjects: subjects.into_iter().collect(),
+  }
+}
 
-/// What a query reads of a row's words: its id, type, text, recall condition and subjects' ids.
-const SAID: &str = "m.id, m.type, m.text, m.recall_condition, \
-  ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id)";
+/// A row's words as `SAID` reads them.
+#[derive(FromRow)]
+struct SaidRow {
+  id: i64,
+  key: Option<String>,
+  #[sqlx(rename = "type")]
+  kind: String,
+  text: String,
+  calls: Vec<String>,
+  subjects: Vec<i64>,
+}
+
+impl SaidRow {
+  fn said(self) -> Said {
+    said(&self.kind, &self.text, self.calls.iter().map(String::as_str), self.subjects)
+  }
+}
+
+/// What a query reads of a row's words. What calls it are the ways its situations are said, the one of every turn and
+/// those a move tied aside, and the condition it held before its ties.
+const SAID: &str = "m.id, m.key, m.type, m.text, \
+  ARRAY(SELECT p.text FROM memory_links l JOIN memories n ON n.id = l.node_id \
+      JOIN node_phrasings p ON p.node_id = n.id \
+      WHERE l.memory_id = m.id AND l.relation = 'calls' AND NOT l.moved AND n.type = 'situation' \
+        AND n.key IS DISTINCT FROM 'node:always' \
+    UNION ALL SELECT c.recall_condition FROM retired_conditions c \
+      WHERE c.memory_id = m.id AND c.recall_condition IS NOT NULL) AS calls, \
+  ARRAY(SELECT subject_id FROM memory_subjects WHERE memory_id = m.id) AS subjects";
 
 /// The orders a brain holds back.
 const HELD: &str = "m.brain_id = $1 AND m.status = 'pending' AND m.pending_by IS NOT NULL";
 
+/// What a row says.
+pub(super) async fn said_by(conn: &mut PgConnection, id: i64) -> Held<Said> {
+  let row: SaidRow = sqlx::query_as(&format!("SELECT {SAID} FROM memories m WHERE m.id = $1"))
+    .bind(id)
+    .fetch_one(conn)
+    .await?;
+  Ok(row.said())
+}
+
 /// What the orders a brain holds back say, and all they said before, in every version and every row merged in.
-pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<BTreeSet<Said>> {
+pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Held<Vec<Said>> {
   let held: Vec<i64> = sqlx::query_scalar(&format!("SELECT m.id FROM memories m WHERE {HELD}"))
     .bind(brain_id)
     .fetch_all(&mut *conn)
@@ -279,12 +326,7 @@ pub(super) async fn held_wordings(conn: &mut PgConnection, brain_id: i64) -> Hel
   .bind(held)
   .fetch_all(conn)
   .await?;
-  Ok(
-    rows
-      .into_iter()
-      .map(|(_, kind, text, condition, subjects)| said(&kind, &text, condition.as_deref(), subjects))
-      .collect(),
-  )
+  Ok(rows.into_iter().map(SaidRow::said).collect())
 }
 
 /// The held back order that says these words, whatever others said before; the oldest row where several do. One
@@ -295,15 +337,15 @@ pub(super) async fn held_saying(
   words: &Said,
   orders: &BTreeMap<String, Said>,
 ) -> Held<Option<i64>> {
-  let rows: Vec<KeyedSaidRow> =
-    sqlx::query_as(&format!("SELECT m.key, {SAID} FROM memories m WHERE {HELD} ORDER BY m.id"))
+  let rows: Vec<SaidRow> =
+    sqlx::query_as(&format!("SELECT {SAID} FROM memories m WHERE {HELD} ORDER BY m.id"))
       .bind(brain_id)
       .fetch_all(conn)
       .await?;
-  for (key, id, kind, text, condition, subjects) in rows {
-    let now = said(&kind, &text, condition.as_deref(), subjects);
-    let anew = key.and_then(|key| orders.get(&key));
-    if anew.unwrap_or(&now) == words {
+  for row in rows {
+    let id = row.id;
+    let anew = row.key.as_ref().and_then(|key| orders.get(key));
+    if anew.unwrap_or(&row.said()).same(words) {
       return Ok(Some(id));
     }
   }

@@ -62,8 +62,6 @@ async fn taught(
     grounds: vec![],
     concepts: vec![],
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations: nodes(situations),
     matters: nodes(matters),
@@ -186,7 +184,6 @@ async fn a_recall_closes_nothing_and_says_which_rows_it_may_have_ended() {
   let worded = NewMemory {
     kind: "fact".to_owned(),
     text: "The fence needs paint.".to_owned(),
-    release_condition: Some("the fence is painted".to_owned()),
     schedule: None,
     actor_name: "writer-a".to_owned(),
     ..Default::default()
@@ -236,14 +233,15 @@ async fn a_declared_instruction_attaches_by_its_node_and_every_other_one_as_befo
     within: None,
   };
   client.declare(&declaration).await.unwrap();
-  // A held row declared by its condition and tied since, as a move ties it.
+  // A held row declared as always on and tied since, as a move ties it.
   let conditioned = Declaration {
     held_by: "holder-b".to_owned(),
     memories: vec![DeclaredMemory {
       key: "b.old".to_owned(),
       kind: "rule".to_owned(),
       text: "Instruction b.old.".to_owned(),
-      recall_condition: Some("the shed is opened".to_owned()),
+      situations: Some(vec!["the shed is opened".to_owned()]),
+      always: Some(true),
       ..Default::default()
     }],
     within: None,

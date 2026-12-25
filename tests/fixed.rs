@@ -40,8 +40,6 @@ fn learning(text: &str) -> Learning {
     grounds: vec![],
     concepts: vec![],
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations: vec![],
     matters: vec![],
@@ -256,7 +254,6 @@ async fn a_turns_words_end_no_row_and_a_confirmation_is_recorded_on_it() {
   let client = &served.client;
   let brain = brain(client, BrainKind::Agent, "account-a", "agent-a").await;
   let ending = |fixed| NewMemory {
-    release_condition: Some("orchard fence painted".to_owned()),
     schedule: None,
     fixed: Some(fixed),
     ..memory("Paint the orchard fence.")
@@ -535,7 +532,7 @@ fn of_shape_five(file: &[u8]) -> Vec<u8> {
   std::fs::write(&path, file).unwrap();
   let database = rusqlite::Connection::open(&path).unwrap();
   database
-    .execute_batch("ALTER TABLE memories DROP COLUMN fixed; UPDATE brain_file SET shape = 5;")
+    .execute_batch("ALTER TABLE memories ADD COLUMN recall_condition TEXT; ALTER TABLE memories ADD COLUMN release_condition TEXT; ALTER TABLE memories DROP COLUMN fixed; UPDATE brain_file SET shape = 5;")
     .unwrap();
   database.close().unwrap();
   let older = std::fs::read(&path).unwrap();

@@ -87,13 +87,9 @@ struct Ask<'a> {
   chat_template_kwargs: Kwargs,
 }
 
-/// The words a memory is asked with: its type, its text and its recall condition.
+/// The words a memory is asked with: its type and its text.
 pub fn asked(memory: &Memory) -> String {
-  let mut words = format!("Type: {}\nMemory: {}", memory.kind, memory.text.trim());
-  if let Some(condition) = &memory.recall_condition {
-    words.push_str(&format!("\nNeeded when: {}", condition.trim()));
-  }
-  words
+  format!("Type: {}\nMemory: {}", memory.kind, memory.text.trim())
 }
 
 /// An answer read: its first word yes or no, and the rest as the reason.

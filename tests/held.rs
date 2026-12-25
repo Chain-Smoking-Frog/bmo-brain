@@ -11,7 +11,7 @@ use bmo_brain_client::{
   Restoration, SubjectKey,
 };
 use bmo_brain_client::{MemoryMerge, MemoryMove, MemoryStatus};
-use support::{CONSOLE_TOKEN, Served, console, labels, refused, subject};
+use support::{CONSOLE_TOKEN, Served, TOKEN, console, labels, refused, subject};
 
 /// A row of one holder's set, as a declaration carries it.
 fn declared(key: &str, text: &str) -> DeclaredMemory {
@@ -26,11 +26,9 @@ fn declared(key: &str, text: &str) -> DeclaredMemory {
     }],
     importance: Some(8),
     valid_from: None,
-    recall_condition: Some("a turn asks about plans".to_owned()),
-    release_condition: None,
-    situations: None,
+    situations: Some(vec!["a turn asks about plans".to_owned()]),
+    always: Some(true),
     matters: None,
-    always: None,
     labels: labels(&[]),
   }
 }
@@ -77,8 +75,6 @@ fn learning(kind: &str, text: &str) -> bmo_brain_client::Learning {
     grounds: vec![],
     concepts: vec![],
     valid_from: None,
-    recall_condition: None,
-    release_condition: None,
     schedule: None,
     situations: vec![],
     matters: vec![],
@@ -426,8 +422,7 @@ async fn every_turn_is_handed_a_held_row_and_no_turn_ends_it() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = agent_brain(client, "account-a", "agent-a").await;
-  let mut rule = declared("routes-plans", "plans go to the holder, never elsewhere.");
-  rule.release_condition = Some("the holder is gone".to_owned());
+  let rule = declared("routes-plans", "plans go to the holder, never elsewhere.");
   declare(client, "holder-a", vec![rule]).await;
 
   // A turn that says none of the row's words is handed it: it stands in the core.
@@ -903,7 +898,7 @@ fn tied_declaration(text: &str, situations: Option<Vec<&str>>, always: Option<bo
 }
 
 #[tokio::test]
-async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_the_ties() {
+async fn a_declaration_ties_its_rows_to_the_nodes_it_names_and_declared_again_keeps_the_ties() {
   let served = Served::new().await;
   let client = &served.client;
   let brain = support::brain_of(client).await;
@@ -927,7 +922,7 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
       .find(|m| m.status == MemoryStatus::Active)
   };
 
-  // The older shape names no node and ties nothing.
+  // A row naming no node ties nothing.
   declare(tied_declaration("Close what you open.", None, None)).await;
   assert!(held(brain).await.unwrap().nodes.is_empty());
 
@@ -945,7 +940,7 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
   assert!(row.nodes.iter().all(|node| node.declared));
   assert_eq!(declare(tied).await.written, 0);
 
-  // Reworded in the older shape, the new row takes the ties over.
+  // Reworded with no node named, the new row takes the ties over.
   assert_eq!(declare(tied_declaration("Close all you open.", None, None)).await.written, 1);
   assert_eq!(tied_words(&held(brain).await.unwrap()), tied_words(&row));
 
@@ -953,10 +948,33 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
   let other = support::brain_for(client, "agent-b").await;
   assert_eq!(tied_words(&held(other).await.unwrap()), tied_words(&row));
 
-  // The newer shape replaces what the holder declared before.
+  // Naming nodes again replaces what the holder declared before.
   declare(tied_declaration("Close all you open.", Some(vec!["A task began."]), None)).await;
   assert_eq!(
     tied_words(&held(brain).await.unwrap()),
     [("A task began.".to_owned(), bmo_brain_client::Relation::Calls)]
   );
+}
+
+#[tokio::test]
+async fn a_declaration_carrying_a_recall_condition_is_refused_and_the_standing_row_is_left() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = support::brain_of(client).await;
+  declare(client, "holder-a", vec![declared("a.when", "Answer with the plan.")]).await;
+  let stood = client.memories(brain, &MemoriesQuery::default()).await.unwrap().items;
+
+  let body = serde_json::json!({ "heldBy": "holder-a", "memories": [
+    { "key": "a.when", "type": "situation", "text": "Answer otherwise.", "recallCondition": "a turn asks" }
+  ] });
+  let answer = reqwest::Client::new()
+    .post(format!("{}/declarations", served.base))
+    .bearer_auth(TOKEN)
+    .json(&body)
+    .send()
+    .await
+    .unwrap();
+
+  assert_eq!(answer.status().as_u16(), 400);
+  assert_eq!(client.memories(brain, &MemoriesQuery::default()).await.unwrap().items, stood);
 }

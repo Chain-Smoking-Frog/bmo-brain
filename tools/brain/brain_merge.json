@@ -30,20 +30,6 @@
       ],
       "minimum": 1,
       "maximum": 10
-    },
-    "recallCondition": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The older way of saying when it is needed, matched by its words; the one every merged row shares where none is given."
-    },
-    "releaseCondition": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "The older way of saying what ends it, which closes nothing; the one every merged row shares where none is given."
     }
   }
 }

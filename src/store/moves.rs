@@ -29,7 +29,7 @@ const MOVER: &str = "nodes-move";
 /// The types no move reads: a persona and a sheet are rendered whole, a name heads a person's sheet.
 const UNMOVED: [&str; 3] = ["persona", "sheet", "name"];
 
-/// The types a move ties but never merges: a merge keeps one row's type and condition alone.
+/// The types a move ties but never merges: a merge keeps one row's type alone.
 const UNMERGED: [&str; 2] = ["rule", "situation"];
 
 /// A node a proposal makes, named in its rows by `ref`.
@@ -103,8 +103,6 @@ pub struct Movable {
   pub id: i64,
   pub kind: String,
   pub text: String,
-  pub condition: Option<String>,
-  pub ending_condition: Option<String>,
   pub held: bool,
   /// Each subject's type and key.
   pub subjects: Vec<(String, String)>,
@@ -112,20 +110,18 @@ pub struct Movable {
 
 impl Movable {
   pub fn was(&self) -> String {
-    fingerprint(&self.text, self.condition.as_deref())
+    fingerprint(&self.text)
   }
 }
 
-fn fingerprint(text: &str, condition: Option<&str>) -> String {
+fn fingerprint(text: &str) -> String {
   let mut hash = Sha256::new();
   hash.update(text.as_bytes());
-  hash.update([0]);
-  hash.update(condition.unwrap_or_default().as_bytes());
   hash.finalize().iter().take(12).map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn row_fingerprint(row: &MemoryRow) -> String {
-  fingerprint(&row.text, row.recall_condition.as_deref())
+  fingerprint(&row.text)
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -157,8 +153,6 @@ struct Read {
   #[sqlx(rename = "type")]
   kind: String,
   text: String,
-  recall_condition: Option<String>,
-  release_condition: Option<String>,
   held: bool,
   subject_types: Vec<String>,
   subject_keys: Vec<String>,
@@ -248,7 +242,7 @@ impl Store {
   /// These memories of a brain as a proposal reads them, in the order named.
   pub(crate) async fn movable_of(&self, brain_id: i64, ids: &[i64]) -> Held<Vec<Movable>> {
     let rows: Vec<Read> = sqlx::query_as(
-      "SELECT m.id, m.type, m.text, m.recall_condition, m.release_condition, m.held_by IS NOT NULL AS held, \
+      "SELECT m.id, m.type, m.text, m.held_by IS NOT NULL AS held, \
        ARRAY(SELECT s.type FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
          WHERE ms.memory_id = m.id ORDER BY s.id) AS subject_types, \
        ARRAY(SELECT s.key FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
@@ -266,8 +260,6 @@ impl Store {
           id: row.id,
           kind: row.kind,
           text: row.text,
-          condition: row.recall_condition,
-          ending_condition: row.release_condition,
           held: row.held,
           subjects: row.subject_types.into_iter().zip(row.subject_keys).collect(),
         })
@@ -358,8 +350,6 @@ impl Store {
           id: row.id,
           kind: row.kind,
           text: row.text,
-          condition: row.recall_condition,
-          ending_condition: row.release_condition,
           held: false,
           subjects: Vec::new(),
         };
@@ -603,8 +593,6 @@ impl Store {
         "step": "row",
         "type": stands.kind,
         "typeAfter": retyped,
-        "recallCondition": stands.recall_condition,
-        "releaseCondition": stands.release_condition,
         "links": had,
         "added": ties,
         "subjects": added,
@@ -656,8 +644,6 @@ impl Store {
       text: keep.text.clone(),
       layer_id: keep.layer_id,
       labels: Some(keep.labels.0.clone()),
-      recall_condition: keep.recall_condition.clone(),
-      release_condition: keep.release_condition.clone(),
       actor_name: MOVER.to_owned(),
       ..Default::default()
     };
