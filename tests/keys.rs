@@ -141,53 +141,6 @@ async fn a_key_stands_for_its_own_units_set_alone() {
 }
 
 #[tokio::test]
-async fn the_channel_media_and_tool_units_declare_their_sets_and_paint_alone_reads_brains() {
-  let account = Account::new().await;
-  let lines = bmo_brain::chain::designed().unwrap();
-  let units = ["telegram", "eye", "song", "explorer", "paint", "news", "stock-index"];
-
-  for unit in units {
-    let held: Vec<String> = lines
-      .iter()
-      .filter(|line| line.subject == format!("service:{unit}"))
-      .flat_map(|line| {
-        // The stand-in answers by exact pair, so an editor is written as the viewer it also is.
-        [line.relation.as_str(), "viewer"].map(|relation| format!("{relation} {}", line.object))
-      })
-      .collect();
-    let held: Vec<&str> = held.iter().map(String::as_str).collect();
-
-    account.knows(&format!("key-{unit}"), unit, &held);
-  }
-
-  let served = Served::keyed(&account.address).await;
-  served
-    .client
-    .brain_add(&NewBrain {
-      account_key: "account-a".to_owned(),
-      agent_key: "agent-a".to_owned(),
-      name: None,
-      kind: Some(BrainKind::Agent),
-      listed: None,
-    })
-    .await
-    .unwrap();
-
-  for unit in units {
-    let key = format!("key-{unit}");
-    let mut set = declaration(unit);
-    set["memories"][0]["key"] = json!(format!("when-{unit}"));
-    let said = call(&served, reqwest::Method::POST, "/declarations", &key, Some(set)).await;
-
-    assert!(said < 300, "{unit}: {said}");
-
-    let read = call(&served, reqwest::Method::GET, "/brains", &key, None).await;
-
-    assert_eq!(read, if unit == "paint" { 200 } else { 403 }, "{unit}");
-  }
-}
-
-#[tokio::test]
 async fn a_caller_is_asked_about_under_the_brains_own_key_where_it_holds_one() {
   let account = Account::new().await;
 
@@ -261,27 +214,6 @@ fn each_route_asks_the_object_of_its_kind() {
 }
 
 #[test]
-fn each_unit_that_declares_a_set_is_given_the_declarations() {
-  let lines = bmo_brain::chain::designed().expect("relations.toml reads");
-  let need = asked(&Method::POST, "/declarations");
-  let units = [
-    "drive", "mail", "note", "project", "schedule", "work", "research", "review", "voice", "theater",
-    "house",
-  ];
-
-  for unit in units {
-    let subject = format!("service:{unit}");
-    let given = lines
-      .iter()
-      .filter(|line| {
-        line.subject == subject && line.relation == need.relation && line.object == need.object.as_str()
-      })
-      .count();
-    assert_eq!(given, 1, "{unit} holds {given} lines on {}", need.object.as_str());
-  }
-}
-
-#[test]
 fn the_agency_unit_reads_the_brains_health() {
   let lines = bmo_brain::chain::designed().expect("relations.toml reads");
   let given = lines
@@ -316,6 +248,7 @@ fn the_declared_relations_stand_inside_the_brains_own_namespace() {
     let subject_ok = line.subject == "system:root"
       || line.subject == "public:anyone"
       || line.subject == "user:*"
+      || line.subject == "service:?"
       || line.subject.strip_prefix("service:").is_some_and(|unit| {
         !unit.is_empty()
           && unit
@@ -329,6 +262,25 @@ fn the_declared_relations_stand_inside_the_brains_own_namespace() {
         || ["brain/stream:events", "brain/health:root"].contains(&line.object.as_str()),
       "{} is not an object a route asks",
       line.object
+    );
+  }
+}
+
+// One line missing stops every attached service that asks for it at once.
+#[test]
+fn every_right_an_attached_service_may_ask_for_is_open() {
+  let lines = bmo_brain::chain::designed().expect("relations.toml reads");
+
+  for (relation, object) in [
+    ("editor", "brain/brain:*"),
+    ("editor", "brain/declaration:*"),
+    ("viewer", "brain/stream:events"),
+  ] {
+    assert!(
+      lines
+        .iter()
+        .any(|line| line.subject == "service:?" && line.relation == relation && line.object == object),
+      "{relation} {object} is not open"
     );
   }
 }
