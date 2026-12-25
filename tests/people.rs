@@ -344,7 +344,7 @@ async fn the_people_of_a_room_are_read_by_every_name_with_no_row_of_another_room
   let served = Served::new().await;
   let client = &served.client;
   let brain = brain_for(client, "agent-a").await;
-  let [first, second, third, agent] = ["1", "2", "3", "4"].map(person);
+  let [first, second, third, agent, fourth] = ["1", "2", "3", "4", "5"].map(person);
   let elsewhere = SubjectKey {
     kind: "room".to_owned(),
     key: "9".to_owned(),
@@ -361,9 +361,18 @@ async fn the_people_of_a_room_are_read_by_every_name_with_no_row_of_another_room
   noted(client, brain, "name", "agent-a", std::slice::from_ref(&agent)).await;
   noted(client, brain, "name", "Answers to \"마루\".", std::slice::from_ref(&agent)).await;
 
+  // A given name that ends as an honorific does.
+  noted(client, brain, "name", "김다형", std::slice::from_ref(&fourth)).await;
+
   // The name the two persons share is answered for both.
   let styled_person = entry("1", &["보리 누나", "보리", "김 가람", "가람"], &[styled]);
-  let outside = vec![styled_person.clone(), entry("3", &["보리"], &[]), entry("2", &["보리"], &[])];
+  let full = entry("5", &["김다형", "김다", "다형"], &[]);
+  let outside = vec![
+    styled_person.clone(),
+    entry("3", &["보리"], &[]),
+    entry("2", &["보리"], &[]),
+    full.clone(),
+  ];
   assert_eq!(addressed(client, brain, None).await, outside);
   assert_eq!(addressed(client, brain, Some("7")).await, outside, "a room never written to");
 
@@ -372,6 +381,7 @@ async fn the_people_of_a_room_are_read_by_every_name_with_no_row_of_another_room
     entry("3", &["보리", "대장님", "대장"], &[hidden]),
     styled_person,
     entry("2", &["보리"], &[]),
+    full,
   ];
   assert_eq!(addressed(client, brain, Some("9")).await, there);
 

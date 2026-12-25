@@ -26,7 +26,8 @@ const NAME_WORDS_MOST: usize = 4;
 const QUOTED_WORDS_MOST: usize = 2;
 
 /// The common Korean family names of one syllable.
-const SURNAMES: &str = "김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노";
+const SURNAMES: &str =
+  "김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우구민류나진지엄";
 
 /// The words between quotation marks; an apostrophe within a word opens none.
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| {
@@ -71,9 +72,8 @@ impl Gathered {
     }
     self.call(written);
     self.call(bare);
-    if bare == written
-      && let Some(given) = given_name(written).filter(|given| !without_honorifics(given).is_empty())
-    {
+    // Taken from the name as written: a given name may itself end as an honorific does.
+    if let Some(given) = given_name(written).filter(|given| !without_honorifics(given).is_empty()) {
       self.call(given);
     }
   }
