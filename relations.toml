@@ -26,18 +26,6 @@ object = "brain/brain:*"
 why = "The receiver recalls memories for a room's turn and reads the brains that turn names."
 
 [[relation]]
-subject = "service:calendar"
-relation = "editor"
-object = "brain/brain:*"
-why = "The calendar reads and writes the memories it keeps in an agent's brain."
-
-[[relation]]
-subject = "service:calendar"
-relation = "viewer"
-object = "brain/stream:events"
-why = "The calendar follows the events of the brains it keeps a realm's events in."
-
-[[relation]]
 subject = "service:web"
 relation = "editor"
 object = "brain/brain:*"
@@ -86,12 +74,6 @@ object = "brain/anchor:*"
 why = "The receiver keeps its own times in the brain, which promises stand near."
 
 [[relation]]
-subject = "service:calendar"
-relation = "editor"
-object = "brain/anchor:*"
-why = "The calendar keeps its events' times in the brain, which promises stand near."
-
-[[relation]]
 subject = "service:brain"
 relation = "viewer"
 object = "brain/health:root"
@@ -116,52 +98,10 @@ object = "brain/declaration:*"
 why = "The agency unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
 
 [[relation]]
-subject = "service:approval"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The approval unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:arbiter"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The arbiter unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:artifact"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The artifact unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:attendance"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The attendance unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
 subject = "service:brain"
 relation = "editor"
 object = "brain/declaration:*"
 why = "The brain unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:cache-siren"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The cache-siren unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:cache-warmer"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The cache-warmer unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:calendar"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The calendar unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
 
 [[relation]]
 subject = "service:gate"
@@ -174,12 +114,6 @@ subject = "service:job"
 relation = "editor"
 object = "brain/declaration:*"
 why = "The job unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:node"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The node unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
 
 [[relation]]
 subject = "service:pocket"
@@ -198,60 +132,6 @@ subject = "service:testbed"
 relation = "editor"
 object = "brain/declaration:*"
 why = "The testbed unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:telegram"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The telegram unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:eye"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The eye unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:song"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The song unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:explorer"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The explorer unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:paint"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The paint unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:news"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The news unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:stock-index"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The stock-index unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:paint"
-relation = "editor"
-object = "brain/brain:*"
-why = "The paint tool keeps the subjects it draws and their memories in an agent's brain."
-
-[[relation]]
-subject = "service:attendance"
-relation = "editor"
-object = "brain/brain:*"
-why = "The attendance writes and reads the organisation brains."
 
 [[relation]]
 subject = "service:gate"
@@ -280,70 +160,28 @@ why = "The gate watches the events of the brains it reads."
 # no relation: no call asks as `system:root` for `brain/stream:events`: the console reads the stream under its key, on the
 #   `service:web` line, or under the console's token until the item that removes it.
 
-# --- #4926
+# What a service that attaches may ask for (bmo-app-sdk's docs/attach.md, 「Rights a service asks」).
 
 [[relation]]
-subject = "service:drive"
+subject = "service:?"
 relation = "editor"
-object = "brain/declaration:*"
-why = "The drive unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+object = "brain/brain:*"
+why = "A service that asks for it reads and writes brains."
 
 [[relation]]
-subject = "service:mail"
+subject = "service:?"
 relation = "editor"
 object = "brain/declaration:*"
-why = "The mail unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+why = "A service that asks for it declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
 
 [[relation]]
-subject = "service:note"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The note unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+subject = "service:?"
+relation = "viewer"
+object = "brain/stream:events"
+why = "A service that asks for it follows the brain's events."
 
 [[relation]]
-subject = "service:project"
+subject = "service:?"
 relation = "editor"
-object = "brain/declaration:*"
-why = "The project unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:schedule"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The schedule unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:work"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The work unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:research"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The research unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:review"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The review unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:voice"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The voice unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:theater"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The theater unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
-
-[[relation]]
-subject = "service:house"
-relation = "editor"
-object = "brain/declaration:*"
-why = "The house unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+object = "brain/anchor:*"
+why = "A service that asks for it keeps its own times in the brain, which promises stand near."
