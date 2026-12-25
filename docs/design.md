@@ -1189,6 +1189,7 @@ a `pending` row does not ring, and an org brain takes none.
   reading on as well. Once its own turn is over, a signal held back and judged so stays so until it rings or is let go
   of, as where an edit moves its rule's `until` to before it happened, through every other edit, skip and pause,
   whatever day its turn then falls on; before that, an edit whose `except` takes out the day of its own turn drops it.
+  One not judged so is judged again as the schedule changes, and a change made on a day of `except` may let go of it.
   So a signal may ring on a day of `except`. Such a turn spends a `count` as any other does, and a rule that rings
   once takes it where it rings sooner than the others, or where none stands.
 - **Signals a rule waits for together are judged by the day of the last of their own turns,** whatever day the turn of
@@ -1210,11 +1211,14 @@ a `pending` row does not ring, and an org brain takes none.
   taken only where none was heard of in time for it, or where the turn of those that were does not ring: `except`
   drops it, for a rule that waits for several signals the one they give together, or it went by untold, as in a pause,
   or an edit past that `by` moved it, and the late one is held back. The deadline rings only where, as it rings, one
-  the rule waits for has not been heard of in time, never because the turn of those that were does not. The promise's
-  row keeps when each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts
-  from the moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
+  the rule waits for has not been heard of in time, never because the turn of those that were does not; once it rang, it
+  is the rule's one turn, and a signal told of afterwards rings nothing. The promise's row
+  keeps when each signal told late rang, and the one turn of a rule that rings once, so a promise near it counts from
+  the moment it rang; a row that does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from. The promise's row keeps which rang, and those have spent it
-  wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A row an
+  wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A turn
+  `except` drops, or one read past unrung, takes a place too, save where a deadline that rang has it, so the rule may
+  ring fewer times than its `count`, and a signal held back whose turn counts after those places may not ring. A row an
   earlier version wrote does not say which rang, and one whose signals were let go of after their seven days says it
   no more. Then only the number of tellings is known: as many of the turns that are over have spent it, none that
   `except` drops and none still to come. A promise near the rule does not ring for one of those that the `count` had
