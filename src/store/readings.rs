@@ -102,6 +102,22 @@ pub(super) struct Candidate {
 pub(super) struct Scored {
   pub(super) lineage: i64,
   pub(super) signals: Signals,
+  /// Whether the checked ask closest to the turn verified it.
+  pub(super) verified: bool,
+}
+
+/// The rows cut to the places of a reading, in the order they stand: the verified ones first take them, then the
+/// others.
+pub(super) fn reading_places<T>(rows: &mut Vec<T>, most: i64, verified: impl Fn(&T) -> bool) {
+  let most = usize::try_from(most.max(0)).unwrap_or(0);
+  let mut marked = rows.iter().filter(|row| verified(row)).count().min(most);
+  let mut others = most - marked;
+  rows.retain(|row| {
+    let left = if verified(row) { &mut marked } else { &mut others };
+    let kept = *left > 0;
+    *left = left.saturating_sub(1);
+    kept
+  });
 }
 
 /// What a reading is asked of one ask.
@@ -436,7 +452,7 @@ impl Store {
     Ok(true)
   }
 
-  /// The first `most` of the scored rows by score, those the answer did not rank asked of the reranker now,
+  /// The `most` of the scored rows a reading judges, verified ones first, ordered by score, those the answer did not rank asked of the reranker now,
   /// `rank_turn` to an ask and one ask of the process at a time; each with the text its live row has.
   async fn best(
     &self,
@@ -477,11 +493,10 @@ impl Store {
     }
     let by = |row: &Scored| score(&self.rules, &row.signals);
     scored.sort_by(|a, b| by(b).total_cmp(&by(a)));
-    let most = usize::try_from(most.max(0)).unwrap_or(0);
+    reading_places(&mut scored, most, |row| row.verified);
     Ok(
       scored
         .iter()
-        .take(most)
         .map(|row| Candidate {
           lineage: row.lineage,
           kind: live[&row.lineage].kind.clone(),

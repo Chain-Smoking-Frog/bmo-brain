@@ -253,6 +253,42 @@ async fn a_row_the_answer_did_not_rank_is_ranked_for_the_reading_and_comes_to_th
   assert_eq!(needed, [barn]);
 }
 
+#[tokio::test]
+async fn a_verified_row_takes_the_reading_place_of_one_that_scores_above_it() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["car", "barn"]).await);
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    recall_ms: 60_000,
+    read_rows_quiet: 1,
+    ..Rules::default()
+  };
+  let served = Served::reading(gateway.config("stand-in"), chat.config(), rules).await;
+  let brain = brain_of(&served.client).await;
+  added(&served, brain, "fact", "The car is in the shed.").await;
+  let barn = added(&served, brain, "fact", "A barn owl nests by the far field.").await;
+  recalled(&served.client, brain, &turn("session-a", "where is the car")).await;
+  readings_ended(&served, 1).await;
+  // As a check of that ask leaves it.
+  sqlx::query("UPDATE asks SET needed = '{}', verified = ARRAY[$1::bigint]")
+    .bind(barn)
+    .execute(&served.store.pool)
+    .await
+    .unwrap();
+  served.store.load_vectors().await.unwrap();
+
+  // Other words, so the ask takes no earlier reading's result.
+  let answer = recalled(&served.client, brain, &turn("session-b", "where is the car now")).await;
+  readings_ended(&served, 2).await;
+
+  assert_eq!(answer.chosen.last().unwrap().memory_id, barn, "{:?}", answer.chosen);
+  let needed: Vec<i64> =
+    sqlx::query_scalar("SELECT unnest(needed) FROM asks WHERE session_key = 'session-b'")
+      .fetch_all(&served.store.pool)
+      .await
+      .unwrap();
+  assert_eq!(needed, [barn]);
+}
+
 /// How many asks each reading came to: read, and given up.
 fn readings(served: &Served) -> (i64, i64) {
   let health = served.store.recall_health();

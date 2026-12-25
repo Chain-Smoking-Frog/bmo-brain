@@ -31,7 +31,7 @@ async fn added(client: &BrainClient, brain: i64, kind: &str, text: &str, about: 
   client.memory_add(brain, &memory).await.unwrap().id
 }
 
-async fn tended(client: &BrainClient, brain: i64) -> Tending {
+pub(crate) async fn tended(client: &BrainClient, brain: i64) -> Tending {
   client.tend(brain).await.unwrap();
   let from = std::time::Instant::now();
   loop {

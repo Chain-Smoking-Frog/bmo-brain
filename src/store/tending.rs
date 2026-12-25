@@ -430,7 +430,7 @@ impl Store {
     let mut rules = self.rules.clone();
     rules.recall_nearest = rules.check_nearest;
     rules.score_candidates = rules.check_nearest;
-    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, i64::MAX, true).await?;
+    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, true).await?;
     let mut pool: BTreeSet<i64> = wide.into_iter().collect();
     pool.extend(self.nearest_by_each(brain_id, &ask.words).await?);
     let handed: Vec<i64> = self.lineages_live(brain_id, &ask.handed).await?;
@@ -492,6 +492,9 @@ impl Store {
         vectors
       }
     };
+    if !needed.is_empty() {
+      self.experience.keep_checked(brain_id, ask_id, vectors.clone(), self.rules.checks_kept);
+    }
     self.experience.keep(brain_id, ask_id, vectors, self.rules.asks_kept);
 
     let missing: Vec<i64> = needed.iter().copied().filter(|one| !ask.handed.contains(one)).collect();
@@ -502,9 +505,7 @@ impl Store {
     if missing.is_empty() {
       return Ok(checked);
     }
-    let (top, _) = self
-      .reached_by(brain_id, self.rules.clone(), &replay, self.rows_to_read(), false)
-      .await?;
+    let (top, _) = self.reached_by(brain_id, self.rules.clone(), &replay, false).await?;
     let top: BTreeSet<i64> = sqlx::query_scalar("SELECT lineage_id FROM memories WHERE id = ANY($1)")
       .bind(top)
       .fetch_all(&self.pool)
@@ -551,24 +552,27 @@ impl Store {
     Ok(replay)
   }
 
-  /// The searched rows a recall by these rules hands this ask, at most `most`, and the rows it hands whatever
-  /// their score. `gathering` reads every row the words or nodes match and asks no reranker.
+  /// The searched rows a recall by these rules reaches for this ask, and the rows it hands whatever their score.
+  /// `gathering` reads every row the words or nodes match, under no floor, and asks no reranker; otherwise the
+  /// rows are those a reading would judge while another ask waits.
   async fn reached_by(
     &self,
     brain_id: i64,
     mut rules: super::Rules,
     ask: &RecallAsk,
-    most: i64,
     gathering: bool,
   ) -> Result<(Vec<i64>, BTreeSet<i64>), String> {
     // A check reads all a recall would reach, however long that takes.
     rules.recall_ms = 60_000;
-    rules.recall_floor = f64::MIN;
-    rules.recall_rows = most;
+    if gathering {
+      rules.recall_floor = f64::MIN;
+      rules.recall_rows = i64::MAX;
+    }
     let mut store = self.clone();
     store.rules = rules;
     store.readings = Arc::default();
     store.gathering = gathering;
+    store.measuring = !gathering;
     if gathering {
       store.reranker = Arc::new(super::rerank::Reranker::new(None));
     }

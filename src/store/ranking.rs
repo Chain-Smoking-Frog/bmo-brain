@@ -48,6 +48,8 @@ pub(super) struct Weighed {
   pub(super) old_road: bool,
   /// How like the turn a past ask was that needed it, where one close to the turn did.
   pub(super) recalled: Option<f64>,
+  /// Whether the checked ask closest to the turn verified it.
+  pub(super) verified: bool,
 }
 
 impl Weighed {
@@ -223,6 +225,7 @@ impl Store {
       led: false,
       old_road: false,
       recalled: None,
+      verified: false,
     }
   }
 
@@ -275,7 +278,7 @@ impl Store {
 
   /// These rows cut to the `score_candidates` an ask with a vector scores: those near it in meaning or needed by
   /// a past ask close to it, the first by the score `by_score` orders them in, then, where places are left, the
-  /// most active of the others.
+  /// most active of the others. A verified row stands past them.
   pub(super) fn shortlist(&self, standing: &mut Vec<Weighed>, by_score: impl FnOnce(&mut [Weighed])) {
     let most = usize::try_from(self.rules.score_candidates.max(0)).unwrap_or(0);
     // Parted before any scoring, which gives every row holding a vector its cosine.
@@ -288,7 +291,7 @@ impl Store {
     let mut place = 0;
     near.retain(|weighed| {
       place += 1;
-      place <= most || self.gathering && weighed.matched()
+      place <= most || weighed.verified || self.gathering && weighed.matched()
     });
     *standing = near;
   }

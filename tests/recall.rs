@@ -1030,6 +1030,7 @@ async fn the_health_answer_carries_no_rule_an_earlier_client_does_not_know() {
     "read_keep_ms",
     "read_wait_ms",
     "read_retry_ms",
+    "checks_kept",
   ] {
     assert!(!rules.contains_key(added), "{added}");
   }

@@ -18,7 +18,7 @@ use super::matching::{Matched, Nodes, Turned, UNTIED, instruction};
 use super::misses::Asked;
 use super::ranking::{DAY_MS, Weighed, active_before};
 use super::reading::{Offering, Reading};
-use super::readings::{Likeness, Question, Scored, Waiting};
+use super::readings::{Likeness, Question, Scored, Waiting, reading_places};
 use super::recalls::{Progress, Stage, Watch};
 use super::rules::Rules;
 use super::score::{Signals, score};
@@ -1094,6 +1094,7 @@ impl Store {
       }
       for weighed in &mut standing {
         weighed.recalled = close.get(&weighed.memory.lineage_id).copied();
+        weighed.verified = recollection.verified(weighed.memory.lineage_id);
       }
     }
     let given = Given {
@@ -1262,7 +1263,8 @@ impl Store {
     });
   }
 
-  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut;
+  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut, or,
+  /// measuring, those a reading would not judge;
   /// answers every one of them, cut or not, for the reading that follows.
   fn by_score(
     &self,
@@ -1278,10 +1280,16 @@ impl Store {
       .map(|weighed| Scored {
         lineage: weighed.memory.lineage_id,
         signals: signals(&self.rules, weighed, situation, past, at),
+        verified: weighed.verified,
       })
       .collect();
-    standing.retain(|weighed| weighed.score.is_some_and(|score| score >= self.rules.recall_floor));
-    standing.truncate(usize::try_from(self.rules.recall_rows.max(0)).unwrap_or(0));
+    if self.measuring {
+      let most = self.rules.read_rows_quiet.min(self.rules.read_rows_busy);
+      reading_places(standing, most, |weighed| weighed.verified);
+    } else {
+      standing.retain(|weighed| weighed.score.is_some_and(|score| score >= self.rules.recall_floor));
+      standing.truncate(usize::try_from(self.rules.recall_rows.max(0)).unwrap_or(0));
+    }
     scored
   }
 
