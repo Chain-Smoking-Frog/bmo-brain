@@ -578,14 +578,16 @@ impl<'a, 'b> Listening<'a, 'b> {
     self.rests(self.given(awaited.stand))
   }
 
-  /// Where its turn stands among those a rule that rings once takes one of: one heard of past the deadline comes
-  /// last, and before those one `except` drops.
-  fn place(&self, awaited: &Awaited) -> (bool, bool, i64) {
+  /// Where its turn stands among those a rule that rings once takes one of: one `except` drops comes last.
+  fn place(&self, awaited: &Awaited) -> (bool, i64) {
     let turn = self.given(awaited.stand);
-    let missed = self
-      .deadline()
-      .is_some_and(|by| awaited.heard.earliest.unwrap_or(awaited.heard.at) > by);
-    (missed, self.rung(turn).is_none(), self.rests(turn))
+    (self.rung(turn).is_none(), self.rests(turn))
+  }
+
+  /// Whether it was heard of past the deadline.
+  fn missed(&self, awaited: &Awaited) -> bool {
+    let heard = awaited.heard.earliest.unwrap_or(awaited.heard.at);
+    self.deadline().is_some_and(|by| heard > by)
   }
 
   fn deadline(&self) -> Option<i64> {
@@ -621,15 +623,22 @@ impl<'a, 'b> Listening<'a, 'b> {
     !missed && self.rests((turn.at, turn.moves)) >= told
   }
 
-  /// What a rule that rings once rings for: of each signal it waits for the one whose turn comes first, those told in
-  /// time in the order they happened, and one whose turn `except` drops or that missed the deadline after every other;
-  /// none while one was not heard.
+  /// What a rule that rings once rings for; none while a signal it waits for was not heard. One that missed the deadline
+  /// is taken only where no other was heard, or where `except` drops the turn the others give.
   fn firsts(&self) -> Option<Vec<&Awaited>> {
+    let in_time = self.earliest(true)?;
+    let rings = joint(&in_time).is_some_and(|stand| self.rung(self.given(stand)).is_some());
+    if rings { Some(in_time) } else { self.earliest(false) }
+  }
+
+  /// Of each signal the one whose turn comes first, those told in time in the order they happened, and one whose turn
+  /// `except` drops after every other; with `by`, one that missed the deadline after those.
+  fn earliest(&self, by: bool) -> Option<Vec<&Awaited>> {
     let first = |heard: &'_ Vec<Awaited>| {
       let in_time = heard.iter().position(|awaited| awaited.stand.floor.is_none());
       let late = |at: &usize| heard[*at].stand.floor.is_some();
       let places = in_time.into_iter().chain((0..heard.len()).filter(late));
-      places.min_by_key(|at| self.place(&heard[*at]))
+      places.min_by_key(|at| (by && self.missed(&heard[*at]), self.place(&heard[*at])))
     };
     self.found.iter().map(|heard| heard.get(first(heard)?)).collect()
   }
@@ -638,7 +647,7 @@ impl<'a, 'b> Listening<'a, 'b> {
   fn complete(&self) -> Option<(i64, Given)> {
     let firsts = self.firsts()?;
     let counted = firsts.iter().map(|awaited| awaited.heard.at).max()?;
-    let stand = firsts.iter().map(|awaited| awaited.stand).reduce(Stand::later)?;
+    let stand = joint(&firsts)?;
     let ids: Vec<_> = firsts.iter().map(|awaited| awaited.heard.id.as_str()).collect();
     let (at, moves) = self.given(stand);
     let order = stand.order;
@@ -673,6 +682,11 @@ impl<'a, 'b> Listening<'a, 'b> {
       moves,
     })
   }
+}
+
+/// Where the one turn of signals waited for together may stand.
+fn joint(set: &[&Awaited]) -> Option<Stand> {
+  set.iter().map(|awaited| awaited.stand).reduce(Stand::later)
 }
 
 /// The signals held back that the rule listens for, each with its turn: the last moment there is while another signal
@@ -742,9 +756,11 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
     if let Some(count) = scan.schedule.rules[reading.index].count {
       let read = scan.context.cursor().unwrap_or(i64::MIN).max(reading.after);
       let past = |turn: &Given| listening.rung((turn.at, turn.moves)).is_none_or(|at| at <= read);
-      // A row an earlier version wrote says how many it told, not which: as many of those gone by.
+      // How many were told and not which, on a row an earlier version wrote or once its signals were let go of: as many
+      // of the turns that rang by now.
       let told = usize::try_from(scan.context.told(reading.index).count).unwrap_or(usize::MAX);
-      let gone = |turn: &&mut Given| turn.moves != Moves::Rung && past(turn);
+      let rung = |turn: &Given| listening.rung((turn.at, turn.moves)).is_some_and(|at| at <= read);
+      let gone = |turn: &&mut Given| turn.moves != Moves::Rung && rung(turn);
       for turn in turns.iter_mut().filter(gone).take(told.saturating_sub(rang.len())) {
         turn.at = listening.rests((turn.at, turn.moves));
         turn.moves = Moves::Rung;
