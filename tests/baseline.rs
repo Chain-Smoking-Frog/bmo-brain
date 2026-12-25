@@ -381,3 +381,53 @@ async fn the_migrations_after_the_baseline_change_no_row_beyond_the_imported_clo
     ]
   );
 }
+
+#[tokio::test]
+async fn a_situation_row_of_before_becomes_a_rule_and_none_is_tied_to_every_turn() {
+  let bare = Bare::blank().await;
+  let mut db = bare.connect().await;
+  let baseline = MIGRATOR.iter().next().unwrap();
+  sqlx::raw_sql(BASELINE).execute(&mut db).await.unwrap();
+  sqlx::raw_sql(RECORD).execute(&mut db).await.unwrap();
+  sqlx::query(
+    "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+     VALUES ($1, $2, TRUE, $3, 1)",
+  )
+  .bind(baseline.version)
+  .bind(baseline.description.as_ref())
+  .bind(baseline.checksum.as_ref())
+  .execute(&mut db)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO brains (account_key, agent_key, name, created_at) VALUES ('account-a', 'agent-a', 'a', 1)",
+  )
+  .execute(&mut db)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO memories (brain_id, type, text, status, lineage_id, valid_from, importance, actor_name, labels, \
+     created_at, recall_condition) SELECT id, 'situation', t.text, t.status, 0, 1, 5, 'writer-a', '{}', 1, \
+     t.condition FROM brains, (VALUES ('Open the gate.', 'active', 'a cart arrives'), \
+     ('Keep it shut.', 'active', NULL), ('Ring once.', 'superseded', NULL)) AS t(text, status, condition)",
+  )
+  .execute(&mut db)
+  .await
+  .unwrap();
+
+  Store::over(bare.pool().await).migrate().await.unwrap();
+
+  let types: Vec<(bool, String)> =
+    sqlx::query_as("SELECT DISTINCT node, type FROM memories ORDER BY node, type")
+      .fetch_all(&mut db)
+      .await
+      .unwrap();
+  assert_eq!(types, [(false, "rule".to_owned()), (true, "situation".to_owned())]);
+  let tied: Vec<String> = sqlx::query_scalar(
+    "SELECT n.text FROM memory_links l JOIN memories n ON n.id = l.node_id WHERE l.relation = 'calls'",
+  )
+  .fetch_all(&mut db)
+  .await
+  .unwrap();
+  assert_eq!(tied, ["a cart arrives"]);
+}

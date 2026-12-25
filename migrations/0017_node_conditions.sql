@@ -72,6 +72,10 @@ SELECT e.memory_id, n.id, 'calls', false
   JOIN public.memories n ON n.brain_id = e.brain_id AND n.key = 'node:always' AND n.status = 'active'
 ON CONFLICT (memory_id, node_id, relation) DO UPDATE SET moved = false;
 
+-- A situation row of before is a rule. Only now, so that none gained the tie of every turn above: a room's row
+-- so tied would stand in every room.
+UPDATE public.memories SET type = 'rule' WHERE type = 'situation' AND NOT node;
+
 INSERT INTO public.node_phrasings (node_id, text)
 SELECT id, text FROM public.memories
  WHERE node AND status = 'active'
