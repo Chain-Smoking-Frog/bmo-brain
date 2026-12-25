@@ -1620,6 +1620,48 @@ async fn a_turn_except_drops_costs_no_other_signal_its_ring() {
   }
 }
 
+/// Nor does a signal held back whose turn `except` drops, once the turn of the one told in time went by in a pause.
+#[tokio::test]
+async fn a_turn_except_drops_costs_no_other_signal_held_back_its_ring() {
+  let world = World::new().await;
+  let on = json!({ "on": { "event": "deployed" }, "start": "2020-01-01T00:00" });
+  let value = json!({
+    "rules": [on, once("2090-01-30T09:00")["rules"][0]],
+    "except": [{ "weekdays": ["monday"] }],
+    "shift": "after",
+    "country": "KR",
+  });
+  let promise = world.promise("Look at the deployment", value).await;
+  let settled = moment(1, "09:00");
+  world.read_back_to(settled, moment(8, "09:30")).await;
+  world.signal("in time", "deployed", vec![], moment(8, "10:00"), None).await;
+  world.read_back_to(settled, moment(8, "11:00")).await;
+  world.signal("dropped", "deployed", vec![], moment(8, "09:00"), None).await;
+  world.signal("late", "deployed", vec![], moment(7, "14:00"), None).await;
+  world.paused(promise, moment(9, "12:00")).await;
+
+  let clocks = ["12:00", "13:59", "14:00", "23:00"].map(|clock| moment(9, clock));
+  assert_eq!(world.told_by(&clocks).await, [0, 0, 1, 1]);
+}
+
+/// A signal told of past the deadline is no reason to have missed it where another was told in time.
+#[tokio::test]
+async fn a_signal_told_past_the_deadline_costs_no_other_signal_its_ring() {
+  let world = World::new().await;
+  let offset = json!({ "days": 1, "hours": 5 });
+  let on = json!({ "event": "deployed", "by": "2090-01-05T12:00", "offset": offset });
+  let rules = json!([{ "on": on, "start": "2020-01-01T00:00" }, once("2090-01-30T09:00")["rules"][0]]);
+  world.promise("Look at the deployment", json!({ "rules": rules })).await;
+  let settled = moment(1, "09:00");
+  world.read_back_to(settled, moment(5, "01:00")).await;
+  world.signal("in time", "deployed", vec![], moment(5, "02:00"), None).await;
+  world.read_back_to(settled, moment(6, "03:00")).await;
+  world.signal("late", "deployed", vec![], moment(4, "21:00"), None).await;
+
+  let clocks = ["06:59", "07:00", "23:00"].map(|clock| moment(6, clock));
+  assert_eq!(world.told_by(&clocks).await, [0, 1, 1]);
+}
+
 #[tokio::test]
 async fn a_count_is_spent_by_what_rings_alone() {
   let shifted = |on: Value| {

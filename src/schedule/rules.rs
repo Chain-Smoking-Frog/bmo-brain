@@ -578,6 +578,18 @@ impl<'a, 'b> Listening<'a, 'b> {
     self.rests(self.given(awaited.stand))
   }
 
+  /// Where its turn stands among those a rule that rings once takes one of: one heard of past the deadline comes
+  /// last, and before those one `except` drops.
+  fn place(&self, awaited: &Awaited) -> (bool, bool, i64) {
+    let turn = self.given(awaited.stand);
+    let missed = self.deadline().is_some_and(|by| awaited.heard.at > by);
+    (missed, self.rung(turn).is_none(), self.rests(turn))
+  }
+
+  fn deadline(&self) -> Option<i64> {
+    self.on.by.map(|by| times::instant(self.zone, by.0))
+  }
+
   /// Whether a signal told late is kept for a later reading until its turn has rung, so a pause set before then holds
   /// it back too. One told in a pause without an end is not, nor one whose turn `except` drops. One still waiting for
   /// another signal, or told once its rule was spent, is only where a pause or a day off holds its turn back.
@@ -603,23 +615,19 @@ impl<'a, 'b> Listening<'a, 'b> {
     }
 
     let Some((counted, turn)) = self.complete() else { return false };
-    let by = self.on.by.map(|by| times::instant(self.zone, by.0));
-    let missed = by.is_some_and(|by| by < told && counted > by);
+    let missed = self.deadline().is_some_and(|by| by < told && counted > by);
     !missed && self.rests((turn.at, turn.moves)) >= told
   }
 
   /// What a rule that rings once rings for: of each signal it waits for the one whose turn comes first, those told in
-  /// time in the order they happened, and one whose turn `except` drops after every other; none while one was not heard.
+  /// time in the order they happened, and one whose turn `except` drops or that missed the deadline after every other;
+  /// none while one was not heard.
   fn firsts(&self) -> Option<Vec<&Awaited>> {
-    let place = |awaited: &&Awaited| {
-      let turn = self.given(awaited.stand);
-      (self.rung(turn).is_none(), self.rests(turn))
-    };
     let first = |heard: &'_ Vec<Awaited>| {
       let in_time = heard.iter().position(|awaited| awaited.stand.floor.is_none());
       let late = |at: &usize| heard[*at].stand.floor.is_some();
       let places = in_time.into_iter().chain((0..heard.len()).filter(late));
-      places.min_by_key(|at| place(&&heard[*at]))
+      places.min_by_key(|at| self.place(&heard[*at]))
     };
     self.found.iter().map(|heard| heard.get(first(heard)?)).collect()
   }
@@ -644,14 +652,14 @@ impl<'a, 'b> Listening<'a, 'b> {
     ))
   }
 
-  /// The earliest turn of a signal held back, beside the first of every other the rule waits for; none while one of
-  /// those was not heard.
+  /// The turn of the signal held back that comes first, beside the first of each other signal the rule waits for; none
+  /// while one of those was not heard.
   fn held_turn(&self) -> Option<Given> {
     let each = self.found.iter().enumerate();
     let (place, held) = each
       .flat_map(|(place, awaited)| awaited.iter().map(move |awaited| (place, awaited)))
       .filter(|(_, awaited)| self.holds(awaited))
-      .min_by_key(|(_, awaited)| self.rests_of(awaited))?;
+      .min_by_key(|(_, awaited)| self.place(awaited))?;
     let mut set = self.found.iter().map(|awaited| awaited.first()).collect::<Option<Vec<_>>>()?;
     set[place] = held;
     let ids: Vec<_> = set.iter().map(|awaited| awaited.heard.id.as_str()).collect();
@@ -712,7 +720,7 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
   };
   happened.sort_by_key(|(at, _)| *at);
 
-  let deadline = on.by.map(|by| times::instant(reading.zone, by.0));
+  let deadline = listening.deadline();
   let missed = deadline.filter(|by| happened.first().is_none_or(|(at, _)| at > by));
   let deadline_rung = deadline.and_then(|by| Some((by, *rang.get(&Name::Deadline(by).key())?)));
   let by_deadline = |by, at, moves| Given {
