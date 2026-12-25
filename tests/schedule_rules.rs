@@ -567,6 +567,20 @@ fn a_signal_told_late_rings_once_wherever_shift_puts_its_turn() {
   }
 }
 
+/// So a pause set before then finds it.
+#[test]
+fn a_signal_told_late_is_held_back_until_its_turn_has_rung() {
+  for each in [true, false] {
+    let on = json!({ "event": "deployed", "each": each, "offset": { "hours": 6 } });
+    let schedule = ruled(json!({ "on": on }));
+    let world = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-25 10:00")]);
+    let ids = |clock: &str| held(&schedule, at(&format!("2026-12-25 {clock}")), &world).unwrap().len();
+
+    assert_eq!(shown(&schedule, 3, &world), ["2026-12-25 14:00"], "each: {each}");
+    assert_eq!((ids("13:59"), ids("14:00")), (1, 0), "each: {each}");
+  }
+}
+
 #[test]
 fn a_signal_whose_turn_waits_for_a_working_day_is_held_back_until_it_rings() {
   for paused in [true, false] {
@@ -641,7 +655,7 @@ fn a_signal_held_back_is_known_until_its_rule_rings() {
 
   assert_eq!(ids(&paused_to_noon(on(false)), &world), ["before", "within"]);
   assert_eq!(ids(&endless, &world), ["before"]);
-  assert_eq!(ids(&running(true), &world), ["before"]);
+  assert_eq!(ids(&running(true), &world), ["after", "before", "within"]);
   // One of a set the rest of which is still to come.
   let both = json!({ "all": [{ "event": "deployed" }, { "event": "job-ended" }] });
   let both = paused_to_noon(both);

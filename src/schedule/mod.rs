@@ -378,8 +378,8 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
   }
 }
 
-/// The ids of the signals told late whose turns are held back, by a pause or for a working day, for the rules that may
-/// still ring for them. One a rule let a turn go by for at `after` or before is held back no more.
+/// The ids of the signals told late whose turns have not rung yet, for the rules that may still ring for them. One a
+/// rule let a turn go by for at `after` or before is held back no more.
 pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<BTreeSet<String>, Invalid> {
   let scan = Scan::new(schedule, context)?;
   let resting = schedule.paused.is_some() && scan.resumes().is_none();

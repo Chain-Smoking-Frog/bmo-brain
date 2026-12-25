@@ -1260,6 +1260,92 @@ async fn a_promise_near_one_told_late_of_its_signal_rings_after_it_did() {
 }
 
 #[tokio::test]
+async fn a_pause_set_before_the_turn_of_a_signal_told_late_holds_it_back() {
+  // The shift, the days after it, when it happened, the last reading before the telling and the one before the
+  // pause, the pause's end and when it rings.
+  let cases = [
+    (
+      "after",
+      0,
+      moment(7, "14:00"),
+      moment(8, "10:00"),
+      moment(9, "11:00"),
+      (9, "18:00"),
+      (9, "18:00"),
+    ),
+    (
+      "before",
+      2,
+      moment(5, "08:00"),
+      moment(5, "20:00"),
+      moment(6, "07:00"),
+      (6, "18:00"),
+      (6, "18:00"),
+    ),
+    (
+      "before",
+      2,
+      moment(5, "08:00"),
+      moment(5, "20:00"),
+      moment(6, "07:00"),
+      (7, "12:00"),
+      (9, "12:00"),
+    ),
+  ];
+  for (shift, days, happened, read, set, ends, rung) in cases {
+    for (each, late) in [(true, true), (false, true), (true, false), (false, false)] {
+      let case = format!("{shift}, until {ends:?}, each: {each}, late: {late}");
+      let world = World::new().await;
+      let on = json!({ "event": "deployed", "each": each, "offset": { "days": days } });
+      let on = json!({ "on": on, "start": "2020-01-01T00:00" });
+      let own = json!({ "at": [wall(set), wall(moment(30, "09:00"))] });
+      let shifted = json!({ "rules": [on, own], "shift": shift, "country": "KR" });
+      let promise = world.promise("Look at the deployment", shifted).await;
+      world.read_back_to(moment(1, "09:00"), if late { read } else { happened - 1 }).await;
+      world.signal("seen", "deployed", vec![], happened, None).await;
+
+      // A turn of its own is told, and the pause set right after it.
+      assert_eq!(world.told_by(&[set]).await, [1], "{case}");
+      world.paused(promise, moment(ends.0, ends.1)).await;
+      let rung = moment(rung.0, rung.1);
+      let told = 1 + usize::from(late);
+      assert_eq!(
+        world.told_by(&[rung - MINUTE, rung, moment(12, "23:00")]).await,
+        [1, told, told],
+        "{case}"
+      );
+    }
+  }
+}
+
+#[tokio::test]
+async fn a_signal_told_late_outlives_the_edits_made_before_its_turn() {
+  for each in [true, false] {
+    for endless in [false, true] {
+      let case = format!("endless: {endless}, each: {each}");
+      let world = World::new().await;
+      let on = json!({ "event": "deployed", "each": each, "offset": { "hours": 8 } });
+      let rules = json!([{ "on": on, "start": "2020-01-01T00:00" }, { "at": ["2090-01-01T09:00"] }]);
+      let promise = world.promise("Look at the deployment", json!({ "rules": rules })).await;
+      world.tell_late().await;
+      let turn = world.next_at(promise).await.expect("a turn");
+      world.changed_so(promise, ScheduleAction::Skip, Some(moment(2, "09:00")), None).await;
+
+      let ends = hours_on(6);
+      if endless {
+        world.changed(promise, ScheduleAction::Pause).await;
+        world.read_back_to(turn - 9 * HOUR, ends - 1).await;
+        world.changed(promise, ScheduleAction::Resume).await;
+      } else {
+        world.paused(promise, ends).await;
+        assert_eq!(world.told_by(&[turn, ends - 1]).await, [0, 0], "{case}");
+      }
+      assert_eq!(world.told_by(&[ends, ends + MINUTE, ends + DAY]).await, [1, 1, 1], "{case}");
+    }
+  }
+}
+
+#[tokio::test]
 async fn a_pause_without_an_end_loses_no_signal_whose_offset_ends_after_the_resume() {
   let world = World::new().await;
   let on = json!({ "event": "deployed", "each": true, "offset": { "hours": 8 } });
@@ -1346,6 +1432,25 @@ async fn a_pause_owes_nothing_for_a_signal_told_in_time_or_a_rule_that_rang() {
   world.signal("late", "deployed", vec![], now, None).await;
   world.changed(promise, ScheduleAction::Resume).await;
   assert_eq!(world.told_by(&after).await, [1, 1]);
+}
+
+#[tokio::test]
+async fn a_rule_that_rings_once_spent_in_a_pause_owes_nothing_for_a_signal_told_late_after_it() {
+  for by in [None, Some("2090-01-01T11:00")] {
+    let world = World::new().await;
+    let on = json!({ "on": { "event": "deployed", "by": by }, "start": "2020-01-01T00:00" });
+    let paused = json!({ "rules": [on], "paused": { "until": "2090-01-01T12:00" } });
+    world.promise("Look at the deployment", paused).await;
+    world.read_back_to(moment(1, "07:00"), moment(1, "08:00")).await;
+    if by.is_none() {
+      world.signal("in time", "deployed", vec![], moment(1, "09:00"), None).await;
+    }
+
+    world.read_back_to(moment(1, "07:00"), moment(1, "14:00")).await;
+    world.signal("late", "deployed", vec![], moment(1, "13:00"), None).await;
+    let after = [moment(1, "14:01"), moment(2, "14:00")];
+    assert_eq!(world.told_by(&after).await, [0, 0], "by {by:?}");
+  }
 }
 
 #[tokio::test]

@@ -528,17 +528,25 @@ impl<'a, 'b> Listening<'a, 'b> {
     self.rests(self.given(awaited.turn, awaited.floor))
   }
 
-  /// Whether the turn of a signal told late is kept for a later reading: its pause holds it back, or a day off does,
-  /// where a pause without an end does not stand.
+  /// Whether a signal told late is kept for a later reading until its turn has rung, so a pause set before then holds
+  /// it back too. Save where a pause with an end holds it, one told in a pause without an end is not, nor one still
+  /// waiting for another signal, nor one told once its rule was spent.
   fn holds(&self, awaited: &Awaited) -> bool {
-    let (Some(told), Some(floor)) = (awaited.heard.earliest, awaited.floor) else {
-      return awaited.heard.held;
-    };
+    let Some(told) = awaited.heard.earliest else { return awaited.heard.held };
     let resumes = self.scan.resumes();
     let paused = resumes.is_some_and(|resumes| told < resumes);
-    let (at, moves) = self.placed(awaited.turn, floor);
     let endless = self.scan.schedule.paused.is_some() && resumes.is_none();
-    awaited.heard.held || paused || (!endless && moves == Moves::Forward && self.rests((at, moves)) > at)
+    awaited.heard.held || paused || (!endless && self.owes(told))
+  }
+
+  /// Whether every signal the rule waits for was heard, and for one that rings once, its turn had not gone by before
+  /// `told`.
+  fn owes(&self, told: i64) -> bool {
+    let Some((turn, floor)) = self.complete() else { return false };
+    let counted = self.found.iter().filter_map(|heard| heard.first()).map(|first| first.heard.at).max();
+    let by = self.on.by.map(|by| times::instant(self.zone, by.0));
+    let missed = by.is_some_and(|by| by < told && counted.is_some_and(|at| at > by));
+    self.on.each || !(missed || self.rests(self.given(turn, floor)) < told)
   }
 
   /// The turn of a rule of several signals: their last, with the soonest it may ring; none while one was not heard.

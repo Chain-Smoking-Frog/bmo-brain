@@ -125,7 +125,7 @@ pub(super) struct State {
   settled_at: i64,
   pub cursor: i64,
   read_at: i64,
-  /// The signals held back, by a pause or for a working day, by id.
+  /// The signals told late and held back until their turns ring, by id.
   late: Json<BTreeSet<String>>,
   pub told: Json<BTreeMap<usize, Counted>>,
   done: Json<BTreeMap<usize, i64>>,
