@@ -130,7 +130,8 @@ pub struct Heard {
   /// The moment it counts from: later than `happened` for one told late.
   pub at: i64,
   pub happened: i64,
-  /// The moment `until` and `by` hold it against: `at`, but for one `held`, whose moment no edit moves on.
+  /// The moment `until` and `by` hold one `held` against, and those it is waited for beside: when it really happened,
+  /// which no edit moves on as it does `at`, or for one told late, `at`.
   pub came: i64,
   /// When it was told, for one told late or `held`, before which its turn does not ring; none for one told in time.
   pub earliest: Option<i64>,

@@ -339,17 +339,13 @@ impl Facts {
     if self.is_late(noted) { noted.heard_at } else { self.happened(noted) }
   }
 
-  /// `moment`, but for one held back that a later reading has passed, when it really happened.
-  fn came(&self, rule: Option<usize>, noted: &Noted) -> i64 {
-    if self.is_held(rule, noted) && !self.is_late(noted) {
-      noted.at
-    } else {
-      self.moment(noted)
-    }
+  /// `moment`, but for one from before the rules were set, when it really happened.
+  fn came(&self, noted: &Noted) -> i64 {
+    if self.is_late(noted) { noted.heard_at } else { noted.at }
   }
 
-  /// The last turn of each `near` rule marked where the other promise's stood for a signal told late, which it may show
-  /// only once it rang itself.
+  /// The last turn of each `near` rule marked where the other promise's stood for a signal told late, which that one may
+  /// show only once it rang itself: each ring is followed by a reading of the promises near it.
   fn mark_late(&mut self, schedule: &Schedule) -> Held<()> {
     let mut late = Vec::new();
     for (rule, beside) in &self.beside {
@@ -368,7 +364,7 @@ impl Facts {
 
   /// Keeps when `due` rang where a later reading would not find it: a signal's told late, every turn of a rule with a
   /// `count`, the one of a rule that rings once, and the last of a rule near another promise.
-  pub fn keep(&mut self, schedule: &Schedule, due: &Due) -> Held<()> {
+  pub fn keep(&mut self, schedule: &Schedule, due: &Due) {
     let rule = |place: usize| schedule.rules.get(place);
     let counted = |place: usize| rule(place).is_some_and(|rule| rule.count.is_some());
     let once = |place: usize| rule(place).and_then(|rule| rule.on.as_ref()).is_some_and(|on| !on.each);
@@ -393,8 +389,6 @@ impl Facts {
         },
       );
     }
-
-    self.mark_late(schedule)
   }
 
   /// What `keep` kept of the rule at `rule`, less the signals that are themselves no longer kept.
@@ -430,7 +424,7 @@ impl Facts {
         id: noted.id.clone(),
         at: self.moment(noted),
         happened: self.happened(noted),
-        came: self.came(rule, noted),
+        came: self.came(noted),
         earliest: self.earliest(rule, noted),
         held: self.is_held(rule, noted),
         judged_by: self.judged_by(rule, noted),

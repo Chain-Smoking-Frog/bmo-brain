@@ -157,6 +157,17 @@ impl World {
       .unwrap();
   }
 
+  /// The second rule of every promise as the version before wrote it, which kept nothing of the promise it stands near.
+  async fn forget_what_it_rang_beside(&self) {
+    let forgotten = sqlx::query(
+      "UPDATE schedules SET told = told #- '{1,beside}' WHERE told #> '{1,beside}' IS NOT NULL",
+    )
+    .execute(&self.served.store.pool)
+    .await
+    .unwrap();
+    assert_eq!(forgotten.rows_affected(), 1);
+  }
+
   /// What a promise's first rule is kept as having rung for, and when; its turn by the signals that gave it.
   async fn rang(&self, promise: i64) -> Value {
     sqlx::query_scalar("SELECT told #> '{0,rang}' FROM schedules WHERE lineage_id = (SELECT lineage_id FROM memories WHERE id = $1)")
@@ -1877,6 +1888,118 @@ async fn a_signal_held_back_outlives_the_end_of_its_rule() {
   }
 }
 
+/// Nor does one it is waited for beside, whose moment is held against that end or deadline as its own is.
+#[tokio::test]
+async fn a_signal_held_back_outlives_the_end_of_its_rule_beside_the_one_waited_for_with_it() {
+  let anew = moment(9, "12:00") + 1;
+  for ends in ["until", "by", "neither"] {
+    for partner in ["22:00", "22:50"] {
+      let world = World::new().await;
+      let both = json!({ "all": [{ "event": "deployed" }, { "event": "merged" }] });
+      let mut on = json!({ "on": both, "start": "2020-01-01T00:00" });
+      match ends {
+        "until" => on["until"] = json!("2090-01-07T06:00"),
+        "by" => on["on"]["by"] = json!("2090-01-07T06:00"),
+        _ => {}
+      }
+      let mut value = json!({ "rules": [on, { "on": { "event": "job-ended", "each": true }, "start": "2020-01-01T00:00" },
+        { "at": ["2090-01-06T20:11"] }, once("2090-01-30T09:00")["rules"][0]], "except": [{ "weekdays": ["saturday"] }],
+        "shift": "after", "country": "KR" });
+      let promise = world.promise("Look at both", value.clone()).await;
+      world.pass(moment(6, "20:11")).await;
+      world.told_of("merged", "partner", moment(6, partner), moment(6, partner)).await;
+      world.told_of("job-ended", "overtakes", moment(6, "18:00"), moment(6, "23:30")).await;
+      assert_eq!(world.told_by(&[moment(6, "23:30")]).await, [2]);
+      world.told_at("late", moment(6, "22:30"), moment(7, "00:01")).await;
+      world.read_back_to(moment(1, "00:00"), moment(7, "12:00")).await;
+      let other = json!({ "on": { "event": "approved" }, "start": "2020-01-01T00:00" });
+      value["rules"].as_array_mut().unwrap().push(other);
+      world.scheduled(promise, value).await;
+
+      let moments = [anew - MINUTE, anew, moment(20, "09:00")];
+      assert_eq!(world.told_by(&moments).await, [2, 3, 3], "{ends}, the partner's of {partner}");
+    }
+  }
+}
+
+/// But one told past that `until` does not complete those waited for with a signal held back, whenever it happened.
+#[tokio::test]
+async fn a_signal_told_past_the_end_of_its_rule_completes_none_held_back() {
+  for (told, rings) in [("05:00", 3), ("08:00", 2)] {
+    let world = World::new().await;
+    let both = json!({ "all": [{ "event": "deployed" }, { "event": "merged" }] });
+    let value = json!({ "rules": [{ "on": both, "start": "2020-01-01T00:00", "until": "2090-01-07T06:00" },
+      { "on": { "event": "job-ended", "each": true }, "start": "2020-01-01T00:00" },
+      { "at": ["2090-01-06T20:11"] }, once("2090-01-30T09:00")["rules"][0]], "except": [{ "weekdays": ["saturday"] }],
+      "shift": "after", "country": "KR" });
+    world.promise("Look at both", value).await;
+    world.pass(moment(6, "20:11")).await;
+    world.told_of("job-ended", "overtakes", moment(6, "18:00"), moment(6, "23:30")).await;
+    assert_eq!(world.told_by(&[moment(6, "23:30")]).await, [2]);
+    world.told_at("late", moment(6, "22:30"), moment(7, "00:01")).await;
+    world.told_of("merged", "partner", moment(6, "22:00"), moment(7, told)).await;
+
+    assert_eq!(world.told_by(&[moment(20, "09:00")]).await, [rings], "told at {told}");
+  }
+}
+
+/// Nor where the `by` of its rule passed before the edit: one that happened in time for it leaves no deadline to ring in
+/// its place, on a day of `except` or moved to the Monday.
+#[tokio::test]
+async fn a_signal_held_back_outlives_the_deadline_of_its_rule() {
+  for count in [None, Some(1)] {
+    for day in [7, 8] {
+      for edited in [false, true] {
+        let world = World::new().await;
+        let mut on = hourly(count);
+        on["on"]["each"] = json!(count.is_some());
+        on["on"]["by"] = json!(format!("2090-01-0{day}T06:00"));
+        let mut value = json!({ "rules": [on, { "on": { "event": "job-ended", "each": true }, "start": "2020-01-01T00:00" },
+          { "at": ["2090-01-06T20:11"] }, once("2090-01-30T09:00")["rules"][0]], "except": [{ "weekdays": ["saturday"] }], "shift": "after", "country": "KR" });
+        let promise = world.promise("Look at the deployment", value.clone()).await;
+        world.pass(moment(6, "20:11")).await;
+        world.told_of("job-ended", "overtakes", moment(6, "18:00"), moment(6, "23:11")).await;
+        assert_eq!(world.told_by(&[moment(6, "23:11")]).await, [2]);
+        world.told_at("overtaken", moment(6, "22:31"), moment(7, "00:01")).await;
+        world.read_back_to(moment(1, "00:00"), moment(day, "12:00")).await;
+        if edited {
+          let merged = json!({ "on": { "event": "merged" }, "start": "2020-01-01T00:00" });
+          value["rules"].as_array_mut().unwrap().push(merged);
+          world.scheduled(promise, value).await;
+        }
+
+        let rung = if edited { moment(9, "13:00") + 1 } else { moment(9, "00:01") };
+        let told = world.told_by(&[rung - MINUTE, rung, moment(20, "09:00")]).await;
+        // An edit made on a day `except` leaves may ring the signal that overtook it again.
+        let before = if edited && day == 8 { 3 } else { 2 };
+        let rings = [before, before + 1, before + 1];
+        assert_eq!(told, rings, "by the {day}th, count: {count:?}, edited: {edited}");
+      }
+    }
+  }
+}
+
+/// Nor, past that `by`, where the turn an edit gives it and the one waited for with it is on a day `except` drops.
+#[tokio::test]
+async fn a_signal_held_back_rings_with_its_partner_past_the_deadline_though_the_edit_is_on_a_day_of_except()
+{
+  let world = World::new().await;
+  let both = json!({ "all": [{ "event": "deployed" }, { "event": "merged" }], "offset": { "hours": 1 }, "by": "2090-01-08T09:46" });
+  let mut value = json!({ "rules": [{ "on": both, "start": "2020-01-01T00:00" },
+    { "at": ["2090-01-04T22:40"] }, once("2090-01-30T09:00")["rules"][0]],
+    "except": [{ "dates": ["2090-01-08"] }], "shift": "after", "country": "KR" });
+  let promise = world.promise("Look at both", value.clone()).await;
+  assert_eq!(world.told_by(&[moment(4, "22:40")]).await, [1]);
+  world.told_at("late", moment(4, "21:13"), moment(7, "20:08")).await;
+  world.signal("partner", "merged", vec![], moment(5, "05:28"), None).await;
+  world.read_back_to(moment(1, "00:00"), moment(8, "21:00")).await;
+  let other = json!({ "on": { "event": "approved" }, "start": "2020-01-01T00:00" });
+  value["rules"].as_array_mut().unwrap().push(other);
+  world.scheduled(promise, value).await;
+
+  assert_eq!(world.told_by(&[moment(20, "09:00")]).await, [2]);
+}
+
 /// Nor one told before its own turn, which a pause or a telling still owed let go by unrung.
 #[tokio::test]
 async fn a_signal_told_before_its_own_turn_outlives_the_edits_made_once_that_went_by() {
@@ -2079,7 +2202,7 @@ async fn a_signal_held_back_rings_as_the_last_it_waited_for_is_told_on_a_day_of_
 }
 
 /// A promise near another is read past its signals' turns by that one's late ring as by its own, and not by a ring of
-/// one told in time.
+/// one told in time, on a row an earlier version wrote as well.
 #[tokio::test]
 async fn a_signal_overtaken_by_the_late_ring_of_the_promise_near_which_it_stands_still_rings() {
   let start = "2020-01-01T00:00";
@@ -2092,11 +2215,13 @@ async fn a_signal_overtaken_by_the_late_ring_of_the_promise_near_which_it_stands
   };
   let ways = [each(None), each(Some(3)), json!({ "on": { "event": "deployed" }, "start": start })];
   for on in &ways {
-    for (happened, edited, rings) in [
-      ("20:01", false, true),
-      ("20:01", true, true),
-      ("23:11", false, false),
-      ("23:11", true, false),
+    for (happened, edited, earlier, rings) in [
+      ("20:01", false, false, true),
+      ("20:01", true, false, true),
+      ("20:01", false, true, true),
+      ("23:11", false, false, false),
+      ("23:11", true, false, false),
+      ("23:11", false, true, false),
     ] {
       let world = World::new().await;
       let clock = json!({ "at": ["2090-01-06T20:11"] });
@@ -2111,6 +2236,9 @@ async fn a_signal_overtaken_by_the_late_ring_of_the_promise_near_which_it_stands
       assert_eq!(world.told_by(&[moment(6, "20:11")]).await, [2]);
       world.told_of("merged", "source's", moment(6, happened), moment(6, "23:11")).await;
       assert_eq!(world.told_by(&[moment(6, "23:11")]).await, [4]);
+      if earlier {
+        world.forget_what_it_rang_beside().await;
+      }
       world.told_at("overtaken", moment(6, "22:31"), moment(7, "00:01")).await;
       if edited {
         world.read_back_to(moment(1, "00:00"), moment(7, "12:00")).await;
@@ -2119,9 +2247,67 @@ async fn a_signal_overtaken_by_the_late_ring_of_the_promise_near_which_it_stands
 
       let told = 4 + usize::from(rings);
       let moments = [moment(9, "00:00"), moment(9, "00:01"), moment(20, "09:00")];
-      let words = format!("{on}, the source's of {happened}, edited: {edited}");
+      let words = format!("{on}, the source's of {happened}, edited: {edited}, earlier: {earlier}");
       assert_eq!(world.told_by(&moments).await, [4, told, told], "{words}");
     }
+  }
+}
+
+/// Nor does it matter that the reading moved on before the signal was told, or that the other promise was written after
+/// this one and so rings after it; a turn of that other for a signal told in time is an ordinary reading, whatever
+/// becomes of it.
+#[tokio::test]
+async fn a_signal_told_once_the_reading_moved_on_from_a_ring_beside_another_promise_rings() {
+  let start = "2020-01-01T00:00";
+  let far = &once("2090-01-30T09:00")["rules"][0];
+  for (way, rings) in [
+    ("as it stands", true),
+    ("an earlier version's row", true),
+    ("the other younger and closed", true),
+    ("an ordinary turn after", false),
+    ("an ordinary turn after, then excluded", false),
+  ] {
+    let world = World::new().await;
+    let merged = json!({ "event": "merged", "each": true, "offset": { "hours": 1 } });
+    let mut source =
+      json!({ "rules": [{ "on": merged, "start": start }, { "at": ["2090-01-06T20:11"] }, far] });
+    let near = |of: i64| {
+      json!({ "rules": [hourly(None), { "near": { "of": { "memory": of } } }, far],
+        "except": [{ "weekdays": ["saturday"] }], "shift": "after", "country": "KR" })
+    };
+    let (other, promise) = if way == "the other younger and closed" {
+      let promise = world.promise("Look at the deployment", once("2090-01-30T09:00")).await;
+      let other = world.promise("Look at the merge", source.clone()).await;
+      world.scheduled(promise, near(other)).await;
+      (other, promise)
+    } else {
+      let other = world.promise("Look at the merge", source.clone()).await;
+      (other, world.promise("Look at the deployment", near(other)).await)
+    };
+    assert_eq!(world.told_by(&[moment(6, "20:11")]).await, [2]);
+    if way.starts_with("an ordinary turn after") {
+      world.told_of("merged", "in time", moment(6, "22:45"), moment(6, "22:45")).await;
+    }
+    world.told_of("merged", "late", moment(6, "20:01"), moment(6, "23:11")).await;
+    assert_eq!(world.told_by(&[moment(6, "23:11")]).await, [4]);
+    if way == "an earlier version's row" {
+      world.forget_what_it_rang_beside().await;
+    }
+    if way == "the other younger and closed" {
+      world.moved(other, MemoryStatus::Invalidated).await;
+    }
+    let told = world.told_by(&[moment(6, "23:50")]).await[0];
+    if way.ends_with("then excluded") {
+      source["except"] = json!([{ "weekdays": ["friday", "saturday"] }]);
+      world.scheduled(other, source).await;
+    }
+    world.read_back_to(moment(1, "00:00"), moment(7, "12:00")).await;
+    world.edited(promise).await;
+    world.told_at("overtaken", moment(6, "22:31"), moment(7, "13:00")).await;
+
+    let after = told + usize::from(rings);
+    let moments = [moment(9, "12:59"), moment(9, "13:00"), moment(20, "09:00")];
+    assert_eq!(world.told_by(&moments).await, [told, after, after], "{way}");
   }
 }
 

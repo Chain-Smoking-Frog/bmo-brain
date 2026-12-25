@@ -524,11 +524,21 @@ impl<'a, 'b> Listening<'a, 'b> {
       overtaken: read_to_a_late_ring(scan) || (on.each && !counted && late_since_the_clock(scan)),
       found: Vec::new(),
     };
-    for signal in &wanted(on) {
-      let mut heard = scan.context.awaited(index, signal, start.unwrap_or(i64::MIN));
-      heard.retain(|heard| until.is_none_or(|until| heard.came <= until));
-      let awaited = heard.into_iter().map(|heard| listening.awaited(heard)).collect();
-      listening.found.push(awaited);
+    let wanted = wanted(on);
+    let heard = wanted
+      .iter()
+      .map(|signal| scan.context.awaited(index, signal, start.unwrap_or(i64::MIN)));
+    let heard: Vec<Vec<Heard>> = heard.collect();
+    let holds: Vec<bool> = heard.iter().map(|heard| heard.iter().any(|heard| heard.held)).collect();
+    let stands = |heard: &Heard| until.is_none_or(|until| heard.came <= until);
+    for (place, heard) in heard.into_iter().enumerate() {
+      let beside_held = holds.iter().enumerate().any(|(other, holds)| *holds && other != place);
+      let came = |heard: Heard| Heard {
+        came: if heard.held || beside_held { heard.came } else { heard.at },
+        ..heard
+      };
+      let heard = heard.into_iter().map(came).filter(stands);
+      listening.found.push(heard.map(|heard| listening.awaited(heard)).collect());
     }
     listening
   }
@@ -660,6 +670,13 @@ impl<'a, 'b> Listening<'a, 'b> {
   fn missed(&self, awaited: &Awaited) -> bool {
     let heard = awaited.heard.earliest.unwrap_or(awaited.heard.at);
     self.deadline().is_some_and(|by| heard > by)
+  }
+
+  /// Whether an edit past the deadline, itself over by `after`, moved on a signal the rule had heard by then.
+  fn edited_past_deadline(&self, after: i64) -> bool {
+    let mut firsts = self.found.iter().filter_map(|heard| heard.first());
+    let over = self.deadline().filter(|by| self.rests((*by, Moves::AsSaid)) <= after);
+    over.is_some_and(|by| firsts.any(|awaited| awaited.heard.at > by))
   }
 
   fn deadline(&self) -> Option<i64> {
@@ -1000,10 +1017,12 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
     if let Some(told) = told {
       turns = vec![rung_once(&listening, turns.pop(), rang, told)];
     } else if let [turn] = turns.as_mut_slice()
-      && listening.rests((turn.at, turn.moves)) <= reading.after
+      && (listening.rests((turn.at, turn.moves)) <= reading.after
+        || listening.edited_past_deadline(reading.after))
       && let Some(held) = listening.held_turn()
     {
-      // A turn that went by untold, as in a pause, is not the one a signal held back still waits for.
+      // A turn that went by untold, as in a pause, or that an edit past the deadline gives, is not the one a signal held
+      // back still waits for.
       *turn = held;
     }
   }
