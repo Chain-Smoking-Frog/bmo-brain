@@ -1,6 +1,6 @@
 //! How a schedule's rules become turns: together, counted, taken out, moved, and waiting on something.
 
-use bmo_brain::schedule::{Defaults, Heard, Name, Next, Told, held, local, settle};
+use bmo_brain::schedule::{Defaults, Heard, HeldBack, HeldSignal, Name, Next, Told, held, local, settle};
 use bmo_brain_client::Schedule;
 use serde_json::{Value, json};
 
@@ -21,6 +21,7 @@ fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
       happened: at(shown),
       earliest: None,
       held: false,
+      own_day: false,
     },
   )
 }
@@ -641,7 +642,71 @@ fn except_drops_a_signal_told_late_by_the_day_of_its_own_turn_once_another_told_
       .map(|due| local(SEOUL, due.at).format("%Y-%m-%d %H:%M").to_string())
       .collect();
     assert_eq!(ahead, rings, "{happened}");
+
+    let kept: Vec<_> = rings.iter().map(|_| HeldSignal(0, "after".to_owned(), true)).collect();
+    let held = held(&schedule, rang, &world).unwrap();
+    assert_eq!(held.into_iter().collect::<Vec<_>>(), kept, "{happened}");
   }
+}
+
+/// The turns after noon of Saturday the 26th, a day of `except`, of a rule waiting on `on` an hour after what was
+/// `heard`.
+fn read_past(on: Value, heard: Vec<(String, Heard)>) -> Vec<String> {
+  let mut on = on;
+  on["offset"] = json!({ "hours": 1 });
+  let schedule = settled(json!({
+    "rules": [{ "on": on }],
+    "except": [{ "weekdays": ["saturday"] }],
+    "shift": "after"
+  }));
+  let noon = at("2026-12-26 12:00");
+  let mut world = world_of(heard);
+  world.cursor = Some(noon);
+  let ahead = turns(&schedule, noon, 3, &world);
+  ahead
+    .iter()
+    .map(|due| local(SEOUL, due.at).format("%Y-%m-%d %H:%M").to_string())
+    .collect()
+}
+
+/// A signal held back just past midnight of the Saturday, and how it was judged.
+fn overnight(happened: &str, own_day: bool) -> (String, Heard) {
+  let (event, held) = held_back("deployed", "overnight", happened, "2026-12-26 00:01");
+  (event, Heard { own_day, ..held })
+}
+
+#[test]
+fn a_signal_judged_by_the_day_of_its_own_turn_stays_so_wherever_the_reading_has_gone() {
+  for each in [true, false] {
+    for (own_day, rings) in [(true, vec!["2026-12-28 00:01"]), (false, vec![])] {
+      let on = json!({ "event": "deployed", "each": each });
+      let heard = vec![overnight("2026-12-25 22:31", own_day)];
+      assert_eq!(read_past(on, heard), rings, "each: {each}, own day: {own_day}");
+    }
+  }
+}
+
+#[test]
+fn signals_waited_for_together_are_judged_by_the_day_of_the_last_of_their_own_turns() {
+  let monday = vec!["2026-12-28 00:01"];
+  for (other, rings) in [("21:00", monday.clone()), ("22:45", monday), ("23:30", vec![])] {
+    let both = json!({ "all": [{ "event": "deployed" }, { "event": "job-ended" }] });
+    let told = vec![
+      overnight("2026-12-25 22:31", true),
+      heard("job-ended", "in time", &format!("2026-12-25 {other}")),
+    ];
+    assert_eq!(read_past(both, told), rings, "the other at {other}");
+  }
+}
+
+/// `Store::prune_signals` finds a signal by the array it stands in.
+#[test]
+fn a_signal_held_back_is_stored_as_an_array_and_read_without_how_it_was_judged() {
+  let read: HeldBack =
+    serde_json::from_value(json!([[0, "s1"], [1, "s2", true]])).expect("signals held back");
+  let expected = [HeldSignal(0, "s1".to_owned(), false), HeldSignal(1, "s2".to_owned(), true)];
+  assert_eq!(read, HeldBack::from(expected));
+  assert_eq!(serde_json::to_value(&read).unwrap(), json!([[0, "s1", false], [1, "s2", true]]));
 }
 
 /// What a promise `near` it counts from.
@@ -688,7 +753,7 @@ fn a_pause_ends_by_the_clocks_of_its_schedule() {
 fn a_signal_held_back_is_known_until_its_rule_rings() {
   let ids = |schedule: &Schedule, world: &World| -> Vec<String> {
     let held = held(schedule, written(), world).expect("a readable schedule");
-    held.into_iter().map(|(_, id)| id).collect()
+    held.into_iter().map(|HeldSignal(_, id, _)| id).collect()
   };
   let on = |each: bool| json!({ "event": "deployed", "each": each });
   let mut world = world_of(vec![

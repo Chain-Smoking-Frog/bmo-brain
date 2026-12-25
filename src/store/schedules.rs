@@ -22,8 +22,8 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Context, DayHoliday, Defaults, Due, Heard, HeldBack, Name, Next, SourceTurn, Told, Year, held,
-  holiday, machine_zone, next,
+  self, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, Name, Next, SourceTurn, Told,
+  Year, held, holiday, machine_zone, next,
 };
 
 /// The reason a promise with no turn left closes under.
@@ -182,8 +182,8 @@ pub(super) struct Facts {
   agent: String,
   years: BTreeMap<i32, Year>,
   signals: Vec<Noted>,
-  /// The signals an earlier reading found held back, each by its id with the places of its rules.
-  late: BTreeMap<String, BTreeSet<usize>>,
+  /// The signals an earlier reading found held back, as `holders` gives them.
+  late: BTreeMap<String, BTreeMap<usize, bool>>,
   pub told: BTreeMap<usize, Told>,
   /// The turns kept as they rang, by the rule's place (`Counted::rang`).
   pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
@@ -202,11 +202,12 @@ pub(super) fn back(span: Span) -> Span {
   }
 }
 
-/// The places of the rules each signal is held back for, by its id.
-fn holders(late: &HeldBack) -> BTreeMap<String, BTreeSet<usize>> {
-  let mut holders: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
-  for (rule, id) in late {
-    holders.entry(id.clone()).or_default().insert(*rule);
+/// The places of the rules each signal is held back for, by its id, with whether it is judged there by the day of its
+/// own turn, as one handed on from two rules is where either did.
+fn holders(late: &HeldBack) -> BTreeMap<String, BTreeMap<usize, bool>> {
+  let mut holders: BTreeMap<String, BTreeMap<usize, bool>> = BTreeMap::new();
+  for HeldSignal(rule, id, own_day) in late {
+    *holders.entry(id.clone()).or_default().entry(*rule).or_default() |= own_day;
   }
 
   holders
@@ -237,10 +238,12 @@ fn handed_on(late: &HeldBack, stood: &[Rule], stand: &[Rule]) -> HeldBack {
       }
     })
     .collect();
-  let handed = late.iter().filter_map(|(rule, id)| Some((heirs.get(*rule)?, id)));
+  let handed = late
+    .iter()
+    .filter_map(|HeldSignal(rule, id, own_day)| Some((heirs.get(*rule)?, id, *own_day)));
 
   handed
-    .flat_map(|(heirs, id)| heirs.iter().map(move |rule| (*rule, id.clone())))
+    .flat_map(|(heirs, id, own_day)| heirs.iter().map(move |rule| HeldSignal(*rule, id.clone(), own_day)))
     .collect()
 }
 
@@ -290,7 +293,13 @@ impl Facts {
   /// Whether an earlier reading found a signal held back for `rule`, or with none named, for any.
   fn is_held(&self, rule: Option<usize>, noted: &Noted) -> bool {
     let holders = self.late.get(&noted.id);
-    holders.is_some_and(|holders| rule.is_none_or(|rule| holders.contains(&rule)))
+    holders.is_some_and(|holders| rule.is_none_or(|rule| holders.contains_key(&rule)))
+  }
+
+  /// Whether that reading judged it for `rule` by the day of its own turn.
+  fn is_own_day(&self, rule: Option<usize>, noted: &Noted) -> bool {
+    let judged = rule.and_then(|rule| self.late.get(&noted.id)?.get(&rule));
+    judged.is_some_and(|own_day| *own_day)
   }
 
   /// Whether the moment a signal happened was read past before it was told.
@@ -367,6 +376,7 @@ impl Facts {
         happened: self.happened(noted),
         earliest: self.earliest(rule, noted),
         held: self.is_held(rule, noted),
+        own_day: self.is_own_day(rule, noted),
       })
       .collect();
     heard.sort_by_key(|heard| heard.at);

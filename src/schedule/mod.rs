@@ -16,6 +16,7 @@ use std::fmt;
 use bmo_brain_client::{Edge, NearSource, Rule, Schedule, Shift, Signal};
 use chrono::NaiveDate;
 use chrono_tz::Tz;
+use serde::{Deserialize, Serialize};
 
 pub use check::{Defaults, check, reads_holidays, settle};
 pub use holidays::{Year, holiday, knows, unknown_country};
@@ -133,10 +134,16 @@ pub struct Heard {
   pub earliest: Option<i64>,
   /// Whether an earlier reading found it held back for the rule that listens, its turn not rung since.
   pub held: bool,
+  /// Whether that reading judged it by the day of its own turn (`HeldSignal`).
+  pub own_day: bool,
 }
 
-/// The signals held back, each by the place of its rule and its id.
-pub type HeldBack = BTreeSet<(usize, String)>;
+/// A signal held back: the place of its rule, its id, and whether `except` judges it by the day of its own turn, which
+/// the reading was taken past, until it has rung. Stored as an array, which `Store::prune_signals` looks the id up in.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct HeldSignal(pub usize, pub String, #[serde(default)] pub bool);
+
+pub type HeldBack = BTreeSet<HeldSignal>;
 
 /// The next of another's turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,8 +417,8 @@ pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<He
 
     let rang = context.rang(index);
     let unrung = rules::held(&scan, index, rule, on).into_iter();
-    let ahead = unrung.filter(|(at, id)| !rang.contains_key(id) && (resting || *at > after));
-    waiting.extend(ahead.map(|(_, id)| (index, id)));
+    let ahead = unrung.filter(|(at, signal)| !rang.contains_key(&signal.1) && (resting || *at > after));
+    waiting.extend(ahead.map(|(_, signal)| signal));
   }
 
   Ok(waiting)

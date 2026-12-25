@@ -171,6 +171,41 @@ impl World {
     self.signal("late", "deployed", vec![], now - 4 * HOUR, None).await;
   }
 
+  /// A promise that rings an hour after each deployment, up to `count` times, and never on a Saturday, with `more` in
+  /// its schedule. The deployment `first`, told late, rang on Friday the sixth at 23:11, past the turn of `second`, told
+  /// at midnight; the promise was last read at noon of that Saturday.
+  async fn overtaken(&self, count: Option<u32>, more: &Value) -> (i64, Value) {
+    let mut on = json!({ "on": { "event": "deployed", "each": true, "offset": { "hours": 1 } },
+      "start": "2020-01-01T00:00" });
+    if let Some(count) = count {
+      on["count"] = json!(count);
+    }
+    let mut value = json!({ "rules": [on, { "at": ["2090-01-06T20:11"] }, once("2090-01-30T09:00")["rules"][0]],
+      "except": [{ "weekdays": ["saturday"] }], "country": "KR" });
+    let promise = self.promise("Look at the deployment", value.clone()).await;
+    self.pass(moment(6, "20:11")).await;
+    self.told_at("first", moment(6, "20:01"), moment(6, "23:11")).await;
+    assert_eq!(self.told_by(&[moment(6, "23:11")]).await, [2]);
+
+    for (key, more) in more.as_object().unwrap() {
+      value[key] = more.clone();
+    }
+    let promise = self.scheduled(promise, value.clone()).await;
+    self.told_at("second", moment(6, "22:31"), moment(7, "00:01")).await;
+    self.read_back_to(moment(1, "00:00"), moment(7, "12:00")).await;
+    (promise, value)
+  }
+
+  /// The promise's schedule written anew, in the version it answers.
+  async fn scheduled(&self, promise: i64, value: Value) -> i64 {
+    let version = MemoryVersion {
+      actor_name: "writer-a".to_owned(),
+      schedule: Some(Some(schedule(value))),
+      ..MemoryVersion::default()
+    };
+    self.served.client.memory_version(self.brain, promise, &version).await.unwrap().id
+  }
+
   /// A deployment of the moment `happened` told at `told`, every promise read again just before and no turn since.
   async fn told_at(&self, id: &str, happened: i64, told: i64) {
     sqlx::query("UPDATE schedules SET read_at = $1")
@@ -1707,6 +1742,80 @@ async fn a_signal_told_late_on_a_day_of_except_rings_though_one_told_in_time_ran
     assert_eq!(world.told_by(&[rings]).await, [place + 2], "signal {place}");
   }
   assert_eq!(world.told_by(&[moment(8, "09:00")]).await, [5]);
+}
+
+/// Nor does a change of the promise lose the one overtaken while it is held back, though the reading has gone on past
+/// the ring that overtook it and its rule counts.
+#[tokio::test]
+async fn a_signal_another_told_late_overtook_outlives_the_edits_made_before_its_turn() {
+  let shifted = json!({ "shift": "after" });
+  let paused = json!({ "paused": { "until": "2090-01-07T18:00" } });
+  let evening = moment(7, "18:00");
+  // Rules written anew count from the noon they were written after.
+  let cases = [
+    (&shifted, "skipped", moment(9, "00:01")),
+    (&shifted, "worded", moment(9, "00:01")),
+    (&shifted, "paused", moment(9, "18:00")),
+    (&shifted, "paused and resumed", moment(9, "00:01")),
+    (&shifted, "its own day excluded", moment(9, "00:01")),
+    (&shifted, "ruled anew", moment(9, "13:30") + 1),
+    (&shifted, "its rule moved", moment(9, "13:00") + 1),
+    (&paused, "skipped", evening),
+    (&paused, "worded", evening),
+    (&paused, "its own day excluded", evening),
+    (&paused, "ruled anew", evening),
+    (&paused, "its rule moved", evening),
+  ];
+  for count in [None, Some(3)] {
+    for (more, edit, rung) in &cases {
+      let world = World::new().await;
+      let (promise, mut value) = world.overtaken(count, more).await;
+      match *edit {
+        "skipped" => world.edited(promise).await,
+        "worded" => {
+          let version = MemoryVersion {
+            actor_name: "writer-a".to_owned(),
+            text: Some("Look at the last deployment".to_owned()),
+            ..MemoryVersion::default()
+          };
+          world.served.client.memory_version(world.brain, promise, &version).await.unwrap();
+        }
+        "paused" => world.paused(promise, evening).await,
+        "paused and resumed" => {
+          world.paused(promise, evening).await;
+          world.changed(promise, ScheduleAction::Resume).await;
+        }
+        "its own day excluded" => {
+          value["except"] = json!([{ "weekdays": ["friday", "saturday"] }]);
+          world.scheduled(promise, value).await;
+        }
+        "ruled anew" => {
+          value["rules"][0]["on"]["offset"] = json!({ "minutes": 90 });
+          world.scheduled(promise, value).await;
+        }
+        "its rule moved" => {
+          value["rules"].as_array_mut().unwrap().rotate_left(1);
+          world.scheduled(promise, value).await;
+        }
+        _ => unreachable!("{edit}"),
+      }
+
+      let moments = [rung - MINUTE, *rung, moment(20, "09:00")];
+      assert_eq!(world.told_by(&moments).await, [2, 3, 3], "{edit}, {more}, count: {count:?}");
+    }
+  }
+}
+
+/// And it spends the last of a `count`.
+#[tokio::test]
+async fn a_signal_another_told_late_overtook_spends_the_last_of_a_count_after_an_edit() {
+  let world = World::new().await;
+  let (promise, _) = world.overtaken(Some(2), &json!({ "shift": "after" })).await;
+  world.edited(promise).await;
+  assert_eq!(world.told_by(&[moment(9, "00:00"), moment(9, "00:01")]).await, [2, 3]);
+
+  world.told_at("third", moment(10, "09:00"), moment(10, "09:05")).await;
+  assert_eq!(world.told_by(&[moment(10, "10:00"), moment(20, "09:00")]).await, [3, 3]);
 }
 
 /// Nor does a signal held back whose turn `except` drops, once the turn of the one told in time went by in a pause.

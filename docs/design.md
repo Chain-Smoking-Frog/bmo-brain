@@ -1178,10 +1178,12 @@ a `pending` row does not ring, and an org brain takes none.
   rings then. It is held back until then as a pause holds one, unless `except` drops the turn.
 - **`except` judges a signal told late by the day it would ring on,** so one whose turn was read past and that is told
   on such a day is dropped where no other of its turns stands. It is judged by the day of its own turn instead, and
-  rings as it is told, where only another's ring took the reading past that turn: what was read last is the ring of a
-  signal told late, or for an `each` rule without a `count`, one told late rang since the clock's last turn. So a
-  signal may ring on a day of `except` where its own turn stood before it. Such a turn spends a `count` as any other
-  does, and a rule that rings once takes it only where no other stands.
+  rings as it is told, where the ring of another told late took the reading past that turn: what was read last is such
+  a ring, or for an `each` rule without a `count`, one came since the clock's last turn. A turn of `also` or an edit
+  may have moved the reading on as well. Once judged so, a signal held back stays so until it rings, through every
+  edit, skip and pause, whatever day its turn then falls on. So a signal may ring on a day of `except`. Such a turn
+  spends a `count` as any other does, and a rule that rings once takes it only where no other stands. Signals a rule
+  waits for together are judged by the day of the last of their own turns.
 - **The day of its own turn saves no signal whose own turn is on a day of `except`.** It is silent where none of its
   other turns stands, and one that would have stood had an earlier ring come later is lost. With turns 26 hours after a
   signal, Saturdays excluded and a clock's turn rung on Wednesday at 19:11, one of Wednesday 15:30 told on Thursday at
@@ -1215,12 +1217,13 @@ a `pending` row does not ring, and an org brain takes none.
   telling until its turn has rung, so a pause set in between finds it. One told in time is not: a pause passes over a
   turn of its that falls in it. One of several a rule waits for before the last has come, and one told after a rule
   that rings once let its turn go by, are held back by a pause or a day off alone. A change of the clock's turn at the
-  same moment leaves it ringing. The promise's row keeps the signal's id with its rule's place until its turn has rung
-  or was passed over, through every edit, version, merge and undoing of a merge, and the signal is kept as long. An edit
-  hands it to the same rule wherever that now stands, and where that is gone to the rules that are new. Rules written
-  anew count its offset from when they were written. A `pending` or closed row lets go of it, and a brain file
-  carries none. A signal told late in a pause without an end rings after the resume only where its offset ends after
-  it; one held back already as that pause was set rings all the same.
+  same moment leaves it ringing. The promise's row keeps the signal's id with its rule's place, and whether `except`
+  judges it by the day of its own turn, until its turn has rung or was passed over, through every edit, version, merge
+  and undoing of a merge, and the signal is kept as long. An edit hands it to the same rule wherever that now stands,
+  and where that is gone to the rules that are new. Rules written anew count its offset from when they were written. A
+  `pending` or closed row lets go of it, and a brain file carries none. A signal told late in a pause without an end
+  rings after the resume only where its offset ends after it; one held back already as that pause was set rings all
+  the same.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in
