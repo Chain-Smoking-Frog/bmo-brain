@@ -86,7 +86,7 @@ pub(crate) struct Gate {
   unknown: Arc<AtomicBool>,
   /// The most characters of a text the stand-in takes, none where zero; it refuses a batch holding a longer one,
   /// and always refuses a text that says `unembeddable`, as an engine refuses a text past its context.
-  limit: Arc<AtomicUsize>,
+  pub(crate) limit: Arc<AtomicUsize>,
   /// The most characters of a text it answers at all, none where zero.
   pub(crate) slow_over: Arc<AtomicUsize>,
   /// Whether it leaves every ask unanswered.

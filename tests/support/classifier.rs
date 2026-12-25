@@ -1,5 +1,6 @@
 //! A stand-in gateway answering the chat route: of the numbered rows of a question it picks those holding one
-//! of its words, and it can be held, or made to refuse a question holding a word.
+//! of its words, the last reading of a check answerable otherwise, and it can be held, or made to refuse a
+//! question holding a word.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,6 +18,7 @@ use tokio::task::JoinHandle;
 #[derive(Clone)]
 struct Gate {
   needed: Arc<Mutex<Vec<&'static str>>>,
+  picked: Arc<Mutex<Option<Vec<&'static str>>>>,
   refused: Arc<Mutex<Option<&'static str>>>,
   open: watch::Sender<bool>,
   asked: Arc<AtomicUsize>,
@@ -44,12 +46,14 @@ async fn chat(State(gate): State<Gate>, Json(ask): Json<Value>) -> (StatusCode, 
     Some(_) => tied(words),
     None => {
       let needed = gate.needed.lock().unwrap().clone();
-      let picked: Vec<usize> = words
-        .lines()
-        .filter(|line| needed.iter().any(|word| line.contains(word)))
-        .filter_map(|line| line.split_once(". (").and_then(|(number, _)| number.parse().ok()))
-        .collect();
-      json!({ "needed": picked })
+      let last = words.contains("do the words above themselves show");
+      match gate.picked.lock().unwrap().clone().filter(|_| last) {
+        // Named in the order of the words, whatever order the rows are listed in.
+        Some(picked) => {
+          json!({ "needed": picked.iter().flat_map(|word| holding(words, &[word])).collect::<Vec<_>>() })
+        }
+        None => json!({ "needed": holding(words, &needed) }),
+      }
     }
   }
   .to_string();
@@ -57,6 +61,15 @@ async fn chat(State(gate): State<Gate>, Json(ask): Json<Value>) -> (StatusCode, 
     StatusCode::OK,
     Json(json!({ "choices": [{ "message": { "content": content }, "finish_reason": "stop" }] })),
   )
+}
+
+/// The numbers of the listed rows holding one of these words.
+fn holding(question: &str, words: &[&str]) -> Vec<usize> {
+  question
+    .lines()
+    .filter(|line| words.iter().any(|word| line.contains(word)))
+    .filter_map(|line| line.split_once(". (").and_then(|(number, _)| number.parse().ok()))
+    .collect()
 }
 
 /// Each pair sorted by its words: one saying `newer` is left open, one saying `another` apart, the rest the
@@ -121,6 +134,7 @@ impl Chat {
     std::fs::write(&key_file, "stand-in-key\n").unwrap();
     let gate = Gate {
       needed: Arc::new(Mutex::new(needed.to_vec())),
+      picked: Arc::default(),
       refused: Arc::default(),
       open: watch::Sender::new(true),
       asked: Arc::default(),
@@ -149,6 +163,11 @@ impl Chat {
       max_tokens: 400,
       concurrency: 4,
     }
+  }
+
+  /// The last reading of a check answered with the rows holding these words, in the words' order.
+  pub fn picking(&self, words: &[&'static str]) {
+    *self.gate.picked.lock().unwrap() = Some(words.to_vec());
   }
 
   /// No question answered until `release`.

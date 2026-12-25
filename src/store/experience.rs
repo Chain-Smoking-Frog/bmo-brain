@@ -156,7 +156,7 @@ impl Store {
     sqlx::query(
       "SELECT asks.id FROM asks, (SELECT ARRAY_AGG(lineage_id) AS lineages FROM memories WHERE id = ANY($2)) \
        AS named WHERE brain_id = $1 AND (needed && lineages OR passed && lineages OR handed && lineages \
-       OR waiting && lineages) ORDER BY asks.id FOR UPDATE OF asks",
+       OR waiting && lineages OR verified && lineages) ORDER BY asks.id FOR UPDATE OF asks",
     )
     .bind(brain_id)
     .bind(ids)
@@ -176,11 +176,13 @@ impl Store {
   ) -> Held<()> {
     let (needed, passed) = (relined("needed"), relined("passed"));
     let (handed, waiting) = (relined("handed"), relined("waiting"));
+    let verified = relined("verified");
     sqlx::query(&format!(
       "UPDATE asks SET needed = ARRAY({needed}), \
        passed = ARRAY(SELECT kept.m FROM ({passed}) AS kept WHERE kept.m NOT IN ({needed})), \
-       handed = ARRAY({handed}), waiting = CASE WHEN waiting IS NULL THEN NULL ELSE ARRAY({waiting}) END \
-       WHERE brain_id = $1 AND (needed && $2 OR passed && $2 OR handed && $2 OR waiting && $2)"
+       handed = ARRAY({handed}), waiting = CASE WHEN waiting IS NULL THEN NULL ELSE ARRAY({waiting}) END, \
+       verified = ARRAY({verified}) WHERE brain_id = $1 AND (needed && $2 OR passed && $2 OR handed && $2 \
+       OR waiting && $2 OR verified && $2)"
     ))
     .bind(brain_id)
     .bind(from)

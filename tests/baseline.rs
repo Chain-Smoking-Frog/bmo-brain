@@ -1,7 +1,7 @@
 //! The schema's starting point (docs/design.md, 「The schema」): a blank database gets the baseline whole, an
 //! install holding the last record before 1.0.0 is taken as it stands, one holding part of it is refused, and the
-//! migrations after the baseline change no row beyond the imported closing labels and the word index of the
-//! rows carrying a recall condition, and end with `superseded by index`.
+//! migrations after the baseline change no row beyond the imported closing labels, the word index of the rows
+//! carrying a recall condition and the judgements of asks longer than a reading writes.
 
 use crate::support::Bare;
 
@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 const BASELINE: &str = include_str!("../migrations/0001_baseline.sql");
 
 // The record every migrated database holds.
-const MIGRATED: [(i64, &str); 15] = [
+const MIGRATED: [(i64, &str); 16] = [
   (1, "baseline"),
   (2, "imported closing labels"),
   (3, "held by"),
@@ -27,6 +27,7 @@ const MIGRATED: [(i64, &str); 15] = [
   (13, "recall pace"),
   (14, "schedules"),
   (17, "node conditions"),
+  (18, "asks verified"),
 ];
 
 // The record an install from before 1.0.0 holds once every migration of its last release ran.
@@ -150,7 +151,7 @@ fn with_additions(laid: &str) -> String {
 }
 
 // The columns and indexes of the tables the asks migration makes, as `shape` writes them.
-const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.moment text NO 'step'::text, asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES ";
+const ASKS: &str = "asks.id bigint NO , asks.brain_id bigint NO , asks.at bigint NO , asks.words text NO , asks.moment text NO 'step'::text, asks.subject_ids ARRAY NO , asks.only_part text YES , asks.session_key text NO , asks.model text YES , asks.vectors ARRAY YES , asks.needed ARRAY NO '{}'::bigint[], asks.passed ARRAY NO '{}'::bigint[], asks.handed ARRAY NO , asks.waiting ARRAY YES , asks.complete boolean NO false, asks.checked_at bigint YES , asks.verified ARRAY NO '{}'::bigint[]";
 const PAIR_VERDICTS: &str =
   "pair_verdicts.first_id bigint NO , pair_verdicts.second_id bigint NO , pair_verdicts.verdict text NO ";
 const TENDINGS: &str = "tendings.id bigint NO , tendings.brain_id bigint NO , tendings.started_at bigint NO , tendings.ended_at bigint YES , tendings.counts jsonb NO '{}'::jsonb, tendings.compared_through bigint YES , tendings.through_ask bigint NO 0";

@@ -177,7 +177,22 @@ pub(super) fn head(question: &Question, name: &str, speaker: Option<&str>) -> St
 
 /// One question over these rows, numbered from one.
 pub(super) fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: usize) -> String {
-  let listed: Vec<String> = rows
+  format!(
+    "{head}\nBelow are {} of its stored memories. A memory is NEEDED where it changes what {name} should do or \
+     say right now: a rule, lesson or trap for exactly this kind of work, a fact or arrangement the answer rests \
+     on, the live state asked about. A memory on a like subject that changes nothing here, old news, or a rule of \
+     another repository, room or person is NOT needed. Often none is.\n{}\n{ANSWER_FORM}",
+    rows.len(),
+    listed(rows, most_chars)
+  )
+}
+
+/// How a question over listed rows is answered.
+pub(super) const ANSWER_FORM: &str = "Answer with JSON alone: {\"needed\":[numbers]}";
+
+/// The rows of a question as it lists them, numbered from one.
+pub(super) fn listed(rows: &[&Candidate], most_chars: usize) -> String {
+  let lines: Vec<String> = rows
     .iter()
     .enumerate()
     .map(|(at, row)| {
@@ -188,15 +203,7 @@ pub(super) fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: us
       format!("{}. ({} {written}) {text}", at + 1, row.kind).replace('\n', " ")
     })
     .collect();
-  format!(
-    "{head}\nBelow are {} of its stored memories. A memory is NEEDED where it changes what {name} should do or \
-     say right now: a rule, lesson or trap for exactly this kind of work, a fact or arrangement the answer rests \
-     on, the live state asked about. A memory on a like subject that changes nothing here, old news, or a rule of \
-     another repository, room or person is NOT needed. Often none is.\n{}\nAnswer with JSON alone: \
-     {{\"needed\":[numbers]}}",
-    rows.len(),
-    listed.join("\n")
-  )
+  lines.join("\n")
 }
 
 impl Store {

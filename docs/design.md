@@ -405,10 +405,13 @@ the configured chat model, so a service naming none, or no embedding model, refu
   gathered more widely than a turn's recall: every live row the words or nodes match, whatever its activation
   and past every scoring place; at most `check_nearest` places for the other rows a recall under no floor
   scores; the `check_nearest` nearest under each way of embedding the words; and what was handed. The model
-  reads them twice in different companies; a row is needed only where both readings say so, and is passed over
-  where it was handed and neither does. The ask is then asked again: a needed row it had not been handed that
-  now stands among the first rows a reading beginning then would judge is mended, and one that does not is
-  unreached.
+  reads them twice in different companies; a row that was handed and neither reading needs is passed over.
+  What both need is then put into one question, asked twice, the second time in reverse order: whether the words
+  themselves show the exact situation the memory is about. A row both answers name, among the first of each as
+  many as one answer hands over (the smallest of `recall_rows`, `read_rows_quiet` and `read_rows_busy`), is
+  needed, and kept as verified; every other row the readings judged is needed no more. The ask is then asked
+  again: a needed row it had not been handed that now stands among the first rows a reading beginning then would
+  judge is mended, and one that does not is unreached.
 - **One run is one run of moves:** its ties and merges are recorded as `tending-<id>` and are undone together.
 
 ## Use

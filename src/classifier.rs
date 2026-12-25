@@ -84,11 +84,11 @@ impl Model {
 /// The numbers a listed answer names, of items numbered below `count`, each given as a number or its digits.
 /// None where any of them is something else, so a mistaken answer is not read as naming nothing.
 pub(crate) fn numbers(listed: &[Value], count: usize) -> Option<BTreeSet<usize>> {
-  listed
-    .iter()
-    .map(|one| {
-      let number = one.as_u64().or_else(|| one.as_str()?.trim().parse().ok())?;
-      usize::try_from(number).ok().filter(|number| *number < count)
-    })
-    .collect()
+  listed.iter().map(|one| number(one, count)).collect()
+}
+
+/// One number of a listed answer, below `count`, given as a number or its digits.
+pub(crate) fn number(one: &Value, count: usize) -> Option<usize> {
+  let number = one.as_u64().or_else(|| one.as_str()?.trim().parse().ok())?;
+  usize::try_from(number).ok().filter(|number| *number < count)
 }
