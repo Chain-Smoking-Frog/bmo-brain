@@ -1935,6 +1935,35 @@ async fn a_signal_let_go_of_lets_no_turn_except_drops_ring() {
   assert_eq!(world.told_by(&[moment(9, "11:00")]).await, [3]);
 }
 
+/// Nor does a promise near it ring for a turn its `count` left out.
+#[tokio::test]
+async fn a_signal_let_go_of_tells_a_promise_near_it_of_no_turn_its_count_left_out() {
+  let world = World::new().await;
+  let on = json!({ "event": "deployed", "each": true, "by": "2090-01-07T12:00", "offset": { "days": 2 } });
+  let counted = json!({ "on": on, "count": 2, "start": "2020-01-01T00:00" });
+  let schedule = json!({
+    "rules": [counted, { "at": ["2090-01-10T12:00", "2090-01-30T09:00"] }],
+    "except": [{ "weekdays": ["saturday"] }],
+  });
+  let promise = world.promise("Look at the deployment", schedule).await;
+  let near = json!({ "of": { "memory": promise }, "offset": { "days": 1, "hours": 1 } });
+  world.promise("Write it down", json!({ "rules": [{ "near": near }] })).await;
+  let settled = moment(1, "09:00");
+  world.read_back_to(settled, moment(4, "09:00")).await;
+  world.signal("let go of", "deployed", vec![], moment(4, "10:00"), None).await;
+  assert_eq!(world.told_by(&[moment(6, "10:00"), moment(7, "11:00")]).await, [1, 2]);
+  sqlx::query("DELETE FROM schedule_signals")
+    .execute(&world.served.store.pool)
+    .await
+    .unwrap();
+
+  world.signal("kept", "deployed", vec![], moment(8, "10:00"), None).await;
+  world.signal("left out", "deployed", vec![], moment(8, "11:00"), None).await;
+  // The turn at noon has the promise read past the one left out.
+  let clocks = [moment(10, "10:00"), moment(10, "12:00"), moment(11, "11:00"), moment(11, "12:59")];
+  assert_eq!(world.told_by(&clocks).await, [3, 4, 5, 5]);
+}
+
 #[tokio::test]
 async fn a_rule_an_edit_adds_rings_for_no_signal_from_before_its_start() {
   let world = World::new().await;

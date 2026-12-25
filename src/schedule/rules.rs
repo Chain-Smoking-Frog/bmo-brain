@@ -766,13 +766,22 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
       // of the turns that rang by now.
       let told = usize::try_from(scan.context.told(reading.index).count).unwrap_or(usize::MAX);
       let rung = |turn: &Given| listening.rung((turn.at, turn.moves)).is_some_and(|at| at <= read);
-      let gone = |turn: &&mut Given| turn.moves != Moves::Rung && rung(turn);
-      for turn in turns.iter_mut().filter(gone).take(told.saturating_sub(rang.len())) {
+      let gone = |(_, turn): &(usize, &mut Given)| turn.moves != Moves::Rung && rung(turn);
+      let mut left_out = Vec::new();
+      for (place, turn) in turns.iter_mut().enumerate().filter(gone).take(told.saturating_sub(rang.len())) {
         turn.at = listening.rests((turn.at, turn.moves));
         turn.moves = Moves::Rung;
+        // One the count had left out spends it for a turn not named, but never rang: a promise near this one is not to
+        // take it for one that did.
+        if u32::try_from(place).is_ok_and(|place| place >= count) {
+          left_out.push(turn.name.clone());
+        }
       }
 
       turns = counted(turns, count, deadline_rung.map(|(by, at)| by_deadline(by, at, Moves::Rung)), past);
+      let kept = turns.len();
+      turns.retain(|turn| !left_out.contains(&turn.name));
+      reading.left -= u32::try_from(kept - turns.len()).unwrap_or(0);
     }
   } else {
     turns.truncate(1);
