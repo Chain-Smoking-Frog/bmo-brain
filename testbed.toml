@@ -25,7 +25,7 @@ paths = ["package", "client"]
 dir = "tools"
 
 [check]
-quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data", "language"]
+quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal-data", "language", "plugged"]
 # The lines of another language the code reads or a test gives as its input: the endings a Korean name takes, the
 # words the console reads, the memories the vectors sort and the names a move reads.
 korean_ledger = "korean-ledger.json"
