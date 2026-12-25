@@ -473,7 +473,14 @@ struct Listening<'a, 'b> {
 
 impl<'a, 'b> Listening<'a, 'b> {
   /// `until` bounds what may happen, not the offset after it.
-  fn new(scan: &'a Scan<'b>, zone: Tz, on: &'a On, start: Option<i64>, until: Option<i64>) -> Self {
+  fn new(
+    scan: &'a Scan<'b>,
+    index: usize,
+    zone: Tz,
+    on: &'a On,
+    start: Option<i64>,
+    until: Option<i64>,
+  ) -> Self {
     let wanted: Vec<Signal> = match &on.event {
       Some(event) => vec![Signal {
         event: event.clone(),
@@ -488,7 +495,7 @@ impl<'a, 'b> Listening<'a, 'b> {
       found: Vec::new(),
     };
     for signal in &wanted {
-      let mut heard = scan.context.awaited(signal, start.unwrap_or(i64::MIN));
+      let mut heard = scan.context.awaited(index, signal, start.unwrap_or(i64::MIN));
       heard.retain(|heard| until.is_none_or(|until| heard.at <= until));
       let awaited = heard.into_iter().map(|heard| listening.awaited(heard)).collect();
       listening.found.push(awaited);
@@ -586,10 +593,10 @@ impl<'a, 'b> Listening<'a, 'b> {
 
 /// The signals held back that the rule listens for, each with its turn: the last moment there is while another signal
 /// the rule waits for was not heard.
-pub(super) fn held(scan: &Scan, rule: &Rule, on: &On) -> Vec<(i64, String)> {
+pub(super) fn held(scan: &Scan, index: usize, rule: &Rule, on: &On) -> Vec<(i64, String)> {
   let zone = scan.zone_of(rule);
   let bound = |bound: Option<WallTime>| bound.map(|bound| times::instant(zone, bound.0));
-  let listening = Listening::new(scan, zone, on, bound(rule.start), bound(rule.until));
+  let listening = Listening::new(scan, index, zone, on, bound(rule.start), bound(rule.until));
   // Only a rule of several signals waits for the last of them.
   let last = if on.event.is_some() {
     i64::MIN
@@ -607,7 +614,7 @@ pub(super) fn held(scan: &Scan, rule: &Rule, on: &On) -> Vec<(i64, String)> {
 fn heard(reading: &mut Reading, on: &On) -> Reach {
   let (scan, zone) = (reading.scan, reading.zone);
   let until = reading.until.take();
-  let listening = Listening::new(scan, zone, on, reading.start, until);
+  let listening = Listening::new(scan, reading.index, zone, on, reading.start, until);
   let rang = scan.context.rang(reading.index);
   // The moment each counts from, and its turn.
   let mut happened: Vec<(i64, Given)> = if on.event.is_some() {

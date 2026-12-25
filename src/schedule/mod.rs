@@ -119,9 +119,12 @@ pub struct Heard {
   pub happened: i64,
   /// When it was told, for one told late or `held`, before which its turn does not ring; none for one told in time.
   pub earliest: Option<i64>,
-  /// Whether an earlier reading found it held back, its turn not rung since.
+  /// Whether an earlier reading found it held back for the rule that listens, its turn not rung since.
   pub held: bool,
 }
+
+/// The signals held back, each by the place of its rule and its id.
+pub type HeldBack = BTreeSet<(usize, String)>;
 
 /// The next of another's turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,8 +148,8 @@ pub trait Context {
   fn holiday(&self, country: &str, date: NaiveDate) -> DayHoliday;
   /// The signals matching `signal` heard at `from` or later, oldest first.
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard>;
-  /// The signals a rule that starts at `start` listens for, oldest first.
-  fn awaited(&self, signal: &Signal, start: i64) -> Vec<Heard> {
+  /// The signals the rule at `rule`, which starts at `start`, listens for, oldest first.
+  fn awaited(&self, _rule: usize, signal: &Signal, start: i64) -> Vec<Heard> {
     self.heard(signal, start)
   }
   /// The first turn after `after` of another's `edge`.
@@ -378,12 +381,12 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
   }
 }
 
-/// The ids of the signals told late whose turns have not rung yet, for the rules that may still ring for them. One a
-/// rule let a turn go by for at `after` or before is held back no more.
-pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<BTreeSet<String>, Invalid> {
+/// The signals told late whose turns have not rung yet, each by its id with the place of a rule that may still ring for
+/// it. One a rule let a turn go by for at `after` or before is held back for that rule no more.
+pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<HeldBack, Invalid> {
   let scan = Scan::new(schedule, context)?;
   let resting = schedule.paused.is_some() && scan.resumes().is_none();
-  let (mut waiting, mut passed) = (BTreeSet::new(), BTreeSet::new());
+  let mut waiting = HeldBack::new();
   for (index, rule) in schedule.rules.iter().enumerate() {
     let Some(on) = &rule.on else { continue };
     if !on.each && context.told(index).last.is_some() {
@@ -391,13 +394,10 @@ pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<BT
     }
 
     let rang = context.rang(index);
-    let unrung = rules::held(&scan, rule, on).into_iter().filter(|(_, id)| !rang.contains_key(id));
-    for (at, id) in unrung {
-      let into = if !resting && at <= after { &mut passed } else { &mut waiting };
-      into.insert(id);
-    }
+    let unrung = rules::held(&scan, index, rule, on).into_iter();
+    let ahead = unrung.filter(|(at, id)| !rang.contains_key(id) && (resting || *at > after));
+    waiting.extend(ahead.map(|(_, id)| (index, id)));
   }
 
-  waiting.retain(|id| !passed.contains(id));
   Ok(waiting)
 }

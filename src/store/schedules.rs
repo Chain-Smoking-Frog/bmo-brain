@@ -22,7 +22,7 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Context, DayHoliday, Defaults, Due, Heard, Next, SourceTurn, Told, Year, held, holiday,
+  self, Context, DayHoliday, Defaults, Due, Heard, HeldBack, Next, SourceTurn, Told, Year, held, holiday,
   machine_zone, next,
 };
 
@@ -125,8 +125,8 @@ pub(super) struct State {
   settled_at: i64,
   pub cursor: i64,
   read_at: i64,
-  /// The signals told late and held back until their turns ring, by id.
-  late: Json<BTreeSet<String>>,
+  /// The signals told late and held back until their turns ring.
+  late: Json<HeldBack>,
   pub told: Json<BTreeMap<usize, Counted>>,
   done: Json<BTreeMap<usize, i64>>,
   pub open: Option<Json<Open>>,
@@ -182,7 +182,7 @@ pub(super) struct Facts {
   years: BTreeMap<i32, Year>,
   signals: Vec<Noted>,
   /// The signals an earlier reading found held back.
-  late: BTreeSet<String>,
+  late: HeldBack,
   pub told: BTreeMap<usize, Told>,
   /// The turns kept as they rang, by the rule's place (`Counted::rang`).
   pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
@@ -244,30 +244,36 @@ impl Facts {
     self.marks.map_or(noted.at, |marks| noted.at.max(marks.settled_at + 1))
   }
 
+  /// Whether an earlier reading found a signal held back for `rule`, or with none named, for any.
+  fn is_held(&self, rule: Option<usize>, noted: &Noted) -> bool {
+    self
+      .late
+      .iter()
+      .any(|(holder, id)| *id == noted.id && rule.is_none_or(|rule| rule == *holder))
+  }
+
   /// When a signal told late was told; none for one told in time. One is late where the moment it happened was
-  /// already read past, and stays so while it is held back.
-  fn earliest(&self, noted: &Noted) -> Option<i64> {
+  /// already read past, and stays so for `rule` while it is held back for it.
+  fn earliest(&self, rule: Option<usize>, noted: &Noted) -> Option<i64> {
     let marks = self.marks?;
     let late = self.happened(noted) <= marks.cursor && noted.heard_at > marks.read_at;
-    (late || self.late.contains(&noted.id)).then_some(noted.heard_at)
+    (late || self.is_held(rule, noted)).then_some(noted.heard_at)
   }
 
   /// The moment a signal counts from: when it happened, or for one told late, when it was told.
-  fn moment(&self, noted: &Noted) -> i64 {
-    if self.earliest(noted).is_some() { noted.heard_at } else { self.happened(noted) }
+  fn moment(&self, rule: Option<usize>, noted: &Noted) -> i64 {
+    self.earliest(rule, noted).unwrap_or_else(|| self.happened(noted))
   }
 
   /// Keeps when `due` rang where a later reading would not find it: a signal's told late, and the one of a
   /// rule that rings once.
   pub fn keep(&mut self, schedule: &Schedule, due: &Due) {
-    let late: BTreeSet<&str> = self
-      .signals
-      .iter()
-      .filter(|noted| self.earliest(noted).is_some())
-      .map(|noted| noted.id.as_str())
-      .collect();
+    let late = |(rule, id): &&(usize, String)| {
+      let mut noted = self.signals.iter().filter(|noted| noted.id == *id);
+      noted.any(|noted| self.earliest(Some(*rule), noted).is_some())
+    };
     let on = |rule: usize| schedule.rules.get(rule).and_then(|rule| rule.on.as_ref());
-    let signals = due.signals.iter().filter(|(_, id)| late.contains(id.as_str())).cloned();
+    let signals = due.signals.iter().filter(late).cloned();
     let once = due.rules.iter().filter(|rule| on(**rule).is_some_and(|on| !on.each));
     let kept: Vec<_> = signals.chain(once.map(|rule| (*rule, due.name.key()))).collect();
     for (rule, name) in kept {
@@ -287,12 +293,12 @@ impl Facts {
 
   /// When the last of the signals that count from `until` or earlier was heard.
   pub fn heard_by(&self, until: i64) -> Option<i64> {
-    let behind = self.signals.iter().filter(|noted| self.moment(noted) <= until);
+    let behind = self.signals.iter().filter(|noted| self.moment(None, noted) <= until);
     behind.map(|noted| noted.heard_at).max()
   }
 
-  /// The signals matching `signal` that `takes` lets in, oldest first.
-  fn matching(&self, signal: &Signal, takes: impl Fn(&Noted) -> bool) -> Vec<Heard> {
+  /// The signals matching `signal` that `takes` lets in, as `rule` reads them, oldest first.
+  fn matching(&self, rule: Option<usize>, signal: &Signal, takes: impl Fn(&Noted) -> bool) -> Vec<Heard> {
     // Speech asked of nobody in particular is somebody else's than the agent's own.
     let anyone = signal.event == SPOKEN && signal.subjects.iter().all(|subject| subject.kind != PERSON);
     let mut heard: Vec<Heard> = self
@@ -303,10 +309,10 @@ impl Facts {
       .filter(|noted| signal.subjects.iter().all(|subject| noted.subjects.0.contains(subject)))
       .map(|noted| Heard {
         id: noted.id.clone(),
-        at: self.moment(noted),
+        at: self.moment(rule, noted),
         happened: self.happened(noted),
-        earliest: self.earliest(noted),
-        held: self.late.contains(&noted.id),
+        earliest: self.earliest(rule, noted),
+        held: self.is_held(rule, noted),
       })
       .collect();
     heard.sort_by_key(|heard| heard.at);
@@ -329,11 +335,12 @@ impl Context for Facts {
   }
 
   fn heard(&self, signal: &Signal, from: i64) -> Vec<Heard> {
-    self.matching(signal, |noted| noted.at >= from)
+    self.matching(None, signal, |noted| noted.at >= from)
   }
 
-  fn awaited(&self, signal: &Signal, start: i64) -> Vec<Heard> {
-    self.matching(signal, |noted| noted.at >= start || self.late.contains(&noted.id))
+  fn awaited(&self, rule: usize, signal: &Signal, start: i64) -> Vec<Heard> {
+    let rule = Some(rule);
+    self.matching(rule, signal, |noted| noted.at >= start || self.is_held(rule, noted))
   }
 
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn {
@@ -789,12 +796,7 @@ async fn stop(conn: &mut PgConnection, lineage: i64) -> Held<()> {
 
 /// The signals the schedule that stood still holds back at `at`. A turn it had by then is spent, whatever passed it
 /// over, unless a ring of its own is owed yet.
-async fn still_held(
-  conn: &mut PgConnection,
-  brain_id: i64,
-  state: &State,
-  at: i64,
-) -> Held<BTreeSet<String>> {
+async fn still_held(conn: &mut PgConnection, brain_id: i64, state: &State, at: i64) -> Held<HeldBack> {
   let schedule = &state.schedule.0;
   let read = facts(conn, brain_id, schedule, state.seed, Some(state), &mut Vec::new()).await?;
   let unrung = state.next_at.is_some_and(|due| due <= at);
@@ -827,15 +829,20 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   // `at` may be older than the last reading, which held the brain first: what that one read is not read again.
   let cursor = state.as_ref().map_or(at, |state| state.cursor.max(at));
   let read_at = state.as_ref().map_or(at, |state| state.read_at.max(at));
-  let late = match &state {
+  let mut late = match &state {
     Some(state)
       if state.standing != name_of(RunStanding::Stopped)
         && (state.schedule.0 != schedule || !state.late.0.is_empty()) =>
     {
       still_held(conn, brain_id, state, at).await?
     }
-    _ => BTreeSet::new(),
+    _ => HeldBack::new(),
   };
+  if kept.is_none() {
+    // The places of the rules that stood say nothing of the new ones.
+    let places = 0..schedule.rules.len();
+    late = late.iter().flat_map(|(_, id)| places.clone().map(|rule| (rule, id.clone()))).collect();
+  }
   let mut started = State {
     seed: state.as_ref().map_or(lineage, |state| state.seed),
     rules: Json(schedule.rules.clone()),

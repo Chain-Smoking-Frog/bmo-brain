@@ -1472,6 +1472,25 @@ async fn a_rule_that_rings_once_spent_in_a_pause_owes_nothing_for_a_signal_told_
 }
 
 #[tokio::test]
+async fn a_signal_one_rule_holds_back_is_owed_by_no_other_that_was_spent() {
+  let world = World::new().await;
+  let on = |each: bool, hours: i64| {
+    let on = json!({ "event": "deployed", "each": each, "offset": { "hours": hours } });
+    json!({ "on": on, "start": "2020-01-01T00:00" })
+  };
+  let paused = json!({ "rules": [on(true, 72), on(false, 0)], "paused": { "until": "2090-01-02T12:00" } });
+  world.promise("Look at the deployment", paused).await;
+  world.read_back_to(moment(1, "07:00"), moment(1, "08:00")).await;
+  world.signal("in time", "deployed", vec![], moment(1, "09:00"), None).await;
+  world.read_back_to(moment(1, "07:00"), moment(3, "14:00")).await;
+  world.signal("late", "deployed", vec![], moment(3, "13:00"), None).await;
+
+  // The first rule tells of each three days on; the second let its one turn go by in the pause.
+  let moments = [moment(3, "14:01"), moment(4, "09:00"), moment(6, "13:00"), moment(9, "13:00")];
+  assert_eq!(world.told_by(&moments).await, [0, 1, 2, 2]);
+}
+
+#[tokio::test]
 async fn a_turn_an_unless_passed_over_is_not_owed_after_an_edit() {
   let world = World::new().await;
   let ended = hours_on(0) - 30 * MINUTE;

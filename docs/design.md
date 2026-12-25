@@ -1180,20 +1180,21 @@ a `pending` row does not ring, and an org brain takes none.
 - **`shift` moves a signal's turn first,** and one told late is held to its soonest moment, the telling or the end of
   its pause, after that. Where the moved turn is over by then, it rings at that moment, or where that is a day off, at
   the same time of the next working day, whichever way `shift` goes; it is held back until then as a pause holds one.
-  So a rule rings once for a signal told late. The promise's row keeps when each such signal rang, and the one turn
-  of a rule that rings once, so a promise near it counts from the moment it rang.
+  So a rule rings once for a signal told late, and one that rings once does so for the signal whose turn comes first
+  once moved. The promise's row keeps when each such signal rang, and the one turn of a rule that rings once, so a
+  promise near it counts from the moment it rang.
 - **A pause with an end** rings no turn that falls in it, save that of a signal told late, in the pause or before it
   was set. That one rings once as the pause ends, or after it where its offset or `shift` puts its turn past the end,
   and those that meet at the end are one telling; a pause lifted early rings it at once, or at its own turn where that
-  is later, and a longer one at its new end. A signal told late is held back from its telling until its turn has rung,
-  so a pause set in between finds it. One told in time is not: a pause passes over a turn of its that falls in it. One
-  of several a rule waits for before the last has come, and one told after a rule that rings once let its turn go by,
-  are held back by a pause or a day off alone. A change of the clock's turn at the same moment leaves it ringing. The
-  promise's row keeps the signal's id until its turn has rung or was passed over, through every edit, version, merge
-  and undoing of a merge, and the signal is kept as long. Rules written anew count its offset from when they were
-  written. A `pending` or closed row lets go of it, and a brain file carries none. A signal told late in a pause
-  without an end rings after the resume only where its offset ends after it; one held back already as that pause was
-  set rings all the same.
+  is later, and a longer one at its new end. A signal told late is held back, for each rule by itself, from its
+  telling until its turn has rung, so a pause set in between finds it. One told in time is not: a pause passes over a
+  turn of its that falls in it. One of several a rule waits for before the last has come, and one told after a rule
+  that rings once let its turn go by, are held back by a pause or a day off alone. A change of the clock's turn at the
+  same moment leaves it ringing. The promise's row keeps the signal's id with its rule's place until its turn has rung
+  or was passed over, through every edit, version, merge and undoing of a merge, and the signal is kept as long. Rules
+  written anew count its offset from when they were written. A `pending` or closed row lets go of it, and a brain file
+  carries none. A signal told late in a pause without an end rings after the resume only where its offset ends after
+  it; one held back already as that pause was set rings all the same.
 - **Anchors** are times a unit keeps in the brain under its own name, such as an event it moves; a promise
   near one follows it.
 - **Public holidays** are computed for the countries the brain knows, and a year tabled by a caller stands in

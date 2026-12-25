@@ -106,7 +106,7 @@ impl Store {
       "DELETE FROM schedule_signals s WHERE s.heard_at < $1 AND NOT EXISTS \
        (SELECT 1 FROM UNNEST($2::text[], $3::bigint[]) AS read (event, floor) \
        WHERE read.event = s.event AND s.at >= read.floor) \
-       AND NOT EXISTS (SELECT 1 FROM schedules held WHERE held.late ? s.id)",
+       AND NOT EXISTS (SELECT 1 FROM schedules held WHERE held.late @> jsonb_build_array(jsonb_build_array(s.id)))",
     )
     .bind(cut)
     .bind(events)

@@ -641,7 +641,8 @@ fn a_pause_ends_by_the_clocks_of_its_schedule() {
 #[test]
 fn a_signal_held_back_is_known_until_its_rule_rings() {
   let ids = |schedule: &Schedule, world: &World| -> Vec<String> {
-    held(schedule, written(), world).expect("a readable schedule").into_iter().collect()
+    let held = held(schedule, written(), world).expect("a readable schedule");
+    held.into_iter().map(|(_, id)| id).collect()
   };
   let on = |each: bool| json!({ "event": "deployed", "each": each });
   let mut world = world_of(vec![
