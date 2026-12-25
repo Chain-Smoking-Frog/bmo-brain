@@ -907,3 +907,21 @@ async fn a_declaration_ties_its_rows_in_either_shape_and_declared_again_keeps_th
     [("A task began.".to_owned(), bmo_brain_client::Relation::Calls)]
   );
 }
+
+#[tokio::test]
+async fn a_set_declared_by_its_condition_alone_is_tied_to_it_and_stands_before_every_turn() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = support::brain_of(client).await;
+
+  declare(client, "holder-a", vec![declared("a.when", "Answer with the plan.")]).await;
+
+  let row = client.memories(brain, &MemoriesQuery::default()).await.unwrap().items.remove(0);
+  assert_eq!(
+    tied_words(&row),
+    [
+      ("Every turn.".to_owned(), bmo_brain_client::Relation::Calls),
+      ("a turn asks about plans".to_owned(), bmo_brain_client::Relation::Calls)
+    ]
+  );
+}

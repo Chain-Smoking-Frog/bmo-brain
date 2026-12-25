@@ -13,7 +13,8 @@ use sqlx::PgConnection;
 
 use super::brains::{brain_of, event_scope};
 use super::nodes::{
-  ALWAYS_KEY, Embedded, Link, MATTER, SITUATION, hold_nodes, links_by_row, node_text, standing_node,
+  ALWAYS_KEY, Embedded, Link, MATTER, NODE_TEXT_MOST, SITUATION, hold_nodes, links_by_row, node_text,
+  standing_node,
 };
 use super::rows::keyed_row;
 use super::sheets::written_type;
@@ -104,10 +105,14 @@ fn stands_as(
     })
 }
 
-/// The ties a row declares, each a node's type and words; none where it names none of them.
+/// The ties a row declares, each a node's type and words; none where it says nothing of when it is needed. A
+/// row saying it by a recall condition alone is tied to the condition as a situation, where a node holds that
+/// many words, and stands before every turn.
 fn declared_ties(memory: &DeclaredMemory) -> Option<Vec<(&'static str, &str)>> {
   if memory.situations.is_none() && memory.matters.is_none() && memory.always.is_none() {
-    return None;
+    let condition = memory.recall_condition.as_deref()?;
+    let situation = (condition.chars().count() <= NODE_TEXT_MOST).then_some((SITUATION, condition));
+    return Some(situation.into_iter().chain([(SITUATION, ALWAYS_KEY)]).collect());
   }
   let situations = memory.situations.iter().flatten().map(|words| (SITUATION, words.as_str()));
   let matters = memory.matters.iter().flatten().map(|words| (MATTER, words.as_str()));
