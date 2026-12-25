@@ -122,7 +122,7 @@ pub(super) async fn ring_state(
   .bind(last.unconfirmed)
   .fetch_one(&mut *conn)
   .await?;
-  let late = held(schedule, last.at, &read).map_err(|why| super::Fault::Failed(why.0))?;
+  let late = held(schedule, last.at, last.at, &read).map_err(|why| super::Fault::Failed(why.0))?;
   let mut told = state.told.0.clone();
   for rule in &rules {
     let counted = told.entry(*rule).or_default();

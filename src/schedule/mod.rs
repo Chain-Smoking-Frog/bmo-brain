@@ -138,8 +138,8 @@ pub struct Heard {
   pub own_day: bool,
 }
 
-/// A signal held back: the place of its rule, its id, and whether `except` judges it by the day of its own turn, which
-/// the reading was taken past, until it has rung. Stored as an array, which `Store::prune_signals` looks the id up in.
+/// A signal held back: the place of its rule, its id, and whether `except` judges it by the day of its own turn, now
+/// over, until it has rung. Stored as an array, which `Store::prune_signals` looks the id up in.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct HeldSignal(pub usize, pub String, #[serde(default)] pub bool);
 
@@ -173,6 +173,10 @@ pub trait Context {
   }
   /// The first turn after `after` of another's `edge`.
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn;
+  /// When another's `edge` stood for a ring of a signal told late.
+  fn late_rings(&self, _of: &NearSource, _edge: Edge) -> Vec<i64> {
+    Vec::new()
+  }
   /// The tellings of the turns the rule at `rule` gave.
   fn told(&self, rule: usize) -> Told;
   /// When each signal told late rang by the rule at `rule`, by its id; for one that rings once, its one turn.
@@ -404,8 +408,14 @@ pub fn next(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<Ne
 }
 
 /// The signals told late whose turns have not rung yet, each by its id with the place of a rule that may still ring for
-/// it. One a rule let a turn go by for at `after` or before is held back for that rule no more.
-pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<HeldBack, Invalid> {
+/// it. One a rule let a turn go by for at `after` or before is held back for that rule no more. `read` is the moment the
+/// schedule is read by: later than `after` where turns in between are still to be told.
+pub fn held(
+  schedule: &Schedule,
+  after: i64,
+  read: i64,
+  context: &dyn Context,
+) -> Result<HeldBack, Invalid> {
   let scan = Scan::new(schedule, context)?;
   let resting = schedule.paused.is_some() && scan.resumes().is_none();
   let mut waiting = HeldBack::new();
@@ -416,10 +426,15 @@ pub fn held(schedule: &Schedule, after: i64, context: &dyn Context) -> Result<He
     }
 
     let rang = context.rang(index);
-    let unrung = rules::held(&scan, index, rule, on).into_iter();
+    let unrung = rules::held(&scan, index, rule, on, read).into_iter();
     let ahead = unrung.filter(|(at, signal)| !rang.contains_key(&signal.1) && (resting || *at > after));
     waiting.extend(ahead.map(|(_, signal)| signal));
   }
 
   Ok(waiting)
+}
+
+/// When the signals told late to a schedule rang, and its turns near such a ring of another.
+pub fn late_rings(schedule: &Schedule, context: &dyn Context) -> Result<Vec<i64>, Invalid> {
+  Ok(rules::late_rings(&Scan::new(schedule, context)?))
 }

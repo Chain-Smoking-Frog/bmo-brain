@@ -40,6 +40,11 @@ fn late(event: &str, id: &str, happened: &str, told: &str) -> (String, Heard) {
   )
 }
 
+/// What is held back of a schedule read up to `after`.
+fn held_at(schedule: &Schedule, after: i64, world: &World) -> HeldBack {
+  held(schedule, after, after, world).expect("a readable schedule")
+}
+
 /// A signal an earlier reading found held back, whose turn may ring from `earliest`.
 fn held_back(event: &str, id: &str, happened: &str, earliest: &str) -> (String, Heard) {
   let (event, late) = late(event, id, happened, earliest);
@@ -570,7 +575,7 @@ fn a_signal_told_late_is_held_back_until_its_turn_has_rung() {
     let on = json!({ "event": "deployed", "each": each, "offset": { "hours": 6 } });
     let schedule = ruled(json!({ "on": on }));
     let world = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-25 10:00")]);
-    let ids = |clock: &str| held(&schedule, at(&format!("2026-12-25 {clock}")), &world).unwrap().len();
+    let ids = |clock: &str| held_at(&schedule, at(&format!("2026-12-25 {clock}")), &world).len();
 
     assert_eq!(shown(&schedule, 3, &world), ["2026-12-25 14:00"], "each: {each}");
     assert_eq!((ids("13:59"), ids("14:00")), (1, 0), "each: {each}");
@@ -586,7 +591,7 @@ fn a_signal_whose_turn_waits_for_a_working_day_is_held_back_until_it_rings() {
     }
     let schedule = settled(value);
     let world = world_of(vec![late("deployed", "s1", "2026-12-25 08:00", "2026-12-26 10:00")]);
-    let ids = |after: &str| held(&schedule, at(after), &world).unwrap().len();
+    let ids = |after: &str| held_at(&schedule, at(after), &world).len();
 
     let rung = "2026-12-28 10:00";
     assert_eq!(shown(&schedule, 3, &world), [rung], "paused: {paused}");
@@ -617,7 +622,7 @@ fn a_signal_told_late_whose_turn_except_drops_is_not_held_back() {
     }));
     let world = world_of(vec![late("deployed", "s1", "2026-12-24 08:00", "2026-12-25 10:00")]);
     assert!(shown(&schedule, 3, &world).is_empty(), "each: {each}");
-    assert!(held(&schedule, written(), &world).unwrap().is_empty(), "each: {each}");
+    assert!(held_at(&schedule, written(), &world).is_empty(), "each: {each}");
   }
 }
 
@@ -644,8 +649,7 @@ fn except_drops_a_signal_told_late_by_the_day_of_its_own_turn_once_another_told_
     assert_eq!(ahead, rings, "{happened}");
 
     let kept: Vec<_> = rings.iter().map(|_| HeldSignal(0, "after".to_owned(), true)).collect();
-    let held = held(&schedule, rang, &world).unwrap();
-    assert_eq!(held.into_iter().collect::<Vec<_>>(), kept, "{happened}");
+    assert_eq!(held_at(&schedule, rang, &world).into_iter().collect::<Vec<_>>(), kept, "{happened}");
   }
 }
 
@@ -683,6 +687,34 @@ fn a_signal_judged_by_the_day_of_its_own_turn_stays_so_wherever_the_reading_has_
       let heard = vec![overnight("2026-12-25 22:31", own_day)];
       assert_eq!(read_past(on, heard), rings, "each: {each}, own day: {own_day}");
     }
+  }
+}
+
+/// Read past in a pause or behind a telling still owed, it rings from then on, and never where the day of its own turn
+/// was taken out before.
+#[test]
+fn a_signal_told_before_its_own_turn_is_judged_by_the_day_of_that_turn_until_it_is_over() {
+  for each in [true, false] {
+    let on = json!({ "event": "deployed", "each": each });
+    for (happened, rings) in [("2026-12-25 22:31", vec!["2026-12-28 12:00"]), ("2026-12-25 23:05", vec![])]
+    {
+      let heard = vec![held_back("deployed", "ahead", happened, "2026-12-25 23:15")];
+      assert_eq!(read_past(on.clone(), heard), rings, "each: {each}, {happened}");
+    }
+
+    let mut on = on;
+    on["offset"] = json!({ "hours": 1 });
+    let rules = json!({ "rules": [{ "on": on }], "except": [{ "weekdays": ["saturday"] }] });
+    let world = world_of(vec![late("deployed", "ahead", "2026-12-25 22:31", "2026-12-25 23:15")]);
+    let kept = |read: &str| {
+      let held = held(&settled(rules.clone()), at("2026-12-25 23:15"), at(read), &world).unwrap();
+      held.into_iter().map(|HeldSignal(.., own_day)| own_day).collect::<Vec<_>>()
+    };
+    assert_eq!(
+      (kept("2026-12-25 23:30"), kept("2026-12-26 12:00")),
+      (vec![false], vec![true]),
+      "each: {each}"
+    );
   }
 }
 
@@ -752,8 +784,7 @@ fn a_pause_ends_by_the_clocks_of_its_schedule() {
 #[test]
 fn a_signal_held_back_is_known_until_its_rule_rings() {
   let ids = |schedule: &Schedule, world: &World| -> Vec<String> {
-    let held = held(schedule, written(), world).expect("a readable schedule");
-    held.into_iter().map(|HeldSignal(_, id, _)| id).collect()
+    held_at(schedule, written(), world).into_iter().map(|HeldSignal(_, id, _)| id).collect()
   };
   let on = |each: bool| json!({ "event": "deployed", "each": each });
   let mut world = world_of(vec![
@@ -773,8 +804,8 @@ fn a_signal_held_back_is_known_until_its_rule_rings() {
   let both = paused_to_noon(both);
   assert_eq!(ids(&both, &world), ["before", "within"]);
   let evening = at("2026-12-25 18:00");
-  assert_eq!(held(&both, evening, &world).unwrap().len(), 2, "its turn is not known yet");
-  assert!(held(&paused_to_noon(on(true)), evening, &world).unwrap().is_empty());
+  assert_eq!(held_at(&both, evening, &world).len(), 2, "its turn is not known yet");
+  assert!(held_at(&paused_to_noon(on(true)), evening, &world).is_empty());
   let bounded = settled(json!({
     "rules": [{ "on": on(true), "until": "2026-12-25T10:45" }],
     "paused": { "until": "2026-12-25T12:00" }

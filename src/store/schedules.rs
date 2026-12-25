@@ -23,7 +23,7 @@ use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
   self, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, Name, Next, SourceTurn, Told,
-  Year, held, holiday, machine_zone, next,
+  Year, held, holiday, late_rings, machine_zone, next,
 };
 
 /// The reason a promise with no turn left closes under.
@@ -282,6 +282,14 @@ impl Source {
 
     SourceTurn::Waiting
   }
+
+  fn late_rings(&self, edge: Edge) -> Vec<i64> {
+    let Some(read) = self.schedule.as_ref().filter(|_| edge != Edge::Done) else {
+      return Vec::new();
+    };
+    // Only a promise keeps its rings, and those last no time.
+    late_rings(read, self.facts.as_ref()).unwrap_or_default()
+  }
 }
 
 impl Facts {
@@ -410,6 +418,11 @@ impl Context for Facts {
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn {
     let source = self.sources.iter().find(|(named, _)| named == of);
     source.map_or(SourceTurn::Ended, |(_, source)| source.turn(edge, after))
+  }
+
+  fn late_rings(&self, of: &NearSource, edge: Edge) -> Vec<i64> {
+    let source = self.sources.iter().find(|(named, _)| named == of);
+    source.map_or_else(Vec::new, |(_, source)| source.late_rings(edge))
   }
 
   fn told(&self, rule: usize) -> Told {
@@ -864,7 +877,8 @@ async fn still_held(conn: &mut PgConnection, brain_id: i64, state: &State, at: i
   let schedule = &state.schedule.0;
   let read = facts(conn, brain_id, schedule, state.seed, Some(state), &mut Vec::new()).await?;
   let unrung = state.next_at.is_some_and(|due| due <= at);
-  held(schedule, if unrung { state.cursor } else { at }, &read).map_err(|why| Fault::Failed(why.0))
+  held(schedule, if unrung { state.cursor } else { at }, state.cursor.max(at), &read)
+    .map_err(|why| Fault::Failed(why.0))
 }
 
 /// One lineage's state made what its rows now say: running where its live row is an active one carrying a
@@ -924,7 +938,7 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
   let (standing, next_at, turn) = if status == MemoryStatus::Active.name() {
     let mut read = facts(conn, brain_id, &schedule, started.seed, Some(&started), &mut Vec::new()).await?;
     let refused = |why: schedule::Invalid| Fault::BadRequest(why.0);
-    started.late = Json(held(&schedule, started.cursor, &read).map_err(refused)?);
+    started.late = Json(held(&schedule, started.cursor, started.cursor, &read).map_err(refused)?);
     read.late = holders(&started.late.0);
     let found = next(&schedule, started.cursor, &read).map_err(refused)?;
     standing_of(&found)
