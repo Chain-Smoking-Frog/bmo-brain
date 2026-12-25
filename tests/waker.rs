@@ -1745,6 +1745,34 @@ async fn a_row_the_version_before_wrote_rings_for_no_signal_twice() {
   assert_eq!(world.told_by(&moments).await, [1, 2, 2]);
 }
 
+/// Nor does it ring past its `count`, though a signal told late happened before the one the version before told.
+#[tokio::test]
+async fn a_row_the_version_before_wrote_rings_no_more_than_its_count() {
+  let world = World::new().await;
+  let on = json!({ "event": "deployed", "each": true });
+  let rules = json!([
+    { "on": on, "count": 1, "start": "2020-01-01T00:00" },
+    once("2090-01-30T09:00")["rules"][0],
+  ]);
+  let promise = world.promise("Look at the deployment", json!({ "rules": rules })).await;
+  let settled = moment(1, "09:00");
+  world.read_back_to(settled, moment(5, "09:00")).await;
+  world.signal("told", "deployed", vec![], moment(5, "10:00"), None).await;
+  assert_eq!(world.told_by(&[moment(5, "10:00")]).await, [1]);
+  sqlx::query("UPDATE schedules SET told = told #- '{0,rang}'")
+    .execute(&world.served.store.pool)
+    .await
+    .unwrap();
+
+  world.read_back_to(settled, moment(6, "09:00")).await;
+  world.paused(promise, moment(7, "12:00")).await;
+  world.read_back_to(settled, moment(6, "10:00")).await;
+  world.signal("late", "deployed", vec![], moment(5, "08:00"), None).await;
+  world.read_back_to(settled, moment(6, "11:00")).await;
+  world.paused(promise, moment(7, "13:00")).await;
+  assert_eq!(world.told_by(&[moment(7, "13:00"), moment(8, "13:00")]).await, [1, 1]);
+}
+
 #[tokio::test]
 async fn a_rule_an_edit_adds_rings_for_no_signal_from_before_its_start() {
   let world = World::new().await;

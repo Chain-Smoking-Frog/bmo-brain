@@ -1188,7 +1188,9 @@ a `pending` row does not ring, and an org brain takes none.
   late rang, and the one turn of a rule that rings once, so a promise near it counts from the moment it rang; a row
   that does not say, written by an earlier version, rang no later than it was read.
 - **A `count`** takes turns in the order they count from, and what rang has spent it wherever it stands among them, a
-  deadline too, so a signal told of afterwards never rings past it.
+  deadline too, so a signal told of afterwards never rings past it. A row an earlier version wrote says only how many
+  it told, and as many of its turns gone by have spent it; where one of those is no longer a turn, as a deadline a
+  signal told of since was in time for, the rule may ring once more.
 - **A signal told in time is owed no turn that was read past,** as where `shift: before` or a telling still owed leaves
   it behind the ring of another told late. One told after such a ring, of a moment from before it, is itself told late,
   so `except` may drop the turn it then has. A promise near one with `unless` reads its turns anew from its own last

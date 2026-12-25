@@ -582,7 +582,9 @@ impl<'a, 'b> Listening<'a, 'b> {
   /// last, and before those one `except` drops.
   fn place(&self, awaited: &Awaited) -> (bool, bool, i64) {
     let turn = self.given(awaited.stand);
-    let missed = self.deadline().is_some_and(|by| awaited.heard.at > by);
+    let missed = self
+      .deadline()
+      .is_some_and(|by| awaited.heard.earliest.unwrap_or(awaited.heard.at) > by);
     (missed, self.rung(turn).is_none(), self.rests(turn))
   }
 
@@ -740,6 +742,14 @@ fn heard(reading: &mut Reading, on: &On) -> Reach {
     if let Some(count) = scan.schedule.rules[reading.index].count {
       let read = scan.context.cursor().unwrap_or(i64::MIN).max(reading.after);
       let past = |turn: &Given| listening.rung((turn.at, turn.moves)).is_none_or(|at| at <= read);
+      // A row an earlier version wrote says how many it told, not which: as many of those gone by.
+      let told = usize::try_from(scan.context.told(reading.index).count).unwrap_or(usize::MAX);
+      let gone = |turn: &&mut Given| turn.moves != Moves::Rung && past(turn);
+      for turn in turns.iter_mut().filter(gone).take(told.saturating_sub(rang.len())) {
+        turn.at = listening.rests((turn.at, turn.moves));
+        turn.moves = Moves::Rung;
+      }
+
       turns = counted(turns, count, deadline_rung.map(|(by, at)| by_deadline(by, at, Moves::Rung)), past);
     }
   } else {
