@@ -176,6 +176,36 @@ pub struct PersonaQuery {
   pub layers: Option<String>,
 }
 
+/// Which room's rows the reading of the people takes in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PeopleQuery {
+  /// A room's key, whose rows are taken in beside those about no room; the latter alone where none is given.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub room: Option<String>,
+}
+
+/// A person as an agent may call them in a room.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddressedPerson {
+  /// The person's own key.
+  pub key: String,
+  /// The names words may call the person by.
+  pub names: Vec<String>,
+  /// The `name` rows that say what the person is called and how they are spoken to; none for a person known
+  /// by name alone.
+  pub lines: Vec<AddressLine>,
+}
+
+/// One `name` row saying how a person is addressed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AddressLine {
+  pub id: i64,
+  pub text: String,
+}
+
 /// Which room a subject's sheet takes in, and how many of its lines.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

@@ -103,6 +103,52 @@
       }
     },
     "schemas": {
+      "AddressLine": {
+        "description": "One `name` row saying how a person is addressed.",
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AddressedPerson": {
+        "description": "A person as an agent may call them in a room.",
+        "properties": {
+          "key": {
+            "description": "The person's own key.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The `name` rows that say what the person is called and how they are spoken to; none for a person known\nby name alone.",
+            "items": {
+              "$ref": "#/components/schemas/AddressLine"
+            },
+            "type": "array"
+          },
+          "names": {
+            "description": "The names words may call the person by.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "names",
+          "lines"
+        ],
+        "type": "object"
+      },
       "AfterTurns": {
         "oneOf": [
           {
@@ -9488,6 +9534,73 @@
           "conflict"
         ],
         "x-console": "screen"
+      }
+    },
+    "/brains/{brainId}/people": {
+      "get": {
+        "operationId": "listAddressedPeople",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "brainId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A room's key, whose rows are taken in beside those about no room; the latter alone where none is given.",
+            "in": "query",
+            "name": "room",
+            "required": false,
+            "schema": {
+              "description": "A room's key, whose rows are taken in beside those about no room; the latter alone where none is given.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AddressedPerson"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Answered."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "The people of the brain as words may name them in the room of the key given, or outside any room: each with the names they are called by and the `name` rows saying how they are addressed, about no room and about that room alone, the agent itself left out.",
+        "tags": [
+          "subjects"
+        ],
+        "x-codes": [
+          "bad-request",
+          "unauthorized",
+          "forbidden",
+          "not-found"
+        ],
+        "x-console": "closed"
       }
     },
     "/brains/{brainId}/persona": {

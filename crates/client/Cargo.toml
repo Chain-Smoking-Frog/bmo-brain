@@ -4,12 +4,20 @@ description = "The brain service's client: every body and member of its API as a
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# One test target, the harness at tests/main.rs (bmo-chat's docs/conventions.md, 「Rust builds」).
+autotests = false
 
 [dependencies]
 bmo-app-transport.workspace = true
+# The pattern of what may follow a name in Hangul.
+regex.workspace = true
 # The dates and times of a schedule.
 chrono = { workspace = true, features = ["serde"] }
 reqwest.workspace = true
 schemars = { workspace = true, features = ["chrono04"] }
 serde.workspace = true
 serde_json.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"

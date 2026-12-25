@@ -28,6 +28,16 @@ pub(crate) fn written_type(kind: &str) -> Held<()> {
   Ok(())
 }
 
+/// The condition a row `m` is read in a room by: it is about no room, or about the room whose subject id is
+/// bound at `room`.
+pub(super) fn reaches(room: &str) -> String {
+  format!(
+    "(NOT EXISTS (SELECT 1 FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
+       WHERE ms.memory_id = m.id AND s.type = 'room') \
+     OR ({room}::bigint IS NOT NULL AND m.id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = {room})))"
+  )
+}
+
 /// The rows of one type a subject's sheet renders: its active rows of that type about no room, and about the
 /// room named where one is; `rooms_first` puts those linked to the room ahead of the rest. Then by importance,
 /// highest first, then newest first: by the moment they hold from, by the moment last confirmed (a row never
@@ -45,11 +55,10 @@ async fn rows_about(
     sqlx::query_as(&format!(
       "SELECT {MEMORY_COLUMNS} FROM memories m WHERE brain_id = $1 AND status = 'active' AND type = $4 \
        AND id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = $2) \
-       AND (NOT EXISTS (SELECT 1 FROM memory_subjects ms JOIN subjects s ON s.id = ms.subject_id \
-             WHERE ms.memory_id = m.id AND s.type = 'room') \
-         OR ($3::bigint IS NOT NULL AND id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = $3))) \
+       AND {} \
        ORDER BY ($5 AND id IN (SELECT memory_id FROM memory_subjects WHERE subject_id = $3)) DESC, \
-         importance DESC, valid_from DESC, last_confirmed_at DESC NULLS LAST, id DESC LIMIT $6"
+         importance DESC, valid_from DESC, last_confirmed_at DESC NULLS LAST, id DESC LIMIT $6",
+      reaches("$3")
     ))
     .bind(brain_id)
     .bind(subject_id)

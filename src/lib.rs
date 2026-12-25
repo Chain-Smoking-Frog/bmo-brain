@@ -14,7 +14,6 @@ mod gateway;
 pub mod health;
 pub mod holder;
 pub mod mcp;
-pub mod naming;
 pub mod nodes;
 pub mod openapi;
 pub mod receiver;

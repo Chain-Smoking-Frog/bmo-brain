@@ -5,11 +5,11 @@
 use crate::support;
 
 use bmo_brain_client::{
-  BrainKind, Declaration, DeclaredMemory, EventsQuery, JoinedRows, Learning, MemoriesQuery, MemoryStatus,
-  NewBrain, NewMemory, NewSubject, PersonJoin, RecallAsk, SimilarAsk, Source, Standing, SubjectKey,
-  SubjectsQuery,
+  BrainClient, BrainKind, Declaration, DeclaredMemory, EventsQuery, JoinedRows, Learning, MemoriesQuery,
+  MemoryStatus, NewBrain, NewMemory, NewSubject, PeopleQuery, PersonJoin, RecallAsk, SimilarAsk, Source,
+  Standing, SubjectKey, SubjectsQuery,
 };
-use support::{CONSOLE_TOKEN, Served, refused};
+use support::{CONSOLE_TOKEN, Served, brain_for, refused};
 
 fn joining(keys: &[&str]) -> PersonJoin {
   PersonJoin {
@@ -305,4 +305,75 @@ async fn a_join_of_one_key_of_a_key_twice_or_by_the_console_is_refused() {
   assert_eq!(refused(served.client.person_join(&PersonJoin { keys: many }).await), bad);
   let console = served.with_token(CONSOLE_TOKEN);
   assert_eq!(refused(console.person_join(&joining(&["100", "200"])).await).0, 403);
+}
+
+/// A live row of one type about these subjects.
+async fn noted(client: &BrainClient, brain: i64, kind: &str, text: &str, subjects: &[SubjectKey]) -> i64 {
+  let memory = NewMemory {
+    kind: kind.to_owned(),
+    text: text.to_owned(),
+    actor_name: "writer-a".to_owned(),
+    subjects: subjects.to_vec(),
+    ..Default::default()
+  };
+  client.memory_add(brain, &memory).await.unwrap().id
+}
+
+/// Each person of the reading as their key, the names they are called by and the ids of their lines.
+async fn addressed(
+  client: &BrainClient,
+  brain: i64,
+  room: Option<&str>,
+) -> Vec<(String, Vec<String>, Vec<i64>)> {
+  let asked = PeopleQuery {
+    room: room.map(str::to_owned),
+  };
+  let people = client.people(brain, &asked).await.unwrap();
+  people
+    .into_iter()
+    .map(|person| (person.key, person.names, person.lines.iter().map(|line| line.id).collect()))
+    .collect()
+}
+
+fn entry(key: &str, names: &[&str], lines: &[i64]) -> (String, Vec<String>, Vec<i64>) {
+  (key.to_owned(), names.iter().map(|name| (*name).to_owned()).collect(), lines.to_vec())
+}
+
+#[tokio::test]
+async fn the_people_of_a_room_are_read_by_every_name_with_no_row_of_another_room_and_without_the_agent() {
+  let served = Served::new().await;
+  let client = &served.client;
+  let brain = brain_for(client, "agent-a").await;
+  let [first, second, third, agent] = ["1", "2", "3", "4"].map(person);
+  let elsewhere = SubjectKey {
+    kind: "room".to_owned(),
+    key: "9".to_owned(),
+  };
+
+  noted(client, brain, "name", "김 가람", std::slice::from_ref(&first)).await;
+  let styled =
+    noted(client, brain, "name", "Call them '보리 누나', casually.", std::slice::from_ref(&first)).await;
+  let bound = [third.clone(), elsewhere.clone()];
+  let hidden = noted(client, brain, "name", "In this room they are \"대장님\".", &bound).await;
+  noted(client, brain, "fact", "Keeps bees.", &bound).await;
+  noted(client, brain, "name", "보리", std::slice::from_ref(&second)).await;
+  noted(client, brain, "name", "보리 🌱 / Tester", std::slice::from_ref(&third)).await;
+  noted(client, brain, "name", "agent-a", std::slice::from_ref(&agent)).await;
+  noted(client, brain, "name", "Answers to \"마루\".", std::slice::from_ref(&agent)).await;
+
+  // The name the two persons share is answered for both.
+  let styled_person = entry("1", &["보리 누나", "보리", "김 가람", "가람"], &[styled]);
+  let outside = vec![styled_person.clone(), entry("3", &["보리"], &[]), entry("2", &["보리"], &[])];
+  assert_eq!(addressed(client, brain, None).await, outside);
+  assert_eq!(addressed(client, brain, Some("7")).await, outside, "a room never written to");
+
+  // Of two lines equally important, the one about whom more is known leads.
+  let there = vec![
+    entry("3", &["보리", "대장님", "대장"], &[hidden]),
+    styled_person,
+    entry("2", &["보리"], &[]),
+  ];
+  assert_eq!(addressed(client, brain, Some("9")).await, there);
+
+  assert_eq!(refused(client.people(brain + 100, &PeopleQuery::default()).await).0, 404);
 }

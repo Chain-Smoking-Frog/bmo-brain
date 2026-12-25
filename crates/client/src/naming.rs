@@ -8,16 +8,18 @@ use regex::Regex;
 /// The characters that join an ASCII word to the next in a path, an address or an identifier.
 const JOINERS: [char; 7] = ['-', '_', '/', '\\', '.', '@', '#'];
 
+/// The honorifics and titles that may follow a name in Hangul, each parted from the next by `|`.
+pub const HONORIFICS: &str = "님|씨|형|형님|누나|누님|언니|오빠|선배|선생|쌤|군|양|쿤|짱|사원|주임|대리|과장|차장|부장|팀장|실장|이사|대표|사장|회장|교수|박사|매니저";
+
 /// What may follow a name in Hangul: honorifics, a plural, then up to three particles.
 static ENDING: LazyLock<Regex> = LazyLock::new(|| {
-  let honorific = "님|씨|형|형님|누나|누님|언니|오빠|선배|선생|쌤|군|양|쿤|짱|사원|주임|대리|과장|차장|부장|팀장|실장|이사|대표|사장|회장|교수|박사|매니저";
   let particle = [
     "은|는|이|가|을|를|의|에|에게|에게서|에서|께|께서|한테|한테서|더러|보고|와|과|하고|랑|이랑|도|만|까지|부터",
     "조차|마저|밖에|뿐|처럼|같이|보다|로|으로|로서|으로서|나|이나|라도|이라도|라고|이라고|라는|이라는|란|이란",
     "야|아|여|이여|네|다|이다|입니다|이에요|예요|이야|였다|이었다|인|인데|이고|이며|끼리|잖아|이잖아",
   ]
   .join("|");
-  Regex::new(&format!("^(?:이)?(?:{honorific})*(?:들)?(?:{particle}){{0,3}}$")).expect("the pattern reads")
+  Regex::new(&format!("^(?:이)?(?:{HONORIFICS})*(?:들)?(?:{particle}){{0,3}}$")).expect("the pattern reads")
 });
 
 /// Whether `name` stands in `text` as a word of its own at least once, case aside.

@@ -6,6 +6,7 @@ mod brains;
 mod client;
 mod holders;
 mod memories;
+pub mod naming;
 mod nodes;
 mod recall;
 mod schedule;
@@ -33,11 +34,11 @@ pub use nodes::{
   UnlinkQuery,
 };
 pub use recall::{
-  Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate, DuplicatesQuery, Explained,
-  Fold, Folded, Injected, Learned, Learning, MissesQuery, Moment, Only, PairsApart, PersonaQuery, Probed,
-  Recall, RecallAsk, RecallChoice, RecallPart, Rules, ScoreWeights, SearchCount, SearchMiss,
-  SharedRecallAsk, SharedSimilarAsk, SheetQuery, SimilarAsk, Source, Trail, UnconsolidatedEpisode,
-  UnconsolidatedQuery,
+  AddressLine, AddressedPerson, Consolidated, ConsolidationQuery, ConsolidationState, DuplicateCandidate,
+  DuplicatesQuery, Explained, Fold, Folded, Injected, Learned, Learning, MissesQuery, Moment, Only,
+  PairsApart, PeopleQuery, PersonaQuery, Probed, Recall, RecallAsk, RecallChoice, RecallPart, Rules,
+  ScoreWeights, SearchCount, SearchMiss, SharedRecallAsk, SharedSimilarAsk, SheetQuery, SimilarAsk, Source,
+  Trail, UnconsolidatedEpisode, UnconsolidatedQuery,
 };
 /// The HTTP client a `BrainClient` calls through, for a caller that sets its own timeout or proxy.
 pub use reqwest::Client as HttpClient;

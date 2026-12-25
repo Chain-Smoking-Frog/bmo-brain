@@ -294,6 +294,7 @@ of its newest `active` one, or null where it has none.
 | `GET /subjects/{subjectId}` | reads one | 200; 404 |
 | `PATCH /subjects/{subjectId}` | sets `description` | 200; 404 |
 | `GET /subjects/{subjectId}/sheet` | renders the subject's sheet (`docs/design.md`, 「A person is a subject」): its active `name` rows first, one line each as `- [#<id> name] <text>`, those linked to the room named ahead of those about no room, then its active facts, one line each as `- [#<id> since <date>] <text>`; `roomId`, a subject of type `room`, takes that room's names and facts in as well; `limit`, at least 1, renders every name and the first that many facts alone, the whole sheet where none is given | 200, `text/plain`; 400 for a `roomId` that is no room or a `limit` below 1; 404 |
+| `GET /people` | the people of the brain as words may name them (`docs/design.md`, 「A person is a subject」): `room`, a room's key, takes that room's `name` rows in beside those about no room, the latter alone where none is given or the brain knows no such room; the agent itself left out; those with a line first, by its importance, then by how many rows are about them, then by id; 500 at most | 200, a list, each `key`, `names` (what words may call them by) and `lines` (each `id` and `text`: the rows saying how they are addressed, none for a person known by name alone); 404 |
 
 A subject's sheet (`docs/design.md`, 「A person is a subject」) is its active `fact` memories that are about
 no subject of type `room`, and, where `roomId` names a room, its active facts about that room as well. They
@@ -756,7 +757,8 @@ host's call protocol states.
   `brain_similar` (`POST …/similar`), `brain_learn` (`POST …/learnings`, the call's session key),
   `brain_schedule` (`set` and `remove` by `POST …/versions`, `preview` by `POST /schedule-previews`, the other
   actions by `PATCH …/schedule`),
-  `brain_recall` (`POST …/recall`, the room the run's and the session key the call's), `brain_move`
+  `brain_recall` (`POST …/recall`, the room the run's and the session key the call's; with `people`, `GET …/people`
+  beside it), `brain_move`
   (`PATCH …/memories/{memoryId}`), `brain_confirm` (`POST …/confirmations`), `brain_fix` (`PUT …/memories/{memoryId}/fixed`), `brain_list`
   (`GET …/memories`, recording no use where `order` is `lastConfirmedAt`, and `GET …/schedules` for the next turns of the promises it lists), `brain_unconsolidated` (`GET …/unconsolidated`), `brain_consolidated`
   (`POST …/consolidated`), `brain_fold` (`POST …/folds`, the session key the call's, refused where the call
@@ -766,7 +768,8 @@ host's call protocol states.
 - **A stored schedule says where it wakes:** `brain_learn` with a `schedule` and `brain_schedule` `set` are
   refused where it names no `room`, the run's room not standing in for it.
 - **The recall of each step has a switch:** where the record's `BMO_BRAIN_LOOP_RECALL` is `off`, a
-  `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain.
+  `brain_recall` with `step` true answers an empty `block` and `chosen` without asking the brain for a recall;
+  `people` is answered all the same.
 - **Its manual, `tools/brain/manual.md`, is how the entries are used:** reading the recall and looking up what
   it does not hold, keeping episodes, judging a candidate against its likes and learning it, promises and their schedules, checks,
   follow-ups and states, nodes and checking what still holds, lessons, names, consolidation, duplicates and merges, the

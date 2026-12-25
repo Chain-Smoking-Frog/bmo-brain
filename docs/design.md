@@ -286,6 +286,9 @@ the brain's tools. It writes in two moments.
   same call ties it to the situations and matters that bring it to mind and the situations that end it
   (「Nodes」), its concepts being matters; a strengthening keeps the ties of each kind it names none of. Nothing gathers a person's facts into a row of
   its own; their sheet is rendered from these rows (「A person is a subject」).
+- **Who is called what is read for a room at once,** from the `name` rows of its people: every person under the
+  names words may call them by, with the rows saying how they are addressed, about no room or about that room.
+  Names two persons share are answered for both.
 - **A learning is tried as it is written.** It may name its session, for which the row written is marked as
   handed out, and a `probe`, the words a later turn needing the row is expected to say. The brain recalls by
   those words once the row stands, by stems and subjects and no vector, ending, using and counting nothing, and
