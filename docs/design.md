@@ -1188,7 +1188,9 @@ a `pending` row does not ring, and an org brain takes none.
   other stands.
 - **Signals a rule waits for together are judged by the day of the last of their own turns,** whatever day the turn of
   another of them is on, and as one: that turn was still ahead as the last of them was told, or a late ring took the
-  reading past it. The row keeps that judgement with those told late.
+  reading past it. The row keeps that judgement with those told late. Where that day is one of `except` they are
+  silent; one of them judged by the day of its own turn is still held back, and an edit made once that day is over
+  rings them.
 - **The day of its own turn saves no signal whose own turn is on a day of `except`.** It is silent where none of its
   other turns stands, and one that would have stood had an earlier ring come later is lost. With turns 26 hours after a
   signal, Saturdays excluded and a clock's turn rung on Wednesday at 19:11, one of Wednesday 15:30 told on Thursday at
