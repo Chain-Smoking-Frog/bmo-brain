@@ -625,8 +625,9 @@ impl Store {
     })
   }
 
-  /// A recall's stages in one transaction, committed early where the gateway is waited for: the core's rows, the
-  /// search, the choice and the record. Where it races for `place`, an answer that lost takes nothing.
+  /// A recall's stages in one transaction, committed early after indexing new rows' words and where the gateway
+  /// is waited for: the core's rows, the search, the choice and the record. Where it races for `place`, an
+  /// answer that lost takes nothing.
   async fn recalled(
     &self,
     progress: &Progress,
@@ -663,9 +664,11 @@ impl Store {
       embedding.pieces.spawn(async move { store.piece_vectors(&words).await });
     }
     let situation = Situation::read(&mut tx, brain_id, ask).await?;
-    // An explained recall writes nothing, the index of new rows' words included.
-    if !explain {
-      index_words(&mut tx, brain_id).await?;
+    // An explained recall writes nothing, the index of new rows' words included. The rows it indexed are let go
+    // of at once, so no writer waits for them while the recall waits for a row that writer holds.
+    if !explain && index_words(&mut tx, brain_id).await? {
+      self.commit_recall(tx).await?;
+      tx = self.begin_recall().await?;
     }
     let (reading, nodes) = self.held_brain(&mut tx, brain_id).await?;
 

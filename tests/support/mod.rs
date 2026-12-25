@@ -36,10 +36,29 @@ use bmo_brain::store::rerank::RerankerConfig;
 use bmo_brain::store::vectors::EmbeddingConfig;
 use bmo_brain_client::{BrainClient, NewBrain, Rules, SubjectKey};
 use scratch::Scratch;
-use sqlx::PgConnection;
 use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgConnection, PgPool};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+
+/// How many backends of the test's database stand in this state.
+pub async fn backends(pool: &PgPool, holding: &str) -> i64 {
+  sqlx::query_scalar(&format!(
+    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() \
+     AND {holding}"
+  ))
+  .fetch_one(pool)
+  .await
+  .unwrap()
+}
+
+pub async fn until_backends(pool: &PgPool, holding: &str, held: impl Fn(i64) -> bool) {
+  let from = std::time::Instant::now();
+  while !held(backends(pool, holding).await) {
+    assert!(from.elapsed().as_secs() < 60, "{holding}");
+    tokio::task::yield_now().await;
+  }
+}
 
 /// The token the served brain takes.
 pub const TOKEN: &str = "the-brain-token";

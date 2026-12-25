@@ -19,7 +19,7 @@ use bmo_brain_client::{
   Recall, RecallAsk, RecallPart, RecallState, Relation, Rules, SimilarAsk, SubjectKey,
 };
 use sqlx::PgPool;
-use support::{Served, TOKEN, brain_of, later, subject};
+use support::{Served, TOKEN, brain_of, later, subject, until_backends};
 
 fn memory(text: &str, importance: i64, subjects: &[SubjectKey]) -> NewMemory {
   NewMemory {
@@ -918,25 +918,6 @@ async fn five_short_answers_say_late_until_a_quarter_hour_has_passed() {
   assert_eq!((after.state, after.recalls, after.longest), (RecallState::Well, 0, None));
 }
 
-/// How many backends of the test's database stand in this state.
-async fn backends(pool: &PgPool, holding: &str) -> i64 {
-  sqlx::query_scalar(&format!(
-    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() \
-     AND {holding}"
-  ))
-  .fetch_one(pool)
-  .await
-  .unwrap()
-}
-
-async fn until_backends(pool: &PgPool, holding: &str, held: impl Fn(i64) -> bool) {
-  let from = std::time::Instant::now();
-  while !held(backends(pool, holding).await) {
-    assert!(from.elapsed().as_secs() < 60, "{holding}");
-    tokio::task::yield_now().await;
-  }
-}
-
 async fn counted(pool: &PgPool, sql: &str) -> i64 {
   sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
@@ -965,13 +946,9 @@ async fn a_short_answer_holds_the_owed_row_and_records_nothing() {
   .execute(pool)
   .await
   .unwrap();
-  // The recall's own road indexes the new rows' words and waits here; the short one only reads.
+  // The recall's own road claims what waits and stops at this lock; the short one only reads.
   let mut holder = pool.begin().await.unwrap();
-  sqlx::query("SELECT 1 FROM memories WHERE id = $1 FOR UPDATE")
-    .bind(rule)
-    .execute(&mut *holder)
-    .await
-    .unwrap();
+  sqlx::query("LOCK TABLE asks IN EXCLUSIVE MODE").execute(&mut *holder).await.unwrap();
 
   let turn = RecallAsk {
     session_key: Some("run-a".to_owned()),
