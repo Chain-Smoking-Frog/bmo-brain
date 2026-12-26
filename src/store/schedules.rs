@@ -22,8 +22,9 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Beside, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, Name, Next, SourceTurn,
-  Told, Year, held, holiday, late_rings, machine_zone, next, rang_beside_late,
+  self, Beside, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, LateRing, Name, Next,
+  SourceTurn, Told, Year, counted_from_signals, held, holiday, late_rings, machine_zone, next,
+  rang_beside_late,
 };
 
 /// The reason a promise with no turn left closes under.
@@ -293,7 +294,7 @@ impl Source {
     SourceTurn::Waiting
   }
 
-  fn late_rings(&self, edge: Edge) -> Vec<i64> {
+  fn late_rings(&self, edge: Edge) -> Vec<LateRing> {
     let Some(read) = self.schedule.as_ref().filter(|_| edge != Edge::Done) else {
       return Vec::new();
     };
@@ -381,6 +382,9 @@ impl Facts {
       self.rang.entry(rule).or_default().insert(name, due.at);
     }
     for near in due.rules.iter().filter(|near| rule(**near).is_some_and(|rule| rule.near.is_some())) {
+      let turns = counted_from_signals(schedule, *near, self).map_err(|why| Fault::Failed(why.0))?;
+      let rung = turns.into_iter().filter(|(_, at)| *at == due.at);
+      self.rang.entry(*near).or_default().extend(rung.map(|(name, at)| (name.key(), at)));
       self.beside.insert(
         *near,
         Beside {
@@ -398,6 +402,10 @@ impl Facts {
     let mut kept = self.rang(rule);
     if schedule.rules.get(rule).and_then(|rule| rule.on.as_ref()).is_some_and(|on| on.each) {
       kept.retain(|id, _| Name::is_deadline(id) || self.signals.iter().any(|noted| noted.id == *id));
+    }
+    if schedule.rules.get(rule).is_some_and(|rule| rule.near.is_some()) {
+      let turns = counted_from_signals(schedule, rule, self).unwrap_or_default();
+      kept.retain(|name, _| turns.iter().any(|(turn, _)| turn.key() == *name));
     }
 
     kept
@@ -465,7 +473,7 @@ impl Context for Facts {
     source.map_or(SourceTurn::Ended, |(_, source)| source.turn(edge, after))
   }
 
-  fn late_rings(&self, of: &NearSource, edge: Edge) -> Vec<i64> {
+  fn late_rings(&self, of: &NearSource, edge: Edge) -> Vec<LateRing> {
     let source = self.sources.iter().find(|(named, _)| named == of);
     source.map_or_else(Vec::new, |(_, source)| source.late_rings(edge))
   }

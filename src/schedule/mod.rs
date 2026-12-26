@@ -165,6 +165,14 @@ pub struct Told {
   pub count: u32,
 }
 
+/// The ring of a signal told late, or of a turn near one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LateRing {
+  pub at: i64,
+  /// Its turn counted from the signal's own moment, where that stands.
+  pub own: Option<i64>,
+}
+
 /// The last turn a `near` rule rang.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Beside {
@@ -187,7 +195,7 @@ pub trait Context {
   /// The first turn after `after` of another's `edge`.
   fn source_turn(&self, of: &NearSource, edge: Edge, after: i64) -> SourceTurn;
   /// When another's `edge` stood for a ring of a signal told late.
-  fn late_rings(&self, _of: &NearSource, _edge: Edge) -> Vec<i64> {
+  fn late_rings(&self, _of: &NearSource, _edge: Edge) -> Vec<LateRing> {
     Vec::new()
   }
   /// The tellings of the turns the rule at `rule` gave.
@@ -463,11 +471,27 @@ pub fn rang_beside_late(
     schedule
       .rules
       .get(rule)
-      .is_some_and(|given| rules::near_late(&scan, rule, given).contains(&at)),
+      .is_some_and(|given| rules::near_late(&scan, rule, given).iter().any(|ring| ring.at == at)),
+  )
+}
+
+/// The turns of the `near` rule at `rule` that count from a signal's own moment, by the name of the one counted from the
+/// other promise's ring, with when each rings.
+pub fn counted_from_signals(
+  schedule: &Schedule,
+  rule: usize,
+  context: &dyn Context,
+) -> Result<Vec<(Name, i64)>, Invalid> {
+  let scan = Scan::new(schedule, context)?;
+  Ok(
+    schedule
+      .rules
+      .get(rule)
+      .map_or_else(Vec::new, |given| rules::counted_from_signals(&scan, rule, given)),
   )
 }
 
 /// When the signals told late to a schedule rang, and its turns near such a ring of another.
-pub fn late_rings(schedule: &Schedule, context: &dyn Context) -> Result<Vec<i64>, Invalid> {
+pub fn late_rings(schedule: &Schedule, context: &dyn Context) -> Result<Vec<LateRing>, Invalid> {
   Ok(rules::late_rings(&Scan::new(schedule, context)?))
 }
