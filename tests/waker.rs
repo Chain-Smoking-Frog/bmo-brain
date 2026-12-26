@@ -134,6 +134,18 @@ impl World {
     self.served.client.schedule_change(self.brain, memory, &change).await.unwrap();
   }
 
+  /// The turn of `memory` that stands at `turn` moved to `to`.
+  async fn turn_moved(&self, memory: i64, turn: i64, to: i64) {
+    let change = ScheduleChange {
+      action: ScheduleAction::Move,
+      actor_name: "writer-a".to_owned(),
+      turn: Some(turn),
+      to: Some(WallTime(wall(to).parse().unwrap())),
+      until: None,
+    };
+    self.served.client.schedule_change(self.brain, memory, &change).await.unwrap();
+  }
+
   /// An edit that touches none of its next turns: its last, on the thirtieth, is skipped.
   async fn edited(&self, memory: i64) {
     self.changed_so(memory, ScheduleAction::Skip, Some(moment(30, "09:00")), None).await;
@@ -1526,6 +1538,147 @@ async fn a_promise_near_one_told_late_keeps_to_the_bounds_of_its_rule() {
   }
 }
 
+impl World {
+  /// A promise that rings an hour after each deployment, on Friday the sixth at 09:00, which rang, and on the
+  /// thirtieth; and "Tell the team" a day after its turns, never on a Saturday, with `count` of those and `own` turns.
+  async fn beside_thursday(&self, count: Option<u32>, own: &[&str]) -> (i64, i64) {
+    let clock = json!({ "at": ["2090-01-06T09:00", "2090-01-30T09:00"] });
+    let source = self.promise("Look at the deployment", json!({ "rules": [hourly(None), clock] })).await;
+    let mut value = weekdays_near(source, 24);
+    if let Some(count) = count {
+      value["rules"][0]["count"] = json!(count);
+    }
+    if !own.is_empty() {
+      value["rules"].as_array_mut().unwrap().push(json!({ "at": own }));
+    }
+    let near = self.promise("Tell the team", value).await;
+    self.told_by(&[moment(6, "09:00")]).await;
+    (source, near)
+  }
+
+  /// The deployment of Thursday at ten, told and rung on Friday at 09:30: a day after that ring is Saturday, a day
+  /// after the turn it gave is Friday at eleven.
+  async fn thursday(&self) {
+    self.told_at("thursday", moment(5, "10:00"), moment(6, "09:30")).await;
+    self.told_by(&[moment(6, "09:30")]).await;
+  }
+
+  /// `except` taken out of the schedule of `promise`, its changes left.
+  async fn freed(&self, promise: i64) {
+    let promise = self.standing(promise).await;
+    let mut value = serde_json::to_value(self.status(promise).await.schedule).unwrap();
+    value["except"] = json!([]);
+    self.scheduled(promise, value).await;
+  }
+
+  /// How often `text` had been posted once the waker passed at each of these moments.
+  async fn times_by(&self, text: &str, moments: &[i64]) -> Vec<usize> {
+    let mut times = Vec::new();
+    for at in moments {
+      self.pass(*at).await;
+      times.push(self.times(text));
+    }
+    times
+  }
+}
+
+#[tokio::test]
+async fn a_promise_near_one_told_late_rings_beside_each_signal_that_rang_at_once() {
+  for paused in [false, true] {
+    let world = World::new().await;
+    let (source, _) = world.beside_thursday(None, &[]).await;
+    if paused {
+      world.paused(source, moment(6, "12:00")).await;
+    }
+    world.told_at("ten", moment(5, "10:00"), moment(6, "09:30")).await;
+    world.told_at("noon", moment(5, "12:00"), moment(6, "09:30")).await;
+    if paused {
+      world.changed(world.standing(source).await, ScheduleAction::Resume).await;
+    }
+    world.told_by(&[moment(6, "09:30")]).await;
+    assert_eq!(world.times("Look at the deployment"), 2, "paused: {paused}");
+
+    let clocks = ["10:59", "11:00", "12:59", "13:00"].map(|clock| moment(6, clock));
+    assert_eq!(world.times_by("Tell the team", &clocks).await, [0, 1, 1, 2], "paused: {paused}");
+    assert_eq!(world.times_by("Tell the team", &[moment(10, "12:00")]).await, [2], "paused: {paused}");
+  }
+}
+
+#[tokio::test]
+async fn a_turn_except_drops_beside_a_late_ring_spends_no_count() {
+  let world = World::new().await;
+  world.beside_thursday(Some(1), &[]).await;
+  world.thursday().await;
+  let clocks = [moment(6, "10:59"), moment(6, "11:00"), moment(10, "12:00"), moment(31, "12:00")];
+  assert_eq!(world.times_by("Tell the team", &clocks).await, [0, 1, 1, 1]);
+
+  // A day after the turn of Friday at eleven is Saturday, and the one place is Tuesday's.
+  let world = World::new().await;
+  let (_, near) = world.beside_thursday(None, &["2090-01-09T09:00"]).await;
+  let mut last = weekdays_near(near, 24);
+  last["rules"][0]["count"] = json!(1);
+  world.promise("Write it down", last).await;
+  world.thursday().await;
+  let clocks = [moment(6, "11:00"), moment(9, "09:00"), moment(10, "08:59"), moment(10, "09:00")];
+  assert_eq!(world.times_by("Write it down", &clocks).await, [0, 0, 0, 1]);
+  assert_eq!(world.times_by("Write it down", &[moment(31, "12:00")]).await, [1]);
+}
+
+#[tokio::test]
+async fn a_turn_beside_a_late_ring_moved_by_hand_rings_once_though_except_is_lifted_after() {
+  let world = World::new().await;
+  let (_, near) = world.beside_thursday(None, &[]).await;
+  world.thursday().await;
+  assert_eq!(world.next_at(near).await, Some(moment(6, "11:00")));
+  world.turn_moved(near, moment(6, "11:00"), moment(6, "15:00")).await;
+  let clocks = [moment(6, "11:00"), moment(6, "14:59"), moment(6, "15:00"), moment(6, "16:00")];
+  assert_eq!(world.times_by("Tell the team", &clocks).await, [0, 0, 1, 1]);
+
+  // The turn beside the clock's own ring is Saturday's at nine, and the late one's, at half past, rang.
+  world.freed(near).await;
+  let clocks = [moment(7, "08:59"), moment(7, "09:00"), moment(7, "09:30"), moment(10, "12:00")];
+  assert_eq!(world.times_by("Tell the team", &clocks).await, [1, 2, 2, 2]);
+}
+
+#[tokio::test]
+async fn a_turn_beside_a_late_ring_moved_by_hand_rings_whatever_comes_between() {
+  for between in ["another turn", "a pause", "no except"] {
+    let world = World::new().await;
+    let own: &[&str] = if between == "another turn" { &["2090-01-06T14:00"] } else { &[] };
+    let (_, near) = world.beside_thursday(None, own).await;
+    world.thursday().await;
+    world.turn_moved(near, moment(6, "11:00"), moment(9, "10:00")).await;
+    world.told_by(&[moment(6, "10:30")]).await;
+    match between {
+      "a pause" => world.paused(world.standing(near).await, moment(6, "12:00")).await,
+      "no except" => world.freed(near).await,
+      _ => {}
+    }
+
+    // The other turn between: its own on Friday, or Saturday's beside the clock's ring.
+    let other = usize::from(between != "a pause");
+    let clocks = [moment(6, "11:00"), moment(6, "12:01"), moment(6, "14:00"), moment(7, "09:00")];
+    world.told_by(&clocks).await;
+    let clocks = [moment(7, "09:30"), moment(9, "09:59"), moment(9, "10:00"), moment(12, "12:00")];
+    assert_eq!(
+      world.times_by("Tell the team", &clocks).await,
+      [other, other, other + 1, other + 1],
+      "{between}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn a_turn_beside_a_late_ring_moved_once_it_rang_rings_again() {
+  let world = World::new().await;
+  let (_, near) = world.beside_thursday(None, &[]).await;
+  world.thursday().await;
+  assert_eq!(world.times_by("Tell the team", &[moment(6, "11:00")]).await, [1]);
+  world.turn_moved(near, moment(6, "11:00"), moment(9, "10:00")).await;
+  let clocks = [moment(6, "12:00"), moment(9, "09:59"), moment(9, "10:00"), moment(12, "12:00")];
+  assert_eq!(world.times_by("Tell the team", &clocks).await, [1, 1, 2, 2]);
+}
+
 #[tokio::test]
 async fn a_turn_the_version_before_passed_over_beside_a_late_ring_rings_once_when_next_read() {
   let world = World::new().await;
@@ -2027,6 +2180,23 @@ async fn a_signal_whose_own_turn_is_on_a_day_of_except_is_silent_alone_and_rings
     );
     world.told_at("friday", moment(6, "12:30"), moment(7, "08:30")).await;
     assert_eq!(world.told_by(&clocks).await, [2, 3, 3], "{count:?}, {more}");
+  }
+}
+
+#[tokio::test]
+async fn a_signal_whose_own_turn_is_on_a_day_of_except_is_silent_where_it_is_told_past_the_end_of_its_rule()
+{
+  // Told on Saturday at 08:30.
+  for (until, rung) in [("2090-01-07T00:00", 2), ("2090-01-07T12:00", 3)] {
+    let world = World::new().await;
+    let on = json!({ "on": { "event": "deployed", "each": true, "offset": { "hours": 26 } },
+      "start": "2020-01-01T00:00", "until": until });
+    let rules = json!([on, { "at": ["2090-01-04T19:11", "2090-01-30T09:00"] }]);
+    a_day_and_two_hours_after(&world, None, &json!({ "rules": rules })).await;
+    wednesday(&world).await;
+    world.told_at("friday", moment(6, "12:30"), moment(7, "08:30")).await;
+    let clocks = [moment(7, "14:30"), moment(8, "10:29"), moment(8, "10:30"), moment(13, "09:00")];
+    assert_eq!(world.told_by(&clocks).await, [2, 2, rung, rung], "{until}");
   }
 }
 

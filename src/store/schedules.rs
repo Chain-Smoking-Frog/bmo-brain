@@ -2,6 +2,7 @@
 //! and how each lineage's runs, reckoned again after every change of the rows it reads.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use bmo_brain_client::{
   Brain, BrainKind, Cursor, Edge, HolidayYear, Memory, MemoryMove, MemoryStatus, MemoryVersion, NearSource,
@@ -22,8 +23,8 @@ use super::waking::ring_state;
 use super::{Fault, Held, Store, limit, now};
 use crate::config::ScheduleConfig;
 use crate::schedule::{
-  self, Beside, Context, DayHoliday, Defaults, Due, Heard, HeldBack, HeldSignal, LateRing, Name, Next,
-  SourceTurn, Told, Year, counted_from_signals, held, holiday, late_rings, machine_zone, next,
+  self, Beside, Context, DayHoliday, Defaults, Due, GivenTurns, Heard, HeldBack, HeldSignal, LateRing,
+  Name, Next, SourceTurn, Told, Year, beside_late, held, holiday, late_rings, machine_zone, next,
   rang_beside_late,
 };
 
@@ -83,6 +84,9 @@ pub(super) struct Counted {
   /// one turn by its name.
   #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
   pub rang: BTreeMap<String, i64>,
+  /// The turns a `near` rule gave beside late rings of the other promise, and when each rang.
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub given: GivenTurns,
   /// The last turn of a `near` rule, which the other promise no longer shows once it is closed, held back or changed.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub beside: Option<Beside>,
@@ -165,6 +169,10 @@ struct Source {
   pending: bool,
   /// The last moment a turn of it stands, where it was closed as done.
   ends: Option<i64>,
+  /// Its late rings, and its first turn after a moment, by whether its end is asked for, once read: a chain of promises
+  /// asks for the same at every step.
+  late: OnceLock<Vec<LateRing>>,
+  turns: Mutex<BTreeMap<(bool, i64), SourceTurn>>,
 }
 
 /// How far a stored schedule has been read: when its rules were set, the last turn behind it, and when that was
@@ -191,6 +199,8 @@ pub(super) struct Facts {
   pub told: BTreeMap<usize, Told>,
   /// The turns kept as they rang, by the rule's place (`Counted::rang`).
   pub rang: BTreeMap<usize, BTreeMap<String, i64>>,
+  /// What each `near` rule gave beside late rings (`Counted::given`).
+  pub given: BTreeMap<usize, GivenTurns>,
   /// The last turn each `near` rule rang (`Counted::beside`).
   pub beside: BTreeMap<usize, Beside>,
   done: BTreeMap<usize, i64>,
@@ -268,6 +278,17 @@ impl Source {
       };
     }
 
+    let turns = || self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+    let asked = (edge == Edge::End, after);
+    let known = turns().get(&asked).copied();
+    known.unwrap_or_else(|| {
+      let turn = self.read_turn(edge, after);
+      turns().insert(asked, turn);
+      turn
+    })
+  }
+
+  fn read_turn(&self, edge: Edge, after: i64) -> SourceTurn {
     if self.pending {
       return SourceTurn::Waiting;
     }
@@ -299,7 +320,8 @@ impl Source {
       return Vec::new();
     };
     // Only a promise keeps its rings, and those last no time.
-    late_rings(read, self.facts.as_ref()).unwrap_or_default()
+    let read = || late_rings(read, self.facts.as_ref()).unwrap_or_default();
+    self.late.get_or_init(read).clone()
   }
 }
 
@@ -364,7 +386,8 @@ impl Facts {
   }
 
   /// Keeps when `due` rang where a later reading would not find it: a signal's told late, every turn of a rule with a
-  /// `count`, the one of a rule that rings once, and the last of a rule near another promise.
+  /// `count`, the one of a rule that rings once, and of a rule near another promise the last and those beside late
+  /// rings.
   pub fn keep(&mut self, schedule: &Schedule, due: &Due) -> Held<()> {
     let rule = |place: usize| schedule.rules.get(place);
     let counted = |place: usize| rule(place).is_some_and(|rule| rule.count.is_some());
@@ -381,10 +404,19 @@ impl Facts {
     for (rule, name) in kept {
       self.rang.entry(rule).or_default().insert(name, due.at);
     }
+    for near in (0..schedule.rules.len()).filter(|near| rule(*near).is_some_and(|rule| rule.near.is_some()))
+    {
+      let turns = beside_late(schedule, near, self).map_err(|why| Fault::Failed(why.0))?;
+      let moved = |turn: i64| schedule.changes.iter().any(|change| change.turn == turn);
+      let rung = turns.into_iter().filter(|turn| {
+        !turn.rung && turn.at == Some(due.at) && (due.rules.contains(&near) || moved(turn.turn))
+      });
+      for turn in rung {
+        let given = self.given.entry(near).or_default().entry(turn.ring).or_default();
+        given.insert(turn.turn, Some(due.at));
+      }
+    }
     for near in due.rules.iter().filter(|near| rule(**near).is_some_and(|rule| rule.near.is_some())) {
-      let turns = counted_from_signals(schedule, *near, self).map_err(|why| Fault::Failed(why.0))?;
-      let rung = turns.into_iter().filter(|(_, at)| *at == due.at);
-      self.rang.entry(*near).or_default().extend(rung.map(|(name, at)| (name.key(), at)));
       self.beside.insert(
         *near,
         Beside {
@@ -403,12 +435,29 @@ impl Facts {
     if schedule.rules.get(rule).and_then(|rule| rule.on.as_ref()).is_some_and(|on| on.each) {
       kept.retain(|id, _| Name::is_deadline(id) || self.signals.iter().any(|noted| noted.id == *id));
     }
-    if schedule.rules.get(rule).is_some_and(|rule| rule.near.is_some()) {
-      let turns = counted_from_signals(schedule, rule, self).unwrap_or_default();
-      kept.retain(|name, _| turns.iter().any(|(turn, _)| turn.key() == *name));
-    }
 
     kept
+  }
+
+  /// What the `near` rule at `rule` gave beside late rings, as they stand at `at`, less those over that the other
+  /// promise shows no more. Where that one is closed or held back all stay, since it may come back.
+  pub fn given_now(&self, schedule: &Schedule, rule: usize, at: i64) -> GivenTurns {
+    let turns = beside_late(schedule, rule, self).unwrap_or_default();
+    let of = schedule.rules[rule].near.as_ref().map(|near| &near.of);
+    let read = |(named, source): &(NearSource, Source)| Some(named) == of && source.schedule.is_some();
+    let reads = self.sources.iter().any(read);
+    let mut given = self.given(rule);
+    given.retain(|ring, given| {
+      let shown = turns.iter().any(|turn| turn.ring == *ring);
+      if shown {
+        given.retain(|_, rung| rung.is_some());
+      }
+      shown || !reads || *ring > at
+    });
+    for turn in turns {
+      given.entry(turn.ring).or_default().entry(turn.turn).or_insert(None);
+    }
+    given
   }
 
   /// When the last of the signals that count from `until` or earlier was heard.
@@ -486,6 +535,10 @@ impl Context for Facts {
 
   fn rang(&self, rule: usize) -> BTreeMap<String, i64> {
     self.rang.get(&rule).cloned().unwrap_or_default()
+  }
+
+  fn given(&self, rule: usize) -> GivenTurns {
+    self.given.get(&rule).cloned().unwrap_or_default()
   }
 
   fn beside(&self, rule: usize) -> Option<Beside> {
@@ -788,6 +841,7 @@ pub(super) async fn facts(
     };
     facts.told = state.told.0.iter().map(|(rule, counted)| (*rule, told(counted))).collect();
     facts.rang = state.told.0.iter().map(|(rule, counted)| (*rule, counted.rang.clone())).collect();
+    facts.given = state.told.0.iter().map(|(rule, counted)| (*rule, counted.given.clone())).collect();
     facts.beside = state
       .told
       .0
@@ -1008,6 +1062,13 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
     read.late = holders(&started.late.0);
     for (rule, counted) in &mut started.told.0 {
       counted.beside = read.beside.get(rule).copied();
+    }
+    for near in (0..schedule.rules.len()).filter(|near| schedule.rules[*near].near.is_some()) {
+      let given = read.given_now(&schedule, near, started.cursor);
+      read.given.insert(near, given.clone());
+      if !given.is_empty() || started.told.0.contains_key(&near) {
+        started.told.0.entry(near).or_default().given = given;
+      }
     }
     let found = next(&schedule, started.cursor, &read).map_err(refused)?;
     standing_of(&found)

@@ -131,6 +131,11 @@ pub(super) async fn ring_state(
     counted.rang = read.kept(schedule, *rule);
     counted.beside = read.beside.get(rule).copied();
   }
+  for (rule, given) in &read.given {
+    if !given.is_empty() {
+      told.entry(*rule).or_default().given = given.clone();
+    }
+  }
   let open = Open {
     turn,
     rules: rules.into_iter().collect(),

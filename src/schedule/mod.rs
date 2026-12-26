@@ -185,6 +185,22 @@ pub struct Beside {
   pub late: bool,
 }
 
+/// The turns a `near` rule gave beside late rings of the other promise, by the turn counted from the ring, each with
+/// when it rang; none for one that has not.
+pub type GivenTurns = BTreeMap<i64, BTreeMap<i64, Option<i64>>>;
+
+/// A turn of a `near` rule beside a late ring of the other promise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NearTurn {
+  /// The turn counted from the ring.
+  pub ring: i64,
+  /// The one it gives, that or one counted from a signal's own moment.
+  pub turn: i64,
+  /// When it rings or rang; none for one skipped.
+  pub at: Option<i64>,
+  pub rung: bool,
+}
+
 /// What reading a schedule asks of the world around it.
 pub trait Context {
   /// What tells this schedule's `any` times from another's.
@@ -207,6 +223,10 @@ pub trait Context {
   /// When each signal told late rang by the rule at `rule`, by its id; for one that rings once, its one turn.
   fn rang(&self, _rule: usize) -> BTreeMap<String, i64> {
     BTreeMap::new()
+  }
+  /// The turns the `near` rule at `rule` gave beside late rings.
+  fn given(&self, _rule: usize) -> GivenTurns {
+    GivenTurns::new()
   }
   /// The last turn the `near` rule at `rule` rang; none where the row does not say.
   fn beside(&self, _rule: usize) -> Option<Beside> {
@@ -289,6 +309,12 @@ impl<'a> Scan<'a> {
     };
 
     Some((at, holidays.take_unconfirmed()))
+  }
+
+  /// Where a change takes the turn named by `turn`, none where it is skipped; none at all without one.
+  fn change(&self, turn: i64) -> Option<Option<i64>> {
+    let change = self.schedule.changes.iter().find(|change| change.turn == turn)?;
+    Some(change.to.map(|to| times::instant(self.zone, to.0)))
   }
 
   fn is_changed(&self, name: &Name) -> bool {
@@ -475,24 +501,19 @@ pub fn rang_beside_late(
     schedule
       .rules
       .get(rule)
-      .is_some_and(|given| rules::near_late(&scan, rule, given).iter().any(|ring| ring.at == at)),
+      .is_some_and(|given| rules::near_late_rung(&scan, rule, given).iter().any(|ring| ring.at == at)),
   )
 }
 
-/// The turns of the `near` rule at `rule` that count from a signal's own moment, by the name of the one counted from the
-/// other promise's ring, with when each rings.
-pub fn counted_from_signals(
+/// The turns the `near` rule at `rule` gives beside each late ring of the other promise.
+pub fn beside_late(
   schedule: &Schedule,
   rule: usize,
   context: &dyn Context,
-) -> Result<Vec<(Name, i64)>, Invalid> {
+) -> Result<Vec<NearTurn>, Invalid> {
   let scan = Scan::new(schedule, context)?;
-  Ok(
-    schedule
-      .rules
-      .get(rule)
-      .map_or_else(Vec::new, |given| rules::counted_from_signals(&scan, rule, given)),
-  )
+  let given = schedule.rules.get(rule);
+  Ok(given.map_or_else(Vec::new, |given| rules::beside_late(&scan, rule, given)))
 }
 
 /// When the signals told late to a schedule rang, and its turns near such a ring of another.
