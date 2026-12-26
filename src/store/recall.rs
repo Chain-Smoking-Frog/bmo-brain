@@ -18,7 +18,7 @@ use super::matching::{Matched, Nodes, Turned, UNTIED, instruction};
 use super::misses::Asked;
 use super::ranking::{DAY_MS, Weighed, active_before};
 use super::reading::{Offering, Reading};
-use super::readings::{Likeness, Question, Scored, Waiting};
+use super::readings::{Likeness, Question, Scored, Waiting, reading_places};
 use super::recalls::{Progress, Stage, Watch};
 use super::rules::Rules;
 use super::score::{Signals, score};
@@ -625,8 +625,9 @@ impl Store {
     })
   }
 
-  /// A recall's stages in one transaction, committed early where the gateway is waited for: the core's rows, the
-  /// search, the choice and the record. Where it races for `place`, an answer that lost takes nothing.
+  /// A recall's stages in one transaction, committed early after indexing new rows' words and where the gateway
+  /// is waited for: the core's rows, the search, the choice and the record. Where it races for `place`, an
+  /// answer that lost takes nothing.
   async fn recalled(
     &self,
     progress: &Progress,
@@ -663,9 +664,11 @@ impl Store {
       embedding.pieces.spawn(async move { store.piece_vectors(&words).await });
     }
     let situation = Situation::read(&mut tx, brain_id, ask).await?;
-    // An explained recall writes nothing, the index of new rows' words included.
-    if !explain {
-      index_words(&mut tx, brain_id).await?;
+    // An explained recall writes nothing, the index of new rows' words included. The rows it indexed are let go
+    // of at once, so no writer waits for them while the recall waits for a row that writer holds.
+    if !explain && index_words(&mut tx, brain_id).await? {
+      self.commit_recall(tx).await?;
+      tx = self.begin_recall().await?;
     }
     let (reading, nodes) = self.held_brain(&mut tx, brain_id).await?;
 
@@ -1091,6 +1094,7 @@ impl Store {
       }
       for weighed in &mut standing {
         weighed.recalled = close.get(&weighed.memory.lineage_id).copied();
+        weighed.verified = recollection.verified(weighed.memory.lineage_id);
       }
     }
     let given = Given {
@@ -1259,7 +1263,8 @@ impl Store {
     });
   }
 
-  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut;
+  /// The rows scored against the turn and ordered by it, those under the floor and past the most rows cut, or,
+  /// measuring, those a reading would not judge;
   /// answers every one of them, cut or not, for the reading that follows.
   fn by_score(
     &self,
@@ -1275,10 +1280,16 @@ impl Store {
       .map(|weighed| Scored {
         lineage: weighed.memory.lineage_id,
         signals: signals(&self.rules, weighed, situation, past, at),
+        verified: weighed.verified,
       })
       .collect();
-    standing.retain(|weighed| weighed.score.is_some_and(|score| score >= self.rules.recall_floor));
-    standing.truncate(usize::try_from(self.rules.recall_rows.max(0)).unwrap_or(0));
+    if self.measuring {
+      let most = self.rules.read_rows_quiet.min(self.rules.read_rows_busy);
+      reading_places(standing, most, |weighed| weighed.verified);
+    } else {
+      standing.retain(|weighed| weighed.score.is_some_and(|score| score >= self.rules.recall_floor));
+      standing.truncate(usize::try_from(self.rules.recall_rows.max(0)).unwrap_or(0));
+    }
     scored
   }
 

@@ -1,9 +1,11 @@
 //! What past asks teach (docs/design.md, 「Recall」), over stand-in gateways that embed and chat: a row an ask
 //! like this one needed comes up, one it had no need of goes down, and a merge keeps what was learned.
 
+use bmo_brain::store::Store;
 use bmo_brain_client::{MemoryMerge, NewMemory, RecallAsk, RecallChoice, Rules};
 
 use crate::support::{Chat, Served, brain_of, until};
+use crate::tending::tended;
 use crate::vectors::Gateway;
 
 /// A service whose answers hand every found row, so each row's score is read.
@@ -95,6 +97,40 @@ async fn a_row_a_like_ask_needed_is_found_after_a_restart_though_nothing_else_br
   served.store.load_vectors().await.unwrap();
 
   assert!(found(looked(&served, brain, "where is the automobile").await));
+}
+
+#[tokio::test]
+async fn a_row_a_check_verified_is_brought_after_newer_asks_and_after_a_restart() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["Automobile", "tomato"]).await);
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    recall_ms: 60_000,
+    recall_nearest: 0,
+    asks_kept: 1,
+    ..Rules::default()
+  };
+  let served = Served::reading(gateway.config("stand-in"), chat.config(), rules.clone()).await;
+  let brain = brain_of(&served.client).await;
+  let row = added(&served, brain, "Automobile parked nowhere.").await;
+  // Rows the words do find, without which an ask has nothing to read and is not kept.
+  added(&served, brain, "A car voucher, nowhere another.").await;
+  added(&served, brain, "A garden tomato, nowhere another.").await;
+  asked_and_read(&served, brain, "car", 1).await;
+  tended(&served.client, brain).await;
+  asked_and_read(&served, brain, "garden", 2).await;
+
+  let found = |chosen: &[RecallChoice]| chosen.iter().any(|choice| choice.memory_id == row);
+  assert!(found(&looked(&served, brain, "car").await));
+  let restarted = Store::over(served.store.pool.clone())
+    .embedding(Some(gateway.config("stand-in")))
+    .by(rules);
+  restarted.load_vectors().await.unwrap();
+  let ask = RecallAsk {
+    words: "car".to_owned(),
+    record: Some(false),
+    ..RecallAsk::default()
+  };
+  assert!(found(&restarted.recall(brain, &ask).await.unwrap().chosen));
 }
 
 #[tokio::test]

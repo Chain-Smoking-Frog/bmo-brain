@@ -102,6 +102,22 @@ pub(super) struct Candidate {
 pub(super) struct Scored {
   pub(super) lineage: i64,
   pub(super) signals: Signals,
+  /// Whether the checked ask closest to the turn verified it.
+  pub(super) verified: bool,
+}
+
+/// The rows cut to the places of a reading, in the order they stand: the verified ones first take them, then the
+/// others.
+pub(super) fn reading_places<T>(rows: &mut Vec<T>, most: i64, verified: impl Fn(&T) -> bool) {
+  let most = usize::try_from(most.max(0)).unwrap_or(0);
+  let mut marked = rows.iter().filter(|row| verified(row)).count().min(most);
+  let mut others = most - marked;
+  rows.retain(|row| {
+    let left = if verified(row) { &mut marked } else { &mut others };
+    let kept = *left > 0;
+    *left = left.saturating_sub(1);
+    kept
+  });
 }
 
 /// What a reading is asked of one ask.
@@ -177,7 +193,22 @@ pub(super) fn head(question: &Question, name: &str, speaker: Option<&str>) -> St
 
 /// One question over these rows, numbered from one.
 pub(super) fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: usize) -> String {
-  let listed: Vec<String> = rows
+  format!(
+    "{head}\nBelow are {} of its stored memories. A memory is NEEDED where it changes what {name} should do or \
+     say right now: a rule, lesson or trap for exactly this kind of work, a fact or arrangement the answer rests \
+     on, the live state asked about. A memory on a like subject that changes nothing here, old news, or a rule of \
+     another repository, room or person is NOT needed. Often none is.\n{}\n{ANSWER_FORM}",
+    rows.len(),
+    listed(rows, most_chars)
+  )
+}
+
+/// How a question over listed rows is answered.
+pub(super) const ANSWER_FORM: &str = "Answer with JSON alone: {\"needed\":[numbers]}";
+
+/// The rows of a question as it lists them, numbered from one.
+pub(super) fn listed(rows: &[&Candidate], most_chars: usize) -> String {
+  let lines: Vec<String> = rows
     .iter()
     .enumerate()
     .map(|(at, row)| {
@@ -188,15 +219,7 @@ pub(super) fn prompt(head: &str, name: &str, rows: &[&Candidate], most_chars: us
       format!("{}. ({} {written}) {text}", at + 1, row.kind).replace('\n', " ")
     })
     .collect();
-  format!(
-    "{head}\nBelow are {} of its stored memories. A memory is NEEDED where it changes what {name} should do or \
-     say right now: a rule, lesson or trap for exactly this kind of work, a fact or arrangement the answer rests \
-     on, the live state asked about. A memory on a like subject that changes nothing here, old news, or a rule of \
-     another repository, room or person is NOT needed. Often none is.\n{}\nAnswer with JSON alone: \
-     {{\"needed\":[numbers]}}",
-    rows.len(),
-    listed.join("\n")
-  )
+  lines.join("\n")
 }
 
 impl Store {
@@ -429,7 +452,7 @@ impl Store {
     Ok(true)
   }
 
-  /// The first `most` of the scored rows by score, those the answer did not rank asked of the reranker now,
+  /// The `most` of the scored rows a reading judges, verified ones first, ordered by score, those the answer did not rank asked of the reranker now,
   /// `rank_turn` to an ask and one ask of the process at a time; each with the text its live row has.
   async fn best(
     &self,
@@ -470,11 +493,10 @@ impl Store {
     }
     let by = |row: &Scored| score(&self.rules, &row.signals);
     scored.sort_by(|a, b| by(b).total_cmp(&by(a)));
-    let most = usize::try_from(most.max(0)).unwrap_or(0);
+    reading_places(&mut scored, most, |row| row.verified);
     Ok(
       scored
         .iter()
-        .take(most)
         .map(|row| Candidate {
           lineage: row.lineage,
           kind: live[&row.lineage].kind.clone(),

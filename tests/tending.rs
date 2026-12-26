@@ -2,6 +2,8 @@
 //! tied, rows saying one thing merged only where nothing of whom they are about differs, and a past ask's missed
 //! row is brought within reach or counted as out of it.
 
+use std::sync::atomic::Ordering;
+
 use bmo_brain_client::{
   BrainClient, DuplicatesQuery, NewMemory, NewNode, NodeLinking, RecallAsk, Relation, Rules, SubjectKey,
   Tending, TendingCounts, TendingLeft,
@@ -29,7 +31,7 @@ async fn added(client: &BrainClient, brain: i64, kind: &str, text: &str, about: 
   client.memory_add(brain, &memory).await.unwrap().id
 }
 
-async fn tended(client: &BrainClient, brain: i64) -> Tending {
+pub(crate) async fn tended(client: &BrainClient, brain: i64) -> Tending {
   client.tend(brain).await.unwrap();
   let from = std::time::Instant::now();
   loop {
@@ -272,6 +274,110 @@ async fn a_missed_row_no_road_reaches_is_counted_unreached() {
     "{tending:?}"
   );
   assert!(!handed);
+}
+
+/// The needed, verified and passed lineages of the brain's one ask.
+async fn judged(served: &Served) -> (Vec<i64>, Vec<i64>, Vec<i64>) {
+  sqlx::query_as("SELECT needed, verified, passed FROM asks")
+    .fetch_one(&served.store.pool)
+    .await
+    .unwrap()
+}
+
+/// One ask of `car`, read behind its answer.
+async fn asked_and_read(served: &Served, brain: i64) {
+  served.store.embed_backlog().await.unwrap();
+  let ask = RecallAsk {
+    words: "car".to_owned(),
+    session_key: Some("session-a".to_owned()),
+    ..RecallAsk::default()
+  };
+  served.client.recall(brain, &ask).await.unwrap();
+  until(|| {
+    let health = served.store.recall_health();
+    health.read + health.unread == 1
+  })
+  .await;
+}
+
+#[tokio::test]
+async fn a_row_the_last_reading_does_not_pick_is_not_counted_and_is_needed_no_more() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["voucher"]).await);
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    ..Rules::default()
+  };
+  let served = served(&gateway, &chat, rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let row = added(client, brain, "fact", "A car voucher, nowhere.", vec![]).await;
+  asked_and_read(&served, brain).await;
+  assert_eq!(judged(&served).await, (vec![row], vec![], vec![]));
+
+  chat.picking(&[]);
+  let tending = tended(client, brain).await;
+  let counts = &tending.counts;
+  assert_eq!((counts.checked, counts.needed, counts.unreached), (1, 0, 0), "{tending:?}");
+  assert_eq!(judged(&served).await, (vec![], vec![], vec![]));
+}
+
+#[tokio::test]
+async fn only_as_many_rows_as_one_answer_hands_over_are_counted() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&["Automobile"]).await);
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    recall_nearest: 0,
+    recall_rows: 1,
+    past_close: 1.5,
+    ..Rules::default()
+  };
+  let served = served(&gateway, &chat, rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  let mut rows = Vec::new();
+  for name in ["alpha", "bravo", "charlie"] {
+    let text = format!("Automobile {name} parked nowhere another.");
+    rows.push(added(client, brain, "fact", &text, vec![]).await);
+  }
+  // A row the words do find, without which the ask has nothing to read and is not kept.
+  added(client, brain, "fact", "A car voucher, nowhere another.", vec![]).await;
+  asked_and_read(&served, brain).await;
+
+  chat.picking(&["alpha", "bravo", "charlie"]);
+  let tending = tended(client, brain).await;
+  let counts = &tending.counts;
+  assert_eq!((counts.needed, counts.mended, counts.unreached), (1, 0, 1), "{tending:?}");
+  assert_eq!(judged(&served).await.1, [rows[0]]);
+}
+
+#[tokio::test]
+async fn an_ask_longer_than_the_embedding_model_takes_is_checked() {
+  let (gateway, chat) = (Gateway::new().await, Chat::needing(&[]).await);
+  let rules = Rules {
+    recall_floor: -1_000.0,
+    ..Rules::default()
+  };
+  let served = served(&gateway, &chat, rules).await;
+  let client = &served.client;
+  let brain = brain_of(client).await;
+  added(client, brain, "fact", "A car voucher, nowhere.", vec![]).await;
+  served.store.embed_backlog().await.unwrap();
+  // What the model's 480 tokens hold of plain letters.
+  gateway.gate.limit.store(1_440, Ordering::SeqCst);
+  let ask = RecallAsk {
+    words: "car ".repeat(1_000),
+    session_key: Some("session-a".to_owned()),
+    ..RecallAsk::default()
+  };
+  client.recall(brain, &ask).await.unwrap();
+  until(|| {
+    let health = served.store.recall_health();
+    health.read + health.unread == 1
+  })
+  .await;
+
+  let tending = tended(client, brain).await;
+  assert_eq!((tending.counts.checked, tending.counts.failed), (1, 0), "{tending:?}");
 }
 
 #[tokio::test]

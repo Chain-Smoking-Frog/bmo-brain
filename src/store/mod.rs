@@ -130,6 +130,8 @@ pub struct Store {
   /// Whether a recall gathers the rows a tending checks: every row the words or nodes match stands, past no
   /// threshold and no scoring place.
   gathering: bool,
+  /// Whether a recall answers the rows a reading would judge, to measure what a checked ask reaches.
+  measuring: bool,
   /// What a schedule takes where it names no zone or country.
   pub(crate) scheduling: std::sync::Arc<schedules::Scheduling>,
   /// The brains a tending is running over.
@@ -157,6 +159,7 @@ impl Store {
       readings: std::sync::Arc::default(),
       experience: std::sync::Arc::default(),
       gathering: false,
+      measuring: false,
       scheduling: std::sync::Arc::default(),
       tending: std::sync::Arc::default(),
       moved: watch::Sender::new(0),

@@ -467,10 +467,13 @@ the configured chat model, so a service naming none, or no embedding model, refu
   gathered more widely than a turn's recall: every live row the words or nodes match, whatever its activation
   and past every scoring place; at most `check_nearest` places for the other rows a recall under no floor
   scores; the `check_nearest` nearest under each way of embedding the words; and what was handed. The model
-  reads them twice in different companies; a row is needed only where both readings say so, and is passed over
-  where it was handed and neither does. The ask is then asked again: a needed row it had not been handed that
-  now stands among the first rows a reading beginning then would judge is mended, and one that does not is
-  unreached.
+  reads them twice in different companies; a row that was handed and neither reading needs is passed over.
+  What both need is then put into one question, asked twice, the second time in reverse order: whether the words
+  themselves show the exact situation the memory is about. A row both answers name, among the first of each as
+  many as one answer hands over (the smallest of `recall_rows`, `read_rows_quiet` and `read_rows_busy`), is
+  needed, and kept as verified; every other row the readings judged is needed no more. The ask is then asked
+  again: a needed row it had not been handed that now stands among the rows a reading would judge while another
+  ask waits, chosen as a reading chooses them, is mended, and one that does not is unreached.
 - **One run is one run of moves:** its ties and merges are recorded as `tending-<id>` and are undone together.
 
 ## Use
@@ -558,11 +561,13 @@ The brain answers a block and a list of what it chose.
   like this one, times `past_scale`, and what it had no need of likewise; the score weighs both. A row needed by
   an ask at least `past_close` like this one is brought even where nothing else finds it. What was learned is
   kept by lineage, so a version keeps it; a merge gives it to the merged row's lineage, and taking a merge back
-  gives it to the restored rows'.
+  gives it to the restored rows'. Beside them the vectors of each brain's `checks_kept` newest asks that hold
+  verified rows are held. The one of those most like a turn, at `past_close` or above and the newest on a tie,
+  brings its verified rows as needed at that likeness, and they are scored past `score_candidates`.
 - **Words with no vector are answered by the order below,** the groups, the reranker's cliff and the selection.
 - **An answer is followed by a reading,** where the configuration names a `[classifier]`, of an agent's own turn
-  or step that has a vector, a session and is recorded; no answer waits for it. The rows first by score,
-  `read_rows_quiet` of them where no other ask waits in line as the reading begins and `read_rows_busy` where
+  or step that has a vector, a session and is recorded; no answer waits for it. The rows the closest checked ask
+  verified and after them the others first by score, `read_rows_quiet` of them where no other ask waits in line as the reading begins and `read_rows_busy` where
   one does, whether the floor cut them or not, those the answer did not rank being ranked first (`rank_turn`
   to an ask, one such ask at a time in the process), are put to the model in questions of `read_batch` rows
   asked at once, each row by its first `read_chars` characters, with the brain's name, the speaker's `name` memory and the

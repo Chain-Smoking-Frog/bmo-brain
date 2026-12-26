@@ -217,30 +217,34 @@ pub fn overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> f64 {
 }
 
 /// The stems of every row of a brain not indexed yet, kept on the rows: the live ones a recall reaches, and the
-/// closed ones a reading as of a past moment reaches.
-pub(crate) async fn index_words(conn: &mut PgConnection, brain_id: i64) -> Held<()> {
+/// closed ones a reading as of a past moment reaches. A row another writer holds is never waited for: it is
+/// left to the next reading. Answers whether any row was written.
+pub(crate) async fn index_words(conn: &mut PgConnection, brain_id: i64) -> Held<bool> {
   let rows: Vec<(i64, String)> =
     sqlx::query_as("SELECT id, text FROM memories WHERE brain_id = $1 AND words IS NULL")
       .bind(brain_id)
       .fetch_all(&mut *conn)
       .await?;
   if rows.is_empty() {
-    return Ok(());
+    return Ok(false);
   }
   let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
   let joined: Vec<String> = rows
     .iter()
     .map(|(_, text)| stems(text).into_iter().collect::<Vec<_>>().join(" "))
     .collect();
-  sqlx::query(
-    "UPDATE memories m SET words = string_to_array(stemmed.joined, ' ') \
-     FROM UNNEST($1::bigint[], $2::text[]) AS stemmed (id, joined) WHERE m.id = stemmed.id",
+  let written = sqlx::query(
+    "WITH claimed AS (SELECT id FROM memories WHERE id = ANY($1) AND words IS NULL \
+     ORDER BY id FOR NO KEY UPDATE SKIP LOCKED) \
+     UPDATE memories m SET words = string_to_array(stemmed.joined, ' ') \
+     FROM claimed JOIN UNNEST($1::bigint[], $2::text[]) AS stemmed (id, joined) USING (id) \
+     WHERE m.id = claimed.id",
   )
   .bind(&ids)
   .bind(&joined)
   .execute(&mut *conn)
   .await?;
-  Ok(())
+  Ok(written.rows_affected() > 0)
 }
 
 /// The fewest characters two stems share at their beginning for a search to be widened from one to the other:

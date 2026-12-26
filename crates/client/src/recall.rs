@@ -312,6 +312,9 @@ pub struct Rules {
   pub read_reuse_ms: i64,
   /// The newest asks read, of each brain, whose vectors are held for the asks like them.
   pub asks_kept: i64,
+  /// The newest asks a check verified rows of, of each brain, held beside those.
+  #[serde(skip_serializing)]
+  pub checks_kept: i64,
   /// The cosine with a past ask from which what it needed, and had no need of, counts for or against a row.
   pub past_floor: f64,
   /// What a likeness past `past_floor` is multiplied by before its weight.
@@ -460,6 +463,7 @@ impl Default for Rules {
       read_retry_ms: 2_000,
       read_reuse_ms: 24 * 60 * 60 * 1_000,
       asks_kept: 5_000,
+      checks_kept: 1_000,
       past_floor: 0.45,
       past_scale: 5.0,
       past_close: 0.75,

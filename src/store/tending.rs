@@ -12,14 +12,16 @@ use serde_json::{Value, json};
 
 use super::brains::brain_of;
 use super::moves::Movable;
-use super::readings::{Candidate, Question, head, prompt};
+use super::readings::{ANSWER_FORM, Candidate, Question, head, listed, prompt};
 use super::vectors::{dot, query_text, unit};
 use super::{Fault, Held, Store, now};
 use crate::base::ClassifierConfig;
-use crate::classifier::{Model, numbers};
+use crate::classifier::{Model, number, numbers};
 
 /// The answer's ceiling, over what the numbers of one question's rows take.
 const ANSWER_TOKENS: i64 = 200;
+/// What each row adds to the last question's ceiling, whose answer may name more rows than it asks for.
+const TOKENS_A_ROW: i64 = 4;
 /// How long one question of a check is waited for: nobody waits for a tending.
 const PATIENCE: Duration = Duration::from_secs(900);
 
@@ -97,6 +99,16 @@ struct PastAsk {
 #[derive(Deserialize)]
 struct Picked {
   needed: Vec<Value>,
+}
+
+/// What the readings of an ask's rows came to, by lineage.
+struct Judgement {
+  /// The rows a reading judged.
+  examined: BTreeSet<i64>,
+  /// Those the last reading picked of what both first readings need.
+  needed: BTreeSet<i64>,
+  /// Those neither first reading needs.
+  unneeded: BTreeSet<i64>,
 }
 
 impl Compared {
@@ -399,9 +411,10 @@ impl Store {
     Ok(())
   }
 
-  /// One past ask checked: the rows it could need are gathered apart from any ranking and read twice, what both
-  /// readings need is kept as needed, what was handed and neither needs as passed over, and the ask is asked
-  /// again to see whether what it was not handed is now within reach. Why not, where any part failed.
+  /// One past ask checked: the rows it could need are gathered apart from any ranking and read twice, a last
+  /// reading picks among what both need, the picks are kept as verified and needed, what was handed and neither
+  /// needs as passed over, and the ask is asked again to see whether what it was not handed is now within reach.
+  /// Why not, where any part failed.
   pub(crate) async fn check_ask(&self, brain_id: i64, ask_id: i64) -> Result<Checked, String> {
     let failed = |why: Fault| why.to_string();
     let ask: PastAsk =
@@ -417,7 +430,7 @@ impl Store {
     let mut rules = self.rules.clone();
     rules.recall_nearest = rules.check_nearest;
     rules.score_candidates = rules.check_nearest;
-    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, i64::MAX, true).await?;
+    let (wide, mut apart) = self.reached_by(brain_id, rules, &replay, true).await?;
     let mut pool: BTreeSet<i64> = wide.into_iter().collect();
     pool.extend(self.nearest_by_each(brain_id, &ask.words).await?);
     let handed: Vec<i64> = self.lineages_live(brain_id, &ask.handed).await?;
@@ -443,20 +456,20 @@ impl Store {
         text,
       })
       .collect();
-    let (needed, unneeded) = self.read_twice(brain_id, &ask, &replay, candidates).await?;
+    let judged = self.judge(brain_id, &ask, &replay, candidates).await?;
 
-    let passed: Vec<i64> = ask.handed.iter().copied().filter(|one| unneeded.contains(one)).collect();
-    let unneeded: Vec<i64> = unneeded.into_iter().collect();
-    let needed: Vec<i64> = needed.into_iter().collect();
+    let passed: Vec<i64> = ask.handed.iter().copied().filter(|one| judged.unneeded.contains(one)).collect();
+    let dropped: Vec<i64> = judged.examined.difference(&judged.needed).copied().collect();
+    let needed: Vec<i64> = judged.needed.into_iter().collect();
     let vectors: Option<Vec<f32>> = sqlx::query_scalar(
-      "UPDATE asks SET \
+      "UPDATE asks SET verified = $2, \
        needed = ARRAY(SELECT n FROM UNNEST(needed || $2) AS n WHERE n <> ALL($3) GROUP BY n ORDER BY n), \
        passed = ARRAY(SELECT n FROM UNNEST(passed || $4) AS n WHERE n <> ALL($2) GROUP BY n ORDER BY n) \
        WHERE id = $1 RETURNING CASE WHEN model = $5 THEN vectors END",
     )
     .bind(ask_id)
     .bind(&needed)
-    .bind(&unneeded)
+    .bind(&dropped)
     .bind(&passed)
     .bind(self.vectors.model())
     .fetch_one(&self.pool)
@@ -479,6 +492,9 @@ impl Store {
         vectors
       }
     };
+    if !needed.is_empty() {
+      self.experience.keep_checked(brain_id, ask_id, vectors.clone(), self.rules.checks_kept);
+    }
     self.experience.keep(brain_id, ask_id, vectors, self.rules.asks_kept);
 
     let missing: Vec<i64> = needed.iter().copied().filter(|one| !ask.handed.contains(one)).collect();
@@ -489,9 +505,7 @@ impl Store {
     if missing.is_empty() {
       return Ok(checked);
     }
-    let (top, _) = self
-      .reached_by(brain_id, self.rules.clone(), &replay, self.rows_to_read(), false)
-      .await?;
+    let (top, _) = self.reached_by(brain_id, self.rules.clone(), &replay, false).await?;
     let top: BTreeSet<i64> = sqlx::query_scalar("SELECT lineage_id FROM memories WHERE id = ANY($1)")
       .bind(top)
       .fetch_all(&self.pool)
@@ -499,8 +513,12 @@ impl Store {
       .map_err(|why| why.to_string())?
       .into_iter()
       .collect();
-    checked.mended = missing.iter().filter(|one| top.contains(one)).count() as i64;
-    checked.unreached = missing.len() as i64 - checked.mended;
+    let unreached: Vec<i64> = missing.iter().copied().filter(|one| !top.contains(one)).collect();
+    if !unreached.is_empty() {
+      eprintln!("bmo-brain: ask {ask_id} does not reach the lineages {unreached:?}");
+    }
+    checked.unreached = unreached.len() as i64;
+    checked.mended = missing.len() as i64 - checked.unreached;
     Ok(checked)
   }
 
@@ -534,24 +552,27 @@ impl Store {
     Ok(replay)
   }
 
-  /// The searched rows a recall by these rules hands this ask, at most `most`, and the rows it hands whatever
-  /// their score. `gathering` reads every row the words or nodes match and asks no reranker.
+  /// The searched rows a recall by these rules reaches for this ask, and the rows it hands whatever their score.
+  /// `gathering` reads every row the words or nodes match, under no floor, and asks no reranker; otherwise the
+  /// rows are those a reading would judge while another ask waits.
   async fn reached_by(
     &self,
     brain_id: i64,
     mut rules: super::Rules,
     ask: &RecallAsk,
-    most: i64,
     gathering: bool,
   ) -> Result<(Vec<i64>, BTreeSet<i64>), String> {
     // A check reads all a recall would reach, however long that takes.
     rules.recall_ms = 60_000;
-    rules.recall_floor = f64::MIN;
-    rules.recall_rows = most;
+    if gathering {
+      rules.recall_floor = f64::MIN;
+      rules.recall_rows = i64::MAX;
+    }
     let mut store = self.clone();
     store.rules = rules;
     store.readings = Arc::default();
     store.gathering = gathering;
+    store.measuring = !gathering;
     if gathering {
       store.reranker = Arc::new(super::rerank::Reranker::new(None));
     }
@@ -583,7 +604,7 @@ impl Store {
     let asked = [
       query_text(words, &config.query_instruction, most),
       query_text(words, &config.recall_instruction, most),
-      words.to_owned(),
+      query_text(words, "", most),
     ];
     let vectors = self.embed_texts(&asked).await?;
     let kept = usize::try_from(self.rules.check_nearest).unwrap_or(0);
@@ -611,14 +632,14 @@ impl Store {
     .map_err(|why| why.to_string())
   }
 
-  /// The rows read twice in different companies: the lineages both readings need, and those neither does.
-  async fn read_twice(
+  /// The rows read twice in different companies, and what both readings need read once more, all together.
+  async fn judge(
     &self,
     brain_id: i64,
     ask: &PastAsk,
     replay: &RecallAsk,
     candidates: Vec<Candidate>,
-  ) -> Result<(BTreeSet<i64>, BTreeSet<i64>), String> {
+  ) -> Result<Judgement, String> {
     let config = self.classifier().ok_or("no classifier is named")?;
     let model = Model::new(config.clone(), PATIENCE)?;
     let mut people = Vec::new();
@@ -675,8 +696,58 @@ impl Store {
         }
       }
     }
-    let of =
-      |times: u8| said.iter().filter(|(_, said)| **said == times).map(|(lineage, _)| *lineage).collect();
-    Ok((of(2), of(0)))
+    let of = |times: u8| -> BTreeSet<i64> {
+      said.iter().filter(|(_, said)| **said == times).map(|(lineage, _)| *lineage).collect()
+    };
+    let twice = of(2);
+    let both: Vec<&Candidate> =
+      question.candidates.iter().filter(|row| twice.contains(&row.lineage)).collect();
+    Ok(Judgement {
+      needed: self.last_reading(&model, &head, both).await?,
+      unneeded: of(0),
+      examined: said.into_keys().collect(),
+    })
+  }
+
+  /// The rows the last reading picks, at most as many as one answer hands over: all of them put into one
+  /// question, asked twice, the second time in reverse order, and a row picked where both answers name it.
+  async fn last_reading(
+    &self,
+    model: &Model,
+    head: &str,
+    rows: Vec<&Candidate>,
+  ) -> Result<BTreeSet<i64>, String> {
+    let rules = &self.rules;
+    let most = rules.recall_rows.min(rules.read_rows_quiet).min(rules.read_rows_busy);
+    let most = usize::try_from(most).unwrap_or(0);
+    if rows.is_empty() || most == 0 {
+      return Ok(BTreeSet::new());
+    }
+    let most_chars = usize::try_from(rules.read_chars).unwrap_or(0);
+    let ceiling = ANSWER_TOKENS + TOKENS_A_ROW * rows.len() as i64;
+    let picks = async |rows: &[&Candidate]| {
+      let words = format!(
+        "{head}\nFor each the question is: do the words above themselves show the exact situation the memory is \
+         about, so that knowing it changes this very step? A memory about the same tool or topic in general, about \
+         an earlier or later step, or about a trouble the words do not show, does not count. Name those that \
+         count, the most useful first, at most {most}; often none does.\n{}\n{ANSWER_FORM}",
+        listed(rows, most_chars)
+      );
+      let picked = model.ask::<Picked>(None, &words, ceiling).await?;
+      // The rows of a question are numbered from one, and the answer's order says which count.
+      let named = picked.needed.iter().map(|one| {
+        let at = number(one, rows.len() + 1)?.checked_sub(1)?;
+        Some(rows[at].lineage)
+      });
+      let named: Option<Vec<i64>> = named.collect();
+      let mut named = named.ok_or("an answer named no row it was asked of")?;
+      let mut seen = BTreeSet::new();
+      named.retain(|lineage| seen.insert(*lineage));
+      named.truncate(most);
+      Ok::<_, String>(named.into_iter().collect::<BTreeSet<i64>>())
+    };
+    let reversed: Vec<&Candidate> = rows.iter().rev().copied().collect();
+    let (first, second) = futures_util::future::try_join(picks(&rows), picks(&reversed)).await?;
+    Ok(first.intersection(&second).copied().collect())
   }
 }

@@ -7,7 +7,7 @@ use sqlx::PgConnection;
 use super::brains::{brain_of, given};
 use super::{Fault, Held, Store, now};
 
-/// Each row marked as handed to a session.
+/// Each row marked as handed to a session, in the order of the ids, as every writer takes memory rows.
 pub(crate) async fn mark(
   conn: &mut PgConnection,
   brain_id: i64,
@@ -18,7 +18,7 @@ pub(crate) async fn mark(
   given("sessionKey", session)?;
   sqlx::query(
     "INSERT INTO handouts (brain_id, session_key, memory_id, at) \
-     SELECT $1, $2, id, $4 FROM UNNEST($3::bigint[]) AS id ON CONFLICT DO NOTHING",
+     SELECT $1, $2, id, $4 FROM UNNEST($3::bigint[]) AS id ORDER BY id ON CONFLICT DO NOTHING",
   )
   .bind(brain_id)
   .bind(session)
@@ -46,7 +46,7 @@ impl Store {
   }
 
   /// A use of each row recorded at `at`, its moment kept among its newest, and each marked for `session` where
-  /// one is named; how many rows the ids reached.
+  /// one is named; how many rows the ids reached. The rows are taken in the order of their ids.
   pub(crate) async fn hit(
     &self,
     conn: &mut PgConnection,
@@ -60,9 +60,11 @@ impl Store {
     ids.dedup();
     let kept = self.rules.hit_times_kept.max(1);
     let hit: Vec<i64> = sqlx::query_scalar(
-      "UPDATE memories SET hits = hits + 1, last_hit_at = $3, \
+      "WITH taken AS (SELECT id FROM memories WHERE brain_id = $1 AND id = ANY($2) \
+       ORDER BY id FOR NO KEY UPDATE) \
+       UPDATE memories m SET hits = hits + 1, last_hit_at = $3, \
        hit_times = (array_append(hit_times, $3))[GREATEST(1, array_length(hit_times, 1) + 2 - $4):] \
-       WHERE brain_id = $1 AND id = ANY($2) RETURNING id",
+       FROM taken WHERE m.id = taken.id RETURNING m.id",
     )
     .bind(brain_id)
     .bind(&ids)
