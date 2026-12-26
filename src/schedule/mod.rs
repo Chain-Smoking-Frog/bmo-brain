@@ -139,6 +139,10 @@ pub struct Heard {
   pub held: bool,
   /// The signals by the day of whose own turn an earlier reading judged it (`HeldSignal`).
   pub judged_by: BTreeSet<String>,
+  /// When it was told.
+  pub heard_at: i64,
+  /// `heard_at`, where the schedule was not read since.
+  pub unread: Option<i64>,
 }
 
 /// A signal held back: the place of its rule, its id, and the ids of those by the day of whose own turn, now over,

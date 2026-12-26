@@ -23,6 +23,8 @@ fn heard(event: &str, id: &str, shown: &str) -> (String, Heard) {
       earliest: None,
       held: false,
       judged_by: Default::default(),
+      heard_at: at(shown),
+      unread: None,
     },
   )
 }

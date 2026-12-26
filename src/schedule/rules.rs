@@ -596,6 +596,8 @@ struct Listening<'a, 'b> {
   /// Whether the ring of another signal, or a turn near one, took the reading past turns of those told after it, as the
   /// last reading shows it: one held back keeps what was found of it.
   overtaken: bool,
+  /// When those told late that rang would have, a whole offset after the telling.
+  waited: Vec<i64>,
   /// What was heard of each signal, oldest first.
   found: Vec<Vec<Awaited>>,
 }
@@ -616,6 +618,11 @@ impl<'a, 'b> Listening<'a, 'b> {
       on,
       whole: counted || !scan.schedule.unless.is_empty(),
       overtaken: read_to_a_late_ring(scan) || (on.each && !counted && late_since_the_clock(scan)),
+      waited: if on.each && !counted && scan.schedule.unless.is_empty() {
+        waited(scan)
+      } else {
+        Vec::new()
+      },
       found: Vec::new(),
     };
     let wanted = wanted(on);
@@ -637,8 +644,16 @@ impl<'a, 'b> Listening<'a, 'b> {
     listening
   }
 
-  fn awaited(&self, heard: Heard) -> Awaited {
+  fn awaited(&self, mut heard: Heard) -> Awaited {
     let after = |at: i64| times::moved(self.zone, at, self.on.offset);
+    // One whose own turn `except` drops waits from its telling where another's late ring, had it waited so too, would
+    // have taken the reading past it.
+    if let Some(told) = heard.unread.filter(|_| heard.earliest.is_none())
+      && self.waited.iter().any(|at| heard.happened <= *at && *at <= told)
+      && self.rung((after(heard.happened), Moves::AsSaid)).is_none()
+    {
+      heard.earliest = Some(told);
+    }
     let mut stand = Stand {
       turn: after(heard.happened),
       order: after(heard.at),
@@ -914,6 +929,28 @@ fn read_to_a_late_ring(scan: &Scan) -> bool {
     Some(on) => rang_late(scan, index, rule, on, cursor),
     None => near_late(scan, index, rule).iter().any(|ring| ring.at == cursor),
   })
+}
+
+/// When the signals told late that rang would have, had each waited its whole offset from the telling.
+fn waited(scan: &Scan) -> Vec<i64> {
+  let rules = scan.schedule.rules.iter().enumerate();
+  let on = rules.filter_map(|(index, rule)| Some((index, rule, rule.on.as_ref()?)));
+  on.flat_map(|(index, rule, on)| {
+    let (rang, zone) = (scan.context.rang(index), scan.zone_of(rule));
+    let start = rule.start.map_or(i64::MIN, |start| times::instant(zone, start.0));
+    let heard: Vec<Heard> = wanted(on)
+      .iter()
+      .flat_map(|signal| scan.context.awaited(index, signal, start))
+      .collect();
+    let late = |heard: &Heard| rang.get(&heard.id).is_some_and(|at| rang_late(scan, index, rule, on, *at));
+    let rung = heard.into_iter().filter(late);
+    let after = rung.map(|heard| times::moved(zone, heard.heard_at, on.offset));
+    after
+      .filter_map(|at| scan.rests(zone, at, Moves::AsSaid))
+      .map(|(at, _)| at)
+      .collect::<Vec<_>>()
+  })
+  .collect()
 }
 
 /// Whether a signal told late rang by the rule at `at`. A rule with a `count`, or one that rings once, keeps the rings

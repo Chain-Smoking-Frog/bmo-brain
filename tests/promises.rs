@@ -46,6 +46,8 @@ impl Facts {
           earliest: None,
           held: false,
           judged_by: Default::default(),
+          heard_at: at(when),
+          unread: None,
         },
       )
     });

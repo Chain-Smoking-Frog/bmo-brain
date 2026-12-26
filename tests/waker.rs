@@ -1952,6 +1952,85 @@ async fn a_signal_told_late_on_a_day_of_except_rings_where_another_told_late_ove
 }
 
 /// Nor where one told in time rang between the two.
+/// A promise that rings 26 hours after each deployment and never on a Saturday, with a clock's turn on Wednesday the
+/// fourth at 19:11 and `more` in its schedule; that turn rang.
+async fn a_day_and_two_hours_after(world: &World, count: Option<u32>, more: &Value) -> i64 {
+  let mut on = json!({ "on": { "event": "deployed", "each": true, "offset": { "hours": 26 } },
+    "start": "2020-01-01T00:00" });
+  if let Some(count) = count {
+    on["count"] = json!(count);
+  }
+  let mut value = json!({ "rules": [on, { "at": ["2090-01-04T19:11"] }, once("2090-01-30T09:00")["rules"][0]],
+    "except": [{ "weekdays": ["saturday"] }], "country": "KR" });
+  for (key, more) in more.as_object().unwrap() {
+    value[key] = more.clone();
+  }
+  let promise = world.promise("Look at the deployment", value).await;
+  assert_eq!(world.told_by(&[moment(4, "19:11")]).await, [1]);
+  promise
+}
+
+/// The deployment of Wednesday told on Thursday, which rings that day at 17:30.
+async fn wednesday(world: &World) {
+  world.told_at("wednesday", moment(4, "15:30"), moment(5, "11:30")).await;
+  assert_eq!(world.told_by(&[moment(5, "17:29"), moment(5, "17:30")]).await, [1, 2]);
+}
+
+#[tokio::test]
+async fn a_signal_whose_own_turn_is_on_a_day_of_except_rings_after_its_telling_where_a_late_ring_came_sooner()
+ {
+  // What the schedule holds more, whether it is edited or paused until Tuesday noon, and when the deployment of Friday
+  // rings, whose own turn is on Saturday at 14:30.
+  let cases = [
+    (json!({}), None, moment(8, "10:30")),
+    (json!({ "shift": "after" }), None, moment(9, "10:30")),
+    (json!({}), Some(false), moment(8, "10:30")),
+    (json!({}), Some(true), moment(10, "12:00")),
+    (json!({ "shift": "after" }), Some(true), moment(10, "12:00")),
+  ];
+  for (more, change, rings) in cases {
+    let case = format!("{more}, {change:?}");
+    let world = World::new().await;
+    let promise = a_day_and_two_hours_after(&world, None, &more).await;
+    wednesday(&world).await;
+    world.told_at("friday", moment(6, "12:30"), moment(7, "08:30")).await;
+    match change {
+      None => {}
+      Some(false) => world.edited(promise).await,
+      Some(true) => world.paused(promise, moment(10, "12:00")).await,
+    }
+
+    let clocks = [moment(7, "14:30"), rings - MINUTE, rings, moment(13, "09:00")];
+    assert_eq!(world.told_by(&clocks).await, [2, 2, 3, 3], "{case}");
+    world.edited(world.standing(promise).await).await;
+    assert_eq!(world.told_by(&[moment(16, "09:00")]).await, [3], "{case}, edited");
+  }
+}
+
+#[tokio::test]
+async fn a_signal_whose_own_turn_is_on_a_day_of_except_is_silent_alone_and_rings_where_all_wait_their_whole_offset()
+ {
+  let world = World::new().await;
+  a_day_and_two_hours_after(&world, None, &json!({})).await;
+  world.told_at("friday", moment(6, "12:30"), moment(7, "08:30")).await;
+  let clocks = [moment(7, "14:30"), moment(8, "10:30"), moment(10, "12:00")];
+  assert_eq!(world.told_by(&clocks).await, [1, 1, 1]);
+
+  // With a count or an `unless` the deployment of Wednesday rings on Friday at 13:30, after the next one happened.
+  for (count, more) in [(Some(9), json!({})), (None, json!({ "unless": [{ "event": "withdrawn" }] }))] {
+    let world = World::new().await;
+    a_day_and_two_hours_after(&world, count, &more).await;
+    world.told_at("wednesday", moment(4, "15:30"), moment(5, "11:30")).await;
+    assert_eq!(
+      world.told_by(&[moment(6, "13:29"), moment(6, "13:30")]).await,
+      [1, 2],
+      "{count:?}, {more}"
+    );
+    world.told_at("friday", moment(6, "12:30"), moment(7, "08:30")).await;
+    assert_eq!(world.told_by(&clocks).await, [2, 3, 3], "{count:?}, {more}");
+  }
+}
+
 #[tokio::test]
 async fn a_signal_told_late_on_a_day_of_except_rings_though_one_told_in_time_rang_since_the_other() {
   let world = World::new().await;

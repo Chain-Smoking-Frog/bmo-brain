@@ -438,6 +438,8 @@ impl Facts {
         earliest: self.earliest(rule, noted),
         held: self.is_held(rule, noted),
         judged_by: self.judged_by(rule, noted),
+        heard_at: noted.heard_at,
+        unread: self.marks.is_some_and(|marks| noted.heard_at > marks.read_at).then_some(noted.heard_at),
       })
       .collect();
     heard.sort_by_key(|heard| heard.at);
