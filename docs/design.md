@@ -1233,11 +1233,11 @@ a `pending` row does not ring, and an org brain takes none.
 - **A promise near one told late whose turn `except` drops** counts from the signal's own moment instead, as it does
   where the turn beside the ring is past its rule's `until`. An hour after a promise that rings an hour after a
   signal, Saturdays excluded, a signal of Friday 20:01 told at 23:11 has it ring at 23:11 for 22:01, since 00:11 is on
-  Saturday. Its row keeps when it rang, so no later edit rings it again. It stays silent where that turn is dropped
-  too, is outside its rule's `start` and `until`, or was read past already. So it may beside a second late ring: with
-  one of Friday 20:15 told at 22:30 it rings at 23:30, and one of 19:50 told at 23:40, whose turn counted so is at
-  21:50, does not ring it. A turn an earlier version left silent so rings once when the promise is next read, while
-  that signal is kept and its turn is still ahead of the last one read.
+  Saturday. Its row keeps when it rang, so no later edit that leaves its rules as they are rings it again. It stays
+  silent where that turn is dropped too, is outside its rule's `start` and `until`, or was read past already. So it
+  may beside a second late ring: with one of Friday 20:15 told at 22:30 it rings at 23:30, and one of 19:50 told at
+  23:40, whose turn counted so is at 21:50, does not ring it. A turn an earlier version left silent so rings once when
+  the promise is next read, while that signal is kept and its turn is still ahead of the last one read.
 - **A `count`** takes turns in the order they count from. The promise's row keeps which rang, and those have spent it
   wherever they stand among the turns, a deadline too, so a signal told of afterwards does not ring past it. A turn
   `except` drops, or one read past unrung, takes a place too, save where a deadline that rang has it, so the rule may
