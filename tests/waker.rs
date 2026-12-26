@@ -1951,7 +1951,6 @@ async fn a_signal_told_late_on_a_day_of_except_rings_where_another_told_late_ove
   }
 }
 
-/// Nor where one told in time rang between the two.
 /// A promise that rings 26 hours after each deployment and never on a Saturday, with a clock's turn on Wednesday the
 /// fourth at 19:11 and `more` in its schedule; that turn rang.
 async fn a_day_and_two_hours_after(world: &World, count: Option<u32>, more: &Value) -> i64 {
@@ -2031,6 +2030,7 @@ async fn a_signal_whose_own_turn_is_on_a_day_of_except_is_silent_alone_and_rings
   }
 }
 
+/// Nor where one told in time rang between the two.
 #[tokio::test]
 async fn a_signal_told_late_on_a_day_of_except_rings_though_one_told_in_time_rang_since_the_other() {
   let world = World::new().await;
