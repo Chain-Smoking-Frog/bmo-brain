@@ -25,8 +25,11 @@ use crate::config::ScheduleConfig;
 use crate::schedule::{
   self, Beside, Context, DayHoliday, Defaults, Due, GivenTurns, Heard, HeldBack, HeldSignal, LateRing,
   Name, Next, SourceTurn, Told, Year, beside_late, held, holiday, late_rings, machine_zone, next,
-  rang_beside_late,
+  own_turns, rang_beside_late,
 };
+
+/// How long the turns given beside a late ring stay known once the other promise shows it no more.
+const GIVEN_MS: i64 = 40 * 24 * 60 * 60 * 1000;
 
 /// The reason a promise with no turn left closes under.
 pub const SCHEDULE_ENDED: &str = "schedule-ended";
@@ -323,6 +326,15 @@ impl Source {
     let read = || late_rings(read, self.facts.as_ref()).unwrap_or_default();
     self.late.get_or_init(read).clone()
   }
+
+  /// None in a pause, which hides every turn.
+  fn own_turns(&self, edge: Edge) -> Option<(i64, Vec<i64>)> {
+    let read = self
+      .schedule
+      .as_ref()
+      .filter(|read| edge != Edge::Done && read.paused.is_none() && !self.pending)?;
+    Some((self.facts.marks?.settled_at, own_turns(read, self.facts.as_ref()).ok()?))
+  }
 }
 
 impl Facts {
@@ -412,7 +424,7 @@ impl Facts {
         !turn.rung && turn.at == Some(due.at) && (due.rules.contains(&near) || moved(turn.turn))
       });
       for turn in rung {
-        let given = self.given.entry(near).or_default().entry(turn.ring).or_default();
+        let given = self.given.entry(near).or_default().entry(turn.found).or_default();
         given.insert(turn.turn, Some(due.at));
       }
     }
@@ -439,23 +451,14 @@ impl Facts {
     kept
   }
 
-  /// What the `near` rule at `rule` gave beside late rings, as they stand at `at`, less those over that the other
-  /// promise shows no more. Where that one is closed or held back all stay, since it may come back.
+  /// What the `near` rule at `rule` gave beside late rings, as they stand at `at`, less those the other promise has not
+  /// shown for so long that none of their turns can still come.
   pub fn given_now(&self, schedule: &Schedule, rule: usize, at: i64) -> GivenTurns {
     let turns = beside_late(schedule, rule, self).unwrap_or_default();
-    let of = schedule.rules[rule].near.as_ref().map(|near| &near.of);
-    let read = |(named, source): &(NearSource, Source)| Some(named) == of && source.schedule.is_some();
-    let reads = self.sources.iter().any(read);
     let mut given = self.given(rule);
-    given.retain(|ring, given| {
-      let shown = turns.iter().any(|turn| turn.ring == *ring);
-      if shown {
-        given.retain(|_, rung| rung.is_some());
-      }
-      shown || !reads || *ring > at
-    });
+    given.retain(|found, _| *found > at - GIVEN_MS || turns.iter().any(|turn| turn.found == *found));
     for turn in turns {
-      given.entry(turn.ring).or_default().entry(turn.turn).or_insert(None);
+      given.entry(turn.found).or_default().entry(turn.turn).or_insert(None);
     }
     given
   }
@@ -527,6 +530,10 @@ impl Context for Facts {
   fn late_rings(&self, of: &NearSource, edge: Edge) -> Vec<LateRing> {
     let source = self.sources.iter().find(|(named, _)| named == of);
     source.map_or_else(Vec::new, |(_, source)| source.late_rings(edge))
+  }
+
+  fn own_turns(&self, of: &NearSource, edge: Edge) -> Option<(i64, Vec<i64>)> {
+    self.sources.iter().find(|(named, _)| named == of)?.1.own_turns(edge)
   }
 
   fn told(&self, rule: usize) -> Told {
@@ -1055,6 +1062,16 @@ async fn reckon(conn: &mut PgConnection, brain_id: i64, lineage: i64, at: i64) -
     next_at: None,
     standing: String::new(),
   };
+  if let Some(state) = &state
+    && kept.is_none()
+  {
+    for (place, rule) in schedule.rules.iter().enumerate().filter(|(_, rule)| rule.near.is_some()) {
+      let was = state.rules.0.iter().position(|was| was.near == rule.near && was.zone == rule.zone);
+      if let Some(counted) = was.and_then(|was| state.told.0.get(&was)) {
+        started.told.0.entry(place).or_default().given = counted.given.clone();
+      }
+    }
+  }
   let (standing, next_at, turn) = if status == MemoryStatus::Active.name() {
     let mut read = facts(conn, brain_id, &schedule, started.seed, Some(&started), &mut Vec::new()).await?;
     let refused = |why: schedule::Invalid| Fault::BadRequest(why.0);

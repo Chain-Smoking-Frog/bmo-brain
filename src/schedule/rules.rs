@@ -398,20 +398,7 @@ fn chained(reading: &mut Reading, every: &Every, start: NaiveDateTime) -> Reach 
   reading.reach()
 }
 
-/// A turn a `near` rule gives beside a late ring of the other promise.
-#[derive(Clone)]
-struct LateTurn {
-  /// When the other rang.
-  found: i64,
-  /// The turn counted from that ring.
-  ring: i64,
-  /// The turn it gives: that one, or one counted from the own moment of a signal it rang for.
-  turn: i64,
-  /// When it rang.
-  rung: Option<i64>,
-}
-
-/// The turns of a `near` rule, by those of the other promise.
+/// The turns of a `near` rule beside the late rings of the other promise.
 struct NearTurns<'a, 'b> {
   scan: &'a Scan<'b>,
   zone: Tz,
@@ -439,77 +426,121 @@ impl<'a, 'b> NearTurns<'a, 'b> {
     times::moved(self.zone, at, self.near.offset)
   }
 
-  /// Where a turn rings by the schedule, and none where it is dropped or outside the rule's bounds.
-  fn rests(&self, turn: i64) -> Option<i64> {
+  fn within(&self, turn: i64) -> bool {
     let (start, until) = self.bounds;
-    let within = start.is_none_or(|start| turn >= start) && until.is_none_or(|until| turn <= until);
-    within
-      .then(|| self.scan.rests(self.zone, turn, Moves::AsSaid))
-      .flatten()
-      .map(|(at, _)| at)
+    start.is_none_or(|start| turn >= start) && until.is_none_or(|until| turn <= until)
   }
 
-  /// When a turn not rung yet is to ring; none for one skipped.
-  fn rings(&self, turn: i64) -> Option<i64> {
-    match self.scan.change(turn) {
-      Some(to) => to,
-      None => self.rests(turn),
+  /// Where a turn rings by the schedule, and none where it is dropped or outside the rule's bounds.
+  fn rests(&self, turn: i64) -> Option<i64> {
+    let rests = self.within(turn).then(|| self.scan.rests(self.zone, turn, Moves::AsSaid));
+    rests.flatten().map(|(at, _)| at)
+  }
+
+  /// The turns by the ring of the other promise they are beside: each it shows as late, and each it showed before its
+  /// rules were changed.
+  fn by_ring(&self) -> BTreeMap<i64, Vec<NearTurn>> {
+    let shown = |found: &i64| {
+      self.scan.context.source_turn(&self.near.of, self.near.edge, found - 1) == SourceTurn::At(*found)
+    };
+    let late: BTreeSet<i64> = self.late.iter().map(|late| late.at).filter(shown).collect();
+    let kept: Vec<i64> = self.given.keys().copied().filter(|found| !late.contains(found)).collect();
+    // The moments its signals still give, which a change of its other rules does not move.
+    let own = if kept.is_empty() {
+      None
+    } else {
+      self.scan.context.own_turns(&self.near.of, self.near.edge)
+    };
+    let own = own.map(|(since, own)| (since, own.into_iter().map(|own| self.after(own)).collect()));
+    let kept = own
+      .iter()
+      .flat_map(|(since, own)| kept.iter().map(|found| (*found, self.kept(*found, *since, own))));
+    let shown = late.iter().map(|found| (*found, self.beside(*found)));
+    shown.chain(kept).collect()
+  }
+
+  /// Those given beside a ring the other promise shows no more that were still to ring as its rules were set: the
+  /// moments its signals still give, and those moved by hand.
+  fn kept(&self, found: i64, since: i64, own: &BTreeSet<i64>) -> Vec<NearTurn> {
+    let given = self.given[&found].iter();
+    let stands = |turn: i64| own.contains(&turn) || self.moved(found, turn).is_some();
+    let unrung = given.filter(|(turn, rung)| rung.is_none() && stands(**turn));
+    let ahead = unrung.filter_map(|(turn, _)| self.ahead(found, *turn));
+    let again = self.rung(found).into_iter().filter(|turn| !turn.rung);
+    ahead.filter(|turn| turn.at.is_none_or(|at| at > since)).chain(again).collect()
+  }
+
+  /// Where the changes take a turn given beside the ring at `found`; none at all where they do not.
+  fn moved(&self, found: i64, turn: i64) -> Option<i64> {
+    let given = self.given.get(&found)?.contains_key(&turn);
+    given.then(|| self.scan.change(turn)).flatten().flatten()
+  }
+
+  /// A turn not rung yet, unless it is dropped or was read past.
+  fn ahead(&self, found: i64, turn: i64) -> Option<NearTurn> {
+    let rests = self.rests(turn)?;
+    let at = self.moved(found, turn).unwrap_or(rests);
+    let cursor = self.scan.context.cursor();
+    cursor.is_none_or(|cursor| at > cursor).then(|| self.unrung(found, turn))
+  }
+
+  fn unrung(&self, found: i64, turn: i64) -> NearTurn {
+    let at = self.scan.change(turn).unwrap_or_else(|| self.rests(turn));
+    NearTurn {
+      found,
+      turn,
+      at,
+      rung: false,
     }
   }
 
-  /// The turns beside each late ring: as they rang, else the one counted from the ring, or where that is dropped, one
-  /// of these rang or was moved by hand, those counted from the signals' own moments that are still ahead.
-  fn beside_late(&self) -> Vec<LateTurn> {
-    let founds: BTreeSet<i64> = self.late.iter().map(|late| late.at).collect();
-    founds.into_iter().flat_map(|found| self.beside(found)).collect()
+  /// Those that rang beside the ring at `found`.
+  fn rung(&self, found: i64) -> Vec<NearTurn> {
+    let cursor = self.scan.context.cursor();
+    let given = self.given.get(&found).into_iter().flatten();
+    let rung = given.filter_map(|(turn, rung)| Some((*turn, (*rung)?)));
+    let rung = rung.map(|(turn, rung)| {
+      // One moved by hand once it rang is to ring again.
+      let to = self.scan.change(turn).flatten();
+      if to.is_some_and(|to| to != rung && cursor.is_none_or(|cursor| to > cursor)) {
+        return self.unrung(found, turn);
+      }
+
+      NearTurn {
+        found,
+        turn,
+        at: Some(rung),
+        rung: true,
+      }
+    });
+    rung.collect()
   }
 
-  fn beside(&self, found: i64) -> Vec<LateTurn> {
+  /// The turns beside one late ring: as they rang, else the one counted from the ring, or where that is dropped, one
+  /// of these rang or was moved by hand, those counted from the signals' own moments that are still ahead.
+  fn beside(&self, found: i64) -> Vec<NearTurn> {
     let ring = self.after(found);
-    let given = self.given.get(&ring);
-    let turn = |turn: i64, rung: Option<i64>| LateTurn {
-      found,
-      ring,
-      turn,
-      rung,
-    };
-    let cursor = self.scan.context.cursor();
-    // One moved by hand once it rang is to ring again.
-    let again = |turn: i64, rung: i64| {
-      let to = self.scan.change(turn).flatten();
-      to.is_some_and(|to| to != rung && cursor.is_none_or(|cursor| to > cursor))
-    };
-    let mut turns: Vec<LateTurn> = given
-      .into_iter()
-      .flatten()
-      .filter_map(|(at, rung)| Some((*at, (*rung)?)))
-      .map(|(at, rung)| turn(at, (!again(at, rung)).then_some(rung)))
-      .collect();
+    let mut turns = self.rung(found);
     if turns.iter().any(|turn| turn.turn == ring) {
       return turns;
     }
 
-    let moved = |own: i64| {
-      given.is_some_and(|given| given.contains_key(&own)) && self.scan.change(own).flatten().is_some()
-    };
-    let ahead = |own: &i64| {
-      let at = if moved(*own) { self.scan.change(*own).flatten() } else { self.rests(*own) };
-      self.rests(*own).is_some() && at.is_some_and(|at| cursor.is_none_or(|cursor| at > cursor))
-    };
-    let own: BTreeSet<i64> = self
-      .late
-      .iter()
-      .filter(|late| late.at == found)
+    let late = self.late.iter().filter(|late| late.at == found);
+    let own: BTreeSet<i64> = late
       .filter_map(|late| late.own.filter(|own| *own < found))
       .map(|own| self.after(own))
-      .filter(|own| turns.iter().all(|turn| turn.turn != *own))
-      .filter(ahead)
       .collect();
-    if turns.is_empty() && self.rests(ring).is_some() && !own.iter().any(|own| moved(*own)) {
-      return vec![turn(ring, None)];
+    let own: Vec<NearTurn> = own
+      .into_iter()
+      .filter(|own| turns.iter().all(|turn| turn.turn != *own))
+      .filter_map(|own| self.ahead(found, own))
+      .collect();
+    let moved = own.iter().any(|own| self.moved(found, own.turn).is_some());
+    if turns.is_empty() && self.rests(ring).is_some() && !moved {
+      return vec![self.unrung(found, ring)];
     }
 
-    turns.extend(own.into_iter().map(|own| turn(own, None)));
+    turns.extend(own);
     turns
   }
 }
@@ -517,38 +548,7 @@ impl<'a, 'b> NearTurns<'a, 'b> {
 /// `schedule::beside_late`.
 pub(super) fn beside_late(scan: &Scan, index: usize, rule: &Rule) -> Vec<NearTurn> {
   let Some(near) = &rule.near else { return Vec::new() };
-  let turns = NearTurns::new(scan, index, rule, near);
-  let given = turns.beside_late().into_iter();
-  given
-    .map(|given| NearTurn {
-      ring: given.ring,
-      turn: given.turn,
-      at: given.rung.or_else(|| turns.rings(given.turn)),
-      rung: given.rung.is_some(),
-    })
-    .collect()
-}
-
-/// The places of a `count` the turns read past took.
-#[derive(Default)]
-struct Places {
-  /// How often the rule was told.
-  told: u32,
-  /// Those of the turns that took one.
-  spent: u32,
-  /// Those of the turns beside late rings that took none: read past with no row saying they rang, or dropped.
-  spare: u32,
-}
-
-impl Places {
-  /// Takes a place for each of `spare` that must have rung, for the rule to have been told so often; whether none is
-  /// left.
-  fn settle(&mut self, left: &mut u32) -> bool {
-    let rung = std::mem::take(&mut self.spare).min(self.told.saturating_sub(self.spent));
-    self.spent += rung;
-    *left = left.saturating_sub(rung);
-    *left == 0
-  }
+  NearTurns::new(scan, index, rule, near).by_ring().into_values().flatten().collect()
 }
 
 /// So far from another's turns.
@@ -561,100 +561,106 @@ fn beside(reading: &mut Reading, near: &Near) -> Reach {
     hours: -near.offset.hours,
     minutes: -near.offset.minutes,
   };
-  let first = if reading.left == u32::MAX {
-    Some(reading.lo).max(reading.start)
-  } else {
-    reading.start
-  };
+  let mut places = std::mem::replace(&mut reading.left, u32::MAX);
+  let counted = places != u32::MAX;
+  let count = usize::try_from(places).unwrap_or(usize::MAX);
+  let first = if counted { reading.start } else { Some(reading.lo).max(reading.start) };
   // Two days early, for a date the offset's months or a clock change do not take back exactly.
   let mut cursor = times::moved(reading.zone, first.unwrap_or(reading.lo), back).saturating_sub(2 * DAY_MS);
   let turns =
     NearTurns::new(reading.scan, reading.index, &reading.scan.schedule.rules[reading.index], near);
-  let shown =
-    |found: i64| reading.scan.context.source_turn(&near.of, near.edge, found - 1) == SourceTurn::At(found);
-  let counted = reading.left != u32::MAX;
-  let mut late = turns.beside_late();
-  // Whether each late ring gives a turn.
-  let late_founds: BTreeMap<i64, bool> = turns
-    .late
-    .iter()
-    .map(|ring| (ring.at, late.iter().any(|turn| turn.found == ring.at)))
-    .collect();
-  late.retain(|turn| (counted || turn.rung.unwrap_or(turn.turn) > reading.lo) && shown(turn.found));
-  late.sort_by_key(|turn| turn.turn);
-  let mut late = late.into_iter().peekable();
-  // Whether one that rang past `hi` was left.
+  let late_founds: BTreeSet<i64> = turns.late.iter().map(|late| late.at).collect();
+  // Those the other promise rings only for the signal's own moment.
+  let added: BTreeSet<i64> = turns.late.iter().filter(|late| late.added).map(|late| late.at).collect();
+  let mut late = turns.by_ring();
+  late.retain(|_, given| !given.is_empty());
+  // The turns that ring, each by the ring of the other it is beside, which takes one place whatever turns it gives:
+  // those that rang beside a late ring first, whatever comes before them.
+  let mut ringing = BTreeMap::new();
+  for given in late.values().flatten().filter(|given| given.rung) {
+    ringing.entry(given.turn).or_insert(given.found);
+  }
+  // Whether one past `hi` was left.
   let mut beyond = false;
-  let read = reading.scan.context.cursor().unwrap_or(i64::MIN);
-  let mut places = Places {
-    told: reading.scan.context.told(reading.index).count,
-    ..Places::default()
-  };
+  if !counted {
+    for given in std::mem::take(&mut late).into_values().flatten() {
+      beyond |= !ring_beside_late(reading, given);
+    }
+  }
   for _ in 0..WALK {
-    let found = match reading.scan.context.source_turn(&near.of, near.edge, cursor) {
-      SourceTurn::At(found) if found > cursor => Ok(found),
-      SourceTurn::Waiting => Err(Reach::Waiting),
-      SourceTurn::At(_) | SourceTurn::Ended => Err(Reach::Ended),
+    let source = reading.scan.context.source_turn(&near.of, near.edge, cursor);
+    let next = match source {
+      SourceTurn::At(found) if found > cursor => Some(found),
+      _ => None,
     };
-    let turn = found.map_or(i64::MAX, |found| turns.after(found));
-    while let Some(given) = late.next_if(|given| given.turn <= turn.min(reading.hi)) {
-      let at = given.rung.unwrap_or(given.turn);
-      if given.rung.is_some() {
-        places.spent += 1;
-      } else if turns.rests(given.turn).is_none_or(|at| at > read) {
-        if places.settle(&mut reading.left) {
-          return if beyond { Reach::More } else { Reach::Ended };
-        }
-      } else if turns.rings(given.turn).is_some_and(|at| at <= read) {
-        places.spare += 1;
-        reading.left = reading.left.saturating_add(1);
-      }
-      if at > reading.hi {
-        beyond = true;
-        reading.left -= 1;
-        if reading.left == 0 {
-          return Reach::More;
-        }
-        continue;
-      }
-
-      // One that rang met `until` by its own turn.
-      let moves = if given.rung.is_some() { Moves::Rung } else { Moves::AsSaid };
-      let until = if moves == Moves::Rung { reading.until.take() } else { None };
-      let goes_on = reading.moment(Name::At(at), at, moves);
-      reading.until = reading.until.or(until);
-      if !goes_on {
-        return if beyond { Reach::More } else { Reach::Ended };
-      }
+    let ahead = late.first_key_value().map(|(found, _)| *found);
+    let Some(found) = next.into_iter().chain(ahead).min() else {
+      return match source {
+        _ if beyond => Reach::More,
+        SourceTurn::Waiting if reading.until.is_none_or(|until| until > reading.after) => Reach::Waiting,
+        _ => Reach::Ended,
+      };
+    };
+    cursor = cursor.max(found);
+    let turn = turns.after(found);
+    if turn > reading.hi && late.is_empty() {
+      return if beyond { Reach::More } else { reading.reach() };
     }
 
-    if turn > read && places.settle(&mut reading.left) {
+    // One kept from before the other's rules were changed takes no place, as that one has forgotten those that rang.
+    let shown = next == Some(found);
+    let added = added.contains(&found);
+    let given = late.remove(&found);
+    let again = |given: &NearTurn| ringing.get(&given.turn).is_some_and(|by| *by != found);
+    let again = given.as_ref().is_some_and(|given| given.iter().all(again));
+    // One `except` drops takes a place too, but none a turn counted from a signal's own moment, or one at the moment
+    // of another.
+    let placed = places > 0;
+    if counted && shown && turns.within(turn) && !added && !again {
+      places = places.saturating_sub(1);
+    }
+    let mut rings = |given: i64| {
+      let taken: BTreeSet<i64> = ringing.values().copied().collect();
+      let free = ringing.contains_key(&given) || taken.contains(&found) || taken.len() < count;
+      let rings = if given == turn && !added { placed } else { free };
+      if rings && shown {
+        ringing.entry(given).or_insert(found);
+      }
+      rings
+    };
+    if let Some(given) = given {
+      for given in given {
+        if given.rung || rings(given.turn) {
+          beyond |= !ring_beside_late(reading, given);
+        }
+      }
+    } else if !late_founds.contains(&found) && turns.rests(turn).is_some() && (!counted || rings(turn)) {
+      beyond |= turn > reading.hi;
+      reading.moment(Name::At(turn), turn, Moves::AsSaid);
+    }
+    if late.is_empty() && places == 0 {
       return if beyond { Reach::More } else { Reach::Ended };
-    }
-
-    match found {
-      Ok(_) if turn > reading.hi => return if beyond { Reach::More } else { reading.reach() },
-      Ok(found) => {
-        cursor = found;
-        if let Some(gives) = late_founds.get(&found) {
-          places.spare += u32::from(!gives && turn <= read);
-          continue;
-        }
-
-        places.spent += u32::from(turn <= read);
-        if !reading.moment(Name::At(turn), turn, Moves::AsSaid) {
-          return if beyond { Reach::More } else { Reach::Ended };
-        }
-      }
-      Err(_) if beyond || late.peek().is_some() => return Reach::More,
-      Err(Reach::Waiting) if reading.until.is_none_or(|until| until > reading.after) => {
-        return Reach::Waiting;
-      }
-      Err(_) => return Reach::Ended,
     }
   }
 
   Reach::Unfound
+}
+
+/// Takes a turn beside a late ring, one that rang as it did, and says whether it is not past `hi`.
+fn ring_beside_late(reading: &mut Reading, given: NearTurn) -> bool {
+  let (at, moves) = match given.at.filter(|_| given.rung) {
+    Some(rung) => (rung, Moves::Rung),
+    None => (given.turn, Moves::AsSaid),
+  };
+  if at > reading.hi {
+    return false;
+  }
+
+  // One that rang met `until` by its own turn.
+  let until = if given.rung { reading.until.take() } else { None };
+  reading.moment(Name::At(at), at, moves);
+  reading.until = reading.until.or(until);
+  true
 }
 
 /// The turn of what was heard, as the rule gives it.
@@ -1108,16 +1114,15 @@ fn near_late(scan: &Scan, index: usize, rule: &Rule) -> Vec<LateRing> {
   let last = scan.context.told(index).last;
   let beside = NearTurns::new(scan, index, rule, near);
   let mut rings = Vec::new();
-  for given in beside.beside_late() {
-    let Some(at) = given.rung.or_else(|| beside.rings(given.turn)) else { continue };
+  for given in beside.by_ring().into_values().flatten() {
+    let Some(at) = given.at else { continue };
+    let added = given.turn != beside.after(given.found);
     // One moved by hand counts from where it was moved to.
-    let stands = given.turn == given.ring
-      && last.is_some_and(|last| at <= last)
-      && beside.rests(given.turn) == Some(at);
+    let stands = !added && last.is_some_and(|last| at <= last) && beside.rests(given.turn) == Some(at);
     for late in beside.late.iter().filter(|late| late.at == given.found) {
       let own = late.own.filter(|_| stands).map(|own| beside.after(own));
       let own = own.and_then(|own| Some(scan.rests(beside.zone, own, Moves::AsSaid)?.0));
-      rings.push(LateRing { at, own });
+      rings.push(LateRing { at, own, added });
     }
   }
   if let Some(kept) = scan.context.beside(index)
@@ -1128,6 +1133,7 @@ fn near_late(scan: &Scan, index: usize, rule: &Rule) -> Vec<LateRing> {
     rings.push(LateRing {
       at: kept.at,
       own: None,
+      added: false,
     });
   }
   rings
@@ -1157,6 +1163,24 @@ fn own_turn(scan: &Scan, index: usize, rule: &Rule, on: &On, name: &str) -> Opti
   scan.rests(zone, times::moved(zone, last, on.offset), Moves::AsSaid).map(|(at, _)| at)
 }
 
+/// The turns each signal kept gives from the moment it really happened, though the rules were changed since.
+pub(super) fn own_turns(scan: &Scan) -> Vec<i64> {
+  let rules = scan.schedule.rules.iter().enumerate();
+  let on = rules.filter_map(|(index, rule)| Some((index, rule, rule.on.as_ref()?)));
+  on.flat_map(|(index, rule, on)| {
+    let zone = scan.zone_of(rule);
+    let start = rule.start.map_or(i64::MIN, |start| times::instant(zone, start.0));
+    let heard = wanted(on)
+      .into_iter()
+      .flat_map(move |signal| scan.context.awaited(index, &signal, start));
+    heard.filter_map(move |heard| {
+      let turn = times::moved(zone, heard.came, on.offset);
+      scan.rests(zone, turn, Moves::AsSaid).map(|(at, _)| at)
+    })
+  })
+  .collect()
+}
+
 /// When the signals told late rang, and the turns near such a ring of another promise.
 pub(super) fn late_rings(scan: &Scan) -> Vec<LateRing> {
   let rules = scan.schedule.rules.iter().enumerate();
@@ -1169,6 +1193,7 @@ pub(super) fn late_rings(scan: &Scan) -> Vec<LateRing> {
           .map(|(name, at)| LateRing {
             at,
             own: own_turn(scan, index, rule, on, &name),
+            added: false,
           })
           .collect()
       }

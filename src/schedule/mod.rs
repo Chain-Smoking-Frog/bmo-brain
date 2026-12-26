@@ -175,6 +175,8 @@ pub struct LateRing {
   pub at: i64,
   /// Its turn counted from the signal's own moment, where that stands.
   pub own: Option<i64>,
+  /// Whether it is itself counted from a signal's own moment, beside another's ring.
+  pub added: bool,
 }
 
 /// The last turn a `near` rule rang.
@@ -185,16 +187,16 @@ pub struct Beside {
   pub late: bool,
 }
 
-/// The turns a `near` rule gave beside late rings of the other promise, by the turn counted from the ring, each with
-/// when it rang; none for one that has not.
+/// The turns a `near` rule gave beside late rings of the other promise, by when that one rang, each with when it rang
+/// itself; none for one that has not.
 pub type GivenTurns = BTreeMap<i64, BTreeMap<i64, Option<i64>>>;
 
 /// A turn of a `near` rule beside a late ring of the other promise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NearTurn {
-  /// The turn counted from the ring.
-  pub ring: i64,
-  /// The one it gives, that or one counted from a signal's own moment.
+  /// When the other rang.
+  pub found: i64,
+  /// The turn counted from that ring, or from the own moment of a signal it rang for.
   pub turn: i64,
   /// When it rings or rang; none for one skipped.
   pub at: Option<i64>,
@@ -217,6 +219,11 @@ pub trait Context {
   /// When another's `edge` stood for a ring of a signal told late.
   fn late_rings(&self, _of: &NearSource, _edge: Edge) -> Vec<LateRing> {
     Vec::new()
+  }
+  /// When another's rules were set, and its turns counted from when each signal kept really happened; none where it
+  /// gives no turns now.
+  fn own_turns(&self, _of: &NearSource, _edge: Edge) -> Option<(i64, Vec<i64>)> {
+    None
   }
   /// The tellings of the turns the rule at `rule` gave.
   fn told(&self, rule: usize) -> Told;
@@ -519,4 +526,9 @@ pub fn beside_late(
 /// When the signals told late to a schedule rang, and its turns near such a ring of another.
 pub fn late_rings(schedule: &Schedule, context: &dyn Context) -> Result<Vec<LateRing>, Invalid> {
   Ok(rules::late_rings(&Scan::new(schedule, context)?))
+}
+
+/// The turns of a schedule counted from when each signal kept really happened, whenever its rules were set.
+pub fn own_turns(schedule: &Schedule, context: &dyn Context) -> Result<Vec<i64>, Invalid> {
+  Ok(rules::own_turns(&Scan::new(schedule, context)?))
 }
