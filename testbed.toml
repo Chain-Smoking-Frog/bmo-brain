@@ -29,7 +29,7 @@ quick = ["layout", "dependencies", "cargo-profile", "shared-versions", "personal
 # The lines of another language the code reads or a test gives as its input: the endings a Korean name takes, the
 # words the console reads, the memories the vectors sort and the names a move reads.
 korean_ledger = "korean-ledger.json"
-base_libraries = ["bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui"]
+base_libraries = ["bmo-app-mcp", "bmo-app-openapi", "bmo-app-settings", "bmo-app-testing", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

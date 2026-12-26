@@ -5,6 +5,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+use bmo_app_mcp::McpTool;
 use bmo_brain_client::{
   BrainClient, BrainsQuery, ClientFailure, Confirmations, Fold, Hits, LayersQuery, MemoriesQuery,
   MemoryMerge, MemoryMove, MemoryVersion, NewBrain, NewLayer, NewMemory, NewNode, NewSubject, NodeLinking,
@@ -68,20 +69,27 @@ pub struct BrainTool {
   call: Call,
 }
 
-impl BrainTool {
-  /// The tool's input, its nested types referred to where `generator` keeps its definitions.
-  pub fn input(&self, generator: &mut SchemaGenerator) -> Schema {
+impl McpTool for BrainTool {
+  type Client = BrainClient;
+
+  fn name(&self) -> &'static str {
+    self.name
+  }
+
+  fn description(&self) -> &'static str {
+    self.description
+  }
+
+  fn input(&self, generator: &mut SchemaGenerator) -> Schema {
     (self.input)(generator)
   }
 
-  /// The tool's output, referred to where `generator` keeps its definitions.
-  pub fn output(&self, generator: &mut SchemaGenerator) -> Schema {
+  fn output(&self, generator: &mut SchemaGenerator) -> Schema {
     (self.output)(generator)
   }
 
-  /// Calls the tool's route on the brain `client` reaches, with the tool's arguments.
-  pub fn call(&self, client: BrainClient, arguments: Value) -> Answered {
-    (self.call)(client, arguments)
+  async fn call(&self, client: &BrainClient, arguments: Value) -> Result<Value, Value> {
+    (self.call)(client.clone(), arguments).await.map_err(|failure| failure.content())
   }
 }
 

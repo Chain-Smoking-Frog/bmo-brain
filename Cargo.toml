@@ -16,6 +16,12 @@ bmo-brain-client = { path = "crates/client" }
 brain-tool-session = { path = "crates/tool-session" }
 # The road between units of one machine: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
+# The plugin's MCP server, the parts of the API document and the tool's env file.
+bmo-app-mcp = { path = "../../base/app-sdk/crates/mcp" }
+bmo-app-openapi = { path = "../../base/app-sdk/crates/openapi" }
+bmo-app-settings = { path = "../../base/app-sdk/crates/settings" }
+# The scratch databases the tests run on.
+bmo-app-testing = { path = "../../base/app-sdk/crates/testing", features = ["postgres"] }
 # The account service's relations and caller checks, as the base's chain client asks them.
 bmo-chain = { path = "../../base/chat/chain" }
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
@@ -29,7 +35,6 @@ iana-time-zone = "0.1.65"
 icu_calendar = "~2.3"
 regex = "1.12"
 reqwest = { version = "0.13.5", features = ["json", "query", "stream"] }
-rmcp = { version = "3.5.0", default-features = false, features = ["server", "transport-io"] }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 rust-stemmers = "1.2.0"
 schemars = "1.0.4"
@@ -65,6 +70,10 @@ path = "src/main.rs"
 [dependencies]
 # The routes the service answers on.
 axum.workspace = true
+# The plugin's MCP server, the parts of the API document and the tool's env file.
+bmo-app-mcp.workspace = true
+bmo-app-openapi.workspace = true
+bmo-app-settings.workspace = true
 # The wire types, and the client the MCP server and the health ask call through.
 bmo-brain-client.workspace = true
 # The road the calls take within one machine, and the socket this service answers beside its port.
@@ -83,8 +92,6 @@ clap.workspace = true
 futures-util.workspace = true
 # The brain file: a SQLite database written and read on disk.
 rusqlite.workspace = true
-# The MCP server.
-rmcp.workspace = true
 # The one pattern of a turn's words a recall looks for in the recall conditions.
 regex.workspace = true
 # The model gateway's answers, asked under the brain's key.
@@ -102,6 +109,9 @@ sqlx.workspace = true
 tokio.workspace = true
 # The configuration file.
 toml.workspace = true
+
+[dev-dependencies]
+bmo-app-testing.workspace = true
 
 [[test]]
 name = "main"
