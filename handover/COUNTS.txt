@@ -1,0 +1,82 @@
+a1 (harness w, 8000): as round2 8000, compared 8000
+a2 (harness w, 10000): as round2 10000, compared 10000
+b1 (harness w, 4000): as round2 4000, compared 4000
+b2 (harness w, 6000): NOT as round2 3, as round2 5997, compared 6000
+byv (harness w, 7): as round2 7, compared 7
+c1 (harness n, 72): compared 72, near promises, nothing refused 60, with a step some version refused 12
+c2 (harness n, 71): compared 71, near promises, nothing refused 47
+c3 (harness n, 15): compared 15, near promises, nothing refused 6, with a step some version refused 2
+c5 (harness n, 4): compared 4
+c6 (harness n, 18): compared 18
+cases (harness w, 45): as round2 45, compared 45
+cnt (harness n, 11): compared 11, near promises, nothing refused 19
+d2 (harness w, 1950): as round2 1950, compared 1950
+d60 (harness n, 2): left out 2
+deep (harness n, 10): left out 10
+e1 (harness w, 3000): as round2 3000, compared 3000
+e2 (harness w, 5000): as round2 5000, compared 5000
+ed (harness n, 4000): compared 4000, less than main in round3 and not in round2, with a count of its own 11, less than main in round3 and not in round2, without a count of its own 6, near promise rings less than bcd8568 9, near promise rings less than main, nothing refused: bcd8568 1119, near promise rings less than main, nothing refused: round2 215, near promise rings less than main, nothing refused: round3 205, near promises, nothing refused 5323, near turn gained 145, near turn lost, both ring it 2, near turn lost, only bcd8568 rings it 67, with a step some version refused 35
+fixed (harness w, 7): as round2 7, compared 7
+g1 (harness n, 6000): compared 6000, less than main in round3 and not in round2, with a count of its own 5, near promise rings less than bcd8568 3, near promise rings less than main, nothing refused: bcd8568 322, near promise rings less than main, nothing refused: round2 110, near promise rings less than main, nothing refused: round3 115, near promises, nothing refused 10570, near turn gained 87, near turn lost, both ring it 7, near turn lost, only bcd8568 rings it 21, with a step some version refused 124
+h1 (harness n, 49): compared 49, near promise rings less than main, nothing refused: bcd8568 16, near promise rings less than main, nothing refused: round2 1, near promise rings less than main, nothing refused: round3 1, near promises, nothing refused 40, near turn gained 2, near turn lost, only bcd8568 rings it 8, other turn lost, only bcd8568 rings it 1, with a step some version refused 4
+h2 (harness n, 48): compared 48, near promise rings less than main, nothing refused: bcd8568 21, near promises, nothing refused 31, near turn gained 2
+h3 (harness n, 33): compared 33, near promise rings less than bcd8568 1, near promise rings less than main, nothing refused: bcd8568 26, near promises, nothing refused 45, near turn lost, only bcd8568 rings it 9
+h4 (harness n, 12): compared 12, near promise rings less than main, nothing refused: bcd8568 4, near promises, nothing refused 12, near turn lost, only bcd8568 rings it 3
+h5 (harness n, 14): compared 14, near promise rings less than main, nothing refused: bcd8568 14, near promises, nothing refused 26
+hand (harness n, 46): compared 46, near promise rings less than main, nothing refused: bcd8568 18, near promises, nothing refused 33, near turn gained 8, near turn lost, only bcd8568 rings it 2, other turn lost, both ring it 1, with a step some version refused 1
+hand2 (harness n, 5): compared 5, near promise rings less than main, nothing refused: bcd8568 1, near promise rings less than main, nothing refused: round2 1, near promise rings less than main, nothing refused: round3 1, near promises, nothing refused 6, near turn gained 1, near turn lost, only bcd8568 rings it 1
+jn (harness w, 16): as round2 16, compared 16
+jn2 (harness w, 10): as round2 10, compared 10
+ju (harness w, 70): as round2 70, compared 70
+many (harness n, 4): compared 4, near promise rings less than main, nothing refused: bcd8568 3, near promises, nothing refused 6
+marks (harness w, 68): as round2 68, compared 68
+mv (harness n, 14): compared 14, near promise rings less than main, nothing refused: bcd8568 5, near promises, nothing refused 14, near turn gained 9
+n1 (harness n, 8000): compared 8000, less than main in round3 and not in round2, with a count of its own 3, less than main in round3 and not in round2, without a count of its own 2, near promise rings less than bcd8568 2, near promise rings less than main, nothing refused: bcd8568 185, near promise rings less than main, nothing refused: round2 94, near promise rings less than main, nothing refused: round3 99, near promises, nothing refused 8586, near turn gained 91, near turn lost, both ring it 7, near turn lost, only bcd8568 rings it 15, with a step some version refused 3367
+ov (harness n, 2): left out 2
+rc_c1 (harness n, 76): compared 76, near promise rings less than bcd8568 1, near promise rings less than main, nothing refused: bcd8568 29, near promise rings less than main, nothing refused: round2 2, near promise rings less than main, nothing refused: round3 1, near promises, nothing refused 62, near turn gained 24, near turn lost, only bcd8568 rings it 16, other turn lost, only bcd8568 rings it 1, with a step some version refused 1
+rc_c2 (harness n, 49): compared 49, near promise rings less than bcd8568 2, near promise rings less than main, nothing refused: bcd8568 26, near promise rings less than main, nothing refused: round2 5, near promise rings less than main, nothing refused: round3 1, near promises, nothing refused 49, near turn gained 6, near turn lost, only bcd8568 rings it 9
+rc_c3 (harness n, 18): compared 18, near promise rings less than main, nothing refused: bcd8568 8, near promise rings less than main, nothing refused: round2 5, near promises, nothing refused 18, near turn gained 3
+rc_c4 (harness n, 14): compared 14, near promise rings less than main, nothing refused: bcd8568 2, near promises, nothing refused 13, near turn lost, only bcd8568 rings it 8
+rc_c5 (harness n, 32): compared 32, near promises, nothing refused 64
+rc_r1 (harness n, 2400): compared 2400, less than main in round3 and not in round2, with a count of its own 13, less than main in round3 and not in round2, without a count of its own 4, near promise rings less than bcd8568 5, near promise rings less than main, nothing refused: bcd8568 291, near promise rings less than main, nothing refused: round2 59, near promise rings less than main, nothing refused: round3 75, near promises, nothing refused 3189, near turn gained 208, near turn lost, both ring it 6, near turn lost, only bcd8568 rings it 18, other turn lost, only bcd8568 rings it 1, with a step some version refused 197
+rc_r2 (harness n, 2000): compared 2000, less than main in round3 and not in round2, with a count of its own 14, less than main in round3 and not in round2, without a count of its own 5, near promise rings less than bcd8568 2, near promise rings less than main, nothing refused: bcd8568 281, near promise rings less than main, nothing refused: round2 72, near promise rings less than main, nothing refused: round3 88, near promises, nothing refused 2813, near turn gained 120, near turn lost, only bcd8568 rings it 15, other turn lost, only bcd8568 rings it 2, with a step some version refused 62
+rd (harness n, 4000): compared 4000, near promise rings less than main, nothing refused: bcd8568 7, near promise rings less than main, nothing refused: round2 4, near promise rings less than main, nothing refused: round3 4, near promises, nothing refused 1335, near turn gained 9, with a step some version refused 18
+rm (harness n, 2500): compared 2500, less than main in round3 and not in round2, with a count of its own 3, less than main in round3 and not in round2, without a count of its own 1, near promise rings less than bcd8568 1, near promise rings less than main, nothing refused: bcd8568 397, near promise rings less than main, nothing refused: round2 95, near promise rings less than main, nothing refused: round3 99, near promises, nothing refused 3041, near turn gained 65, near turn lost, both ring it 2, near turn lost, only bcd8568 rings it 37, with a step some version refused 79
+rn (harness n, 4000): compared 4000, less than main in round3 and not in round2, with a count of its own 5, less than main in round3 and not in round2, without a count of its own 1, near promise rings less than main, nothing refused: bcd8568 628, near promise rings less than main, nothing refused: round2 98, near promise rings less than main, nothing refused: round3 104, near promises, nothing refused 5006, near turn gained 128, near turn lost, both ring it 3, near turn lost, only bcd8568 rings it 19, with a step some version refused 19
+rx (harness n, 6000): compared 6000, less than main in round3 and not in round2, with a count of its own 18, less than main in round3 and not in round2, without a count of its own 2, near promise rings less than bcd8568 1, near promise rings less than main, nothing refused: bcd8568 703, near promise rings less than main, nothing refused: round2 170, near promise rings less than main, nothing refused: round3 188, near promises, nothing refused 7243, near turn gained 399, near turn lost, both ring it 10, near turn lost, only bcd8568 rings it 39, other turn lost, both ring it 2, other turn lost, only bcd8568 rings it 2, signal lost, bcd8568 rings it 1, with a step some version refused 178
+s1 (harness n, 8000): compared 8000, less than main in round3 and not in round2, with a count of its own 5, less than main in round3 and not in round2, without a count of its own 4, near promise rings less than main, nothing refused: bcd8568 1202, near promise rings less than main, nothing refused: round2 209, near promise rings less than main, nothing refused: round3 218, near promises, nothing refused 9926, near turn gained 265, near turn lost, both ring it 3, near turn lost, only bcd8568 rings it 47, signal lost, bcd8568 rings it 1, with a step some version refused 48
+s2 (harness n, 8000): compared 8000, near promise rings less than main, nothing refused: bcd8568 9, near promise rings less than main, nothing refused: round2 4, near promise rings less than main, nothing refused: round3 4, near promises, nothing refused 2766, near turn gained 16, near turn lost, both ring it 1, other turn lost, only bcd8568 rings it 1, with a step some version refused 34
+src4 (harness n, 10): compared 10, near promise rings less than main, nothing refused: bcd8568 2, near promises, nothing refused 10, near turn gained 6
+
+ALL {'w': 38173, 'n': 55529}
+      3 NOT as round2
+  38170 as round2
+  93688 compared
+     14 left out
+     77 less than main in round3 and not in round2, with a count of its own
+     25 less than main in round3 and not in round2, without a count of its own
+     27 near promise rings less than bcd8568
+   5319 near promise rings less than main, nothing refused: bcd8568
+   1144 near promise rings less than main, nothing refused: round2
+   1203 near promise rings less than main, nothing refused: round3
+  60359 near promises, nothing refused
+   1594 near turn gained
+     41 near turn lost, both ring it
+    334 near turn lost, only bcd8568 rings it
+      3 other turn lost, both ring it
+      8 other turn lost, only bcd8568 rings it
+      2 signal lost, bcd8568 rings it
+   4181 with a step some version refused
+
+NOT as round2 (set, history): b2 42000411, b2 42001867, b2 42002427
+
+less than main in round3 and not in round2, without a count of its own (set, history): ed 9091000038, ed 9091000373, ed 9091000928, ed 9091002328, ed 9091002473, ed 9091003281, n1 72000959, n1 72004530, rc_r1 9075000012, rc_r1 9075000150, rc_r1 9075000537, rc_r1 9075000570, rc_r2 9076001038, rc_r2 9076001038, rc_r2 9076001271, rc_r2 9076001287, rc_r2 9076001403, rm 9073002137, rn 9071000246, rx 9081000636, rx 9081004713, s1 91000258, s1 91001132, s1 91003371, s1 91005784
+
+less than main in round3 and not in round2, with a count of its own (set, history): ed 9091000088, ed 9091000426, ed 9091000861, ed 9091000928, ed 9091001015, ed 9091001422, ed 9091001435, ed 9091001633, ed 9091001680, ed 9091003354, ed 9091003490, g1 1001793, g1 1002493, g1 1004408, g1 1004634, g1 1005649, n1 72000959, n1 72004530, n1 72007727, rc_r1 9075000150, rc_r1 9075000336, rc_r1 9075000433, rc_r1 9075000516, rc_r1 9075000600, rc_r1 9075000798, rc_r1 9075001382, rc_r1 9075001382, rc_r1 9075001628, rc_r1 9075001755, rc_r1 9075001880, rc_r1 9075002099, rc_r1 9075002330, rc_r2 9076000752, rc_r2 9076000754, rc_r2 9076000767, rc_r2 9076000782, rc_r2 9076000790, rc_r2 9076001038, rc_r2 9076001287, rc_r2 9076001305, rc_r2 9076001448, rc_r2 9076001639, rc_r2 9076001656, rc_r2 9076001682, rc_r2 9076001814, rc_r2 9076001866, rm 9073000672, rm 9073001602, rm 9073002133, rn 9071000114, rn 9071000227, rn 9071001064, rn 9071003198, rn 9071003257, rx 9081001036, rx 9081001468, rx 9081001698, rx 9081001707, rx 9081001736, rx 9081001766, rx 9081002303, rx 9081002914, rx 9081003512, rx 9081003994, rx 9081004105, rx 9081004509, rx 9081004679, rx 9081004735, rx 9081004841, rx 9081004845, rx 9081004871, rx 9081004963, s1 91000258, s1 91002170, s1 91004665, s1 91005784, s1 91007517
+
+turn lost, both ring it (set, history): ed 9091000364, ed 9091001113, g1 1000398, g1 1001995, g1 1002922, g1 1002985, g1 1005038, g1 1005419, g1 1005609, hand 44, n1 72002452, n1 72004122, n1 72004178, n1 72004724, n1 72005120, n1 72006005, n1 72006194, rc_r1 9075000033, rc_r1 9075000447, rc_r1 9075000730, rc_r1 9075000730, rc_r1 9075001679, rc_r1 9075001679, rm 9073000490, rm 9073001625, rn 9071000536, rn 9071000727, rn 9071003894, rx 9081000497, rx 9081000791, rx 9081001149, rx 9081001815, rx 9081002387, rx 9081002387, rx 9081002601, rx 9081003537, rx 9081003596, rx 9081004109, rx 9081005503, rx 9081005503, s1 91000499, s1 91002123, s1 91002715, s2 92006460
+
+near promise rings less than bcd8568 (set, history): ed 9091000364, ed 9091000627, ed 9091001015, ed 9091002040, ed 9091002113, ed 9091002372, ed 9091002784, ed 9091003281, ed 9091003613, g1 1001790, g1 1002061, g1 1002721, h3 21, n1 72002452, n1 72006194, rc_c1 27, rc_c2 18, rc_c2 19, rc_r1 9075001353, rc_r1 9075001464, rc_r1 9075001815, rc_r1 9075001815, rc_r1 9075002201, rc_r2 9076001049, rc_r2 9076001715, rm 9073000111, rx 9081000307
+not whole: d60 2 {'main': 2, 'bcd8568': 0, 'round2': 2, 'round3': 0}
+not whole: deep 10 {'main': 0, 'bcd8568': 9, 'round2': 9, 'round3': 9}
+not whole: ov 2 {'main': 0, 'bcd8568': 0, 'round2': 2, 'round3': 2}
